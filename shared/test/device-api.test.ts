@@ -86,20 +86,14 @@ describe("photo register", () => {
     expect(LinkTokenSchema.safeParse("Ab3dE9xQk2Lm7Np_").success).toBe(false);
   });
 
-  it("allows no phone number (QR only)", () => {
-    const { phoneE164: _, ...qrOnly } = valid;
-    expect(PhotoRegisterRequestSchema.safeParse(qrOnly).success).toBe(true);
+  it("requires a phone number (SMS is the only delivery)", () => {
+    const { phoneE164: _, ...noPhone } = valid;
+    expect(PhotoRegisterRequestSchema.safeParse(noPhone).success).toBe(false);
   });
 
   it("refuses a phone number without the adult confirmation", () => {
     const result = PhotoRegisterRequestSchema.safeParse({ ...valid, adultConfirmed: false });
     expect(result.success).toBe(false);
-  });
-
-  it("lets a QR-only guest answer no to the age question", () => {
-    const { phoneE164: _, ...qrOnly } = valid;
-    const result = PhotoRegisterRequestSchema.safeParse({ ...qrOnly, adultConfirmed: false });
-    expect(result.success).toBe(true);
   });
 
   it("ignores unknown fields", () => {
