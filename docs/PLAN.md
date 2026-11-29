@@ -36,7 +36,7 @@ The software architecture for the Haier Performance Lab (Australian Open 2027): 
 | Cloud | One Next.js 16 app on Vercel (Sydney, `syd1`), Supabase Postgres and Storage (Sydney, `ap-southeast-2`) |
 | Photo queue | A plain Postgres outbox table. Sent straight away after upload, and swept by a per-minute Vercel cron. No separate queue service |
 | SMS | ClickSend, sent from the existing dedicated ClickSend number. No alphanumeric sender ID, so no ACMA registration |
-| Photo delivery | SMS link to a branded download page, **plus a QR code on the iPad** so the guest can scan it straight away. Email is cut |
+| Photo delivery | SMS link to a branded download page. A mobile number is required. No QR code, no email |
 | Game stations | One shared station server: Node 24 LTS, Fastify, WebSocket, `better-sqlite3`, zod. It runs on the Precision Pi and, as a Windows service, on the Rally mini PC |
 | Ambassador and TV pages | One React + Vite front end, served by each station. Precision's TV is a web page; Rally's TV is Unity |
 | Precision LEDs | The Pi sends a single `LAUNCH` command; the Plasma animates the light on its own clock; the Pi judges the hit. Firmware in MicroPython first, with C as the fallback |
@@ -46,6 +46,7 @@ The software architecture for the Haier Performance Lab (Australian Open 2027): 
 | Station security | The password-protected booth Wi-Fi only. No logins on the station pages |
 | Device → cloud | One API under `/api/v1/device/*`, with a bearer token per device |
 | Admin | Supabase Auth magic link, an allowlist, MFA, three roles, CSV export |
+| Staffing | A docent runs every activation, including the tennis bench. "Ambassador" in this plan and in the code means the docent |
 | Children | One rule everywhere: "Are you 18 or over?". Nobody under 18 gives contact details |
 
 ## Changes to the agreed design
@@ -54,7 +55,7 @@ These change HARDWARE.md and ACTIVATIONS.md. Send them to the hardware owner and
 
 **Behaviour changes**
 
-1. **Photos go out by SMS link, not email**, plus a QR code shown on the photo iPad. Resend email is dropped.
+1. **Photos go out by SMS link only, not email.** Resend email is dropped.
 2. **The Precision LED protocol.** The Pi sends one `LAUNCH` command and the Plasma 2350 animates the run from its own clock. The Pi still keeps the game clock: it picks the launch time and judges the hit against its own copy of the motion. The ACTIVATIONS.md flow step "light position, many times a second" becomes "launch command".
 3. **The games collect a display name only.** No email or postcode at Precision or Rally.
 4. **One age and consent policy** across all four activations ([see below](#age-consent-and-data-policy)).
@@ -190,7 +191,7 @@ No Supabase key is ever stored on a booth device. Device tokens are set when eac
 |---|---|
 | `devices` | id, slug, kind, token_hash, scopes, revoked_at, last_seen_at, last_status (jsonb) |
 | `consent_texts` | id, activation, purpose (delivery, marketing, guardian), version, sha256, body |
-| `photos` | id (from the Pi), device_id, captured_at, phone_e164 (nullable: QR-only guests give none), adult_confirmed, minor_in_photo, consent_text_id, storage_path, sha256, status, delete_after, deleted_at |
+| `photos` | id (from the Pi), device_id, captured_at, phone_e164, adult_confirmed, minor_in_photo, consent_text_id, storage_path, sha256, status, delete_after, deleted_at |
 | `download_links` | id, photo_id, token_hash (unique), expires_at, revoked_at, open_count |
 | `messages` (outbox) | id, idempotency_key (unique), photo_id, to_address, body, status, attempts, next_attempt_at, locked_until, provider_message_id, sent_at, delivered_at, last_error |
 | `entries` (tennis) | id (from the iPad), device_id, first_name, email, postcode, appliance, consent_marketing, consent_text_id, created_at_device, received_at, deleted_at |
@@ -301,19 +302,18 @@ The firmware animates the run from its own clock. The Pi records the launch time
 2. **Live preview** (MJPEG from the Pi, about 3 Mbit/s), then **Take photo**. The Pi runs a 3-2-1 countdown on its own clock, with beeps from the iPad and the ambassador counting aloud.
 3. **Retake** or **Use this one**.
 4. **Get your photo:**
-   - A QR code on screen that the guest scans with their own phone.
-   - And/or the guest types their mobile number (AU by default, with a country picker), and the iPad reads it back in large type for them to confirm.
+   - The guest types their mobile number (AU by default, with a country picker), and the iPad reads it back in large type for them to confirm.
    - One required tick box for the delivery consent wording. There is no marketing opt-in at the photo station.
 5. Done. The iPad returns to a blank screen. No personal data stays on it.
 
-The QR code works even while 5G is down: the page says "Uploading, check back in a minute" until the photo arrives. It removes most wrong numbers and covers international visitors, which is why email is no longer needed.
+A mobile number is required: no number, no photo. International numbers work through ClickSend.
 
 **Frame and file.** The Pi adds the Haier frame to a 2048 px copy (about 500 KB), and that is the only file uploaded. The original is deleted at close of day.
 
 **Upload queue.**
 
 - Each photo is written to disk safely (`fsync` and rename) before a job row goes into SQLite.
-- The Pi makes the photo's UUID and the download token at capture time. The QR code works straight away, and the cloud registers the same token when the photo arrives.
+- The Pi makes the photo's UUID and the download token at capture time, and the cloud registers the same token when the photo arrives.
 - Three steps, each safe to repeat: register, upload with the signed URL, complete.
 - One upload at a time. Back off up to 5 minutes. Never give up on network errors.
 - Phone number and photo are deleted from the Pi 24 hours after the cloud confirms.
@@ -327,9 +327,11 @@ The QR code works even while 5G is down: the page says "Uploading, check back in
 - Heartbeat with queue depth.
 - Read-only root at code freeze, with data on a separate partition.
 
-**MVP:** locked single shot plus retake, frame, durable queue, QR code, SMS link, adult and guardian rule, fix number and resend.
+**MVP:** locked single shot plus retake, frame, durable queue, SMS link, adult and guardian rule, fix number and resend.
 
 ## 4. iPad tennis wrapper
+
+**Staffing:** a docent is at the bench. Guests still fill in the form themselves, the docent helps and uses the staff reset, and the idle timers are only a safety net.
 
 **Stack:** the `/play` route in the Next.js app, opened on each bench iPad as a Home Screen web app (iPadOS 26 opens these full screen) at `https://play.<domain>/?device=bench-1&k=<token>`, and locked with Guided Access.
 
@@ -402,7 +404,7 @@ Staff reset is five taps in the top-right corner.
 - Delivery receipts arrive on a webhook and are shown in admin.
 - Sending limits are enforced in the sweeper: at most 3 SMS per number per day, a daily total cap that pauses sending and alerts ops, and AU and NZ plus a short list of countries only.
 - ClickSend auto top-up is off.
-- Budget about A$0.06 to A$0.08 per SMS, about A$300 to A$500 for the event (lower now that QR is offered).
+- Budget about A$0.06 to A$0.08 per SMS, about A$300 to A$500 for the event.
 
 Message (under 160 plain characters, factual only, so it needs no marketing consent or unsubscribe):
 
@@ -454,7 +456,7 @@ One policy for all four activations. Haier's legal team signs it off; this is no
 
 1. One question, asked the same way wherever contact details are collected (photo and tennis): **"Are you 18 or over?"** Only the answer is stored.
 2. **Nobody under 18 gives contact details or is offered marketing.**
-3. **Photo:** if anyone in the photo is under 18, the adult responsible for them must be present. It is that adult's number that is used and that adult who ticks the consent box. Guests can also take the QR code and give no number at all.
+3. **Photo:** if anyone in the photo is under 18, the adult responsible for them must be present. It is that adult's number that is used and that adult who ticks the consent box.
 4. **Leaderboards:** a chosen first name or nickname of up to 12 characters, passed by the profanity filter and read aloud by the ambassador. Never a surname.
 5. **Tennis:** anyone can play without giving details. Email is kept only with a marketing opt-in (or a prize draw, if Haier runs one).
 6. **Photos are never used for Haier marketing.**
@@ -526,7 +528,8 @@ There is no slack, so the feature freeze is firm.
 | Item | Status | Why |
 |---|---|---|
 | Logins, pairing and a staff PIN on station pages; a separate bench network | Cut | The booth Wi-Fi is password-protected (client decision) |
-| Email delivery of photos | Cut | The QR code covers international guests and anyone without a number |
+| Email delivery of photos | Cut | SMS works for international numbers too |
+| QR code on the photo iPad | Cut | Client decision: SMS only |
 | Uploading the 12 MP original | Cut | Privacy, and no agreed use |
 | 3-shot burst and pick | Deferred | One shot plus retake is faster at peak |
 | Live sync of leaderboard names to the cloud | Cut | Heartbeats carry counts and top scores without names |
@@ -573,13 +576,13 @@ There is no slack, so the feature freeze is firm.
 
 | Risk | Mitigation |
 |---|---|
-| Carriers filtering SMS with links from a number as spam | Factual wording, "Haier:" prefix, a branded established domain (register it now), tests on all three networks. The QR code is a second route |
+| Carriers filtering SMS with links from a number as spam | Factual wording, "Haier:" prefix, a branded established domain (register it now), tests on all three networks. |
 | Rally is the critical path: Unity, Neon Badger art and the mini PC all have to land | Grey-box with keyboard this week; hardware by 7 Dec; firm art dates |
 | No spare dance pad (8 to 12 working days to replace from Europe) | Walk-up mode doesn't help here. Protect the cable; ask L-TEK for a spare controller board |
-| 5G in a steel container | External antennas, two carriers, early signal test, venue line asked about; photos queue safely and QR codes still work |
+| 5G in a steel container | External antennas, two carriers, early signal test, venue line asked about; photos queue safely and send when the link returns |
 | Neon Badger tennis build crashes Safari or won't implement the contract | Mock and contract this week, 100-game soak by 5 Jan, reload after each game |
 | Photo quality depends on lighting | Get Taboo's lighting plan and a light reading at the chair early |
-| Wrong mobile numbers | QR code first, guest types the number, large read-back, "Not your photo?" link, fix number |
+| Wrong mobile numbers | Guest types the number, large read-back, "Not your photo?" link, fix number |
 | Calendar: there is no slack | Feature freeze 18 Dec, code freeze 8 Jan |
 
 ## How disagreements were settled
@@ -593,7 +596,7 @@ There is no slack, so the feature freeze is firm.
 | Plasma firmware | Precision research: C. Delivery: MicroPython. Reliability: arduino-pico | MicroPython with the same commands, time-boxed to 11 Dec, then C if it looks steppy |
 | Read-only root filesystem | Delivery: skip it. Reliability: mandatory | Turned on at code freeze (8 Jan), so it doesn't slow development |
 | SQLite driver, UI framework, port | Research reports differed | `better-sqlite3`, React, port 8080 everywhere |
-| Email as a second channel | Cloud research: keep for internationals. Delivery and reliability: cut | Cut. The QR code covers internationals |
+| Email as a second channel | Cloud research: keep for internationals. Delivery and reliability: cut | Cut. SMS covers international numbers |
 | 12 MP originals | Photo research: upload them later. Privacy: never | Never uploaded. Deleted from the Pi at close of day |
 | Wrapper offline mode | Wrapper research: service worker. Delivery: cut | No service worker. A connectivity check before each reload stops Safari error pages |
 | Fix number and resend | Photo research: queued on the Pi. Cloud research: in admin. Reliability: one writer only | The cloud is the only writer. The Pi relays commands; admin can do the same |
