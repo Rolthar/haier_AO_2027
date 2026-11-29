@@ -35,7 +35,7 @@ The software architecture for the Haier Performance Lab (Australian Open 2027): 
 | Repo | One monorepo. pnpm workspaces (no Turborepo), TypeScript strict, Biome, Vitest, GitHub Actions |
 | Cloud | One Next.js 16 app on Vercel (Sydney, `syd1`), Supabase Postgres and Storage (Sydney, `ap-southeast-2`) |
 | Photo queue | A plain Postgres outbox table. Sent straight away after upload, and swept by a per-minute Vercel cron. No separate queue service |
-| SMS | ClickSend, sent from Rootech's existing dedicated ClickSend number. No alphanumeric sender ID, so no ACMA registration |
+| SMS | ClickSend, sent from the existing dedicated ClickSend number. No alphanumeric sender ID, so no ACMA registration |
 | Photo delivery | SMS link to a branded download page, **plus a QR code on the iPad** so the guest can scan it straight away. Email is cut |
 | Game stations | One shared station server: Node 24 LTS, Fastify, WebSocket, `better-sqlite3`, zod. It runs on the Precision Pi and, as a Windows service, on the Rally mini PC |
 | Ambassador and TV pages | One React + Vite front end, served by each station. Precision's TV is a web page; Rally's TV is Unity |
