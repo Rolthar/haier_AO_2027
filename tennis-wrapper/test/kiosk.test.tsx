@@ -1,3 +1,4 @@
+import { newUuid } from "@haier/shared";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { KioskConfig } from "../src/config.ts";
@@ -33,7 +34,7 @@ function setup(configOverrides: Partial<KioskConfig> = {}, probeResults: boolean
     enqueueEntry: (entry) => outbox.enqueue(entry),
     probe,
     reload,
-    newId: () => crypto.randomUUID(),
+    newId: newUuid,
     now: () => new Date(),
     markGameOver: vi.fn(),
     lastGameAt: () => null,
@@ -164,7 +165,7 @@ describe("age gate and form", () => {
     await flush();
     await outbox.flush();
     const body = JSON.parse(String(fetch.mock.calls[0]?.[1]?.body));
-    expect(body.entries[0].consentMarketing).toBe(false);
+    expect(body.entries[0]).toMatchObject({ consentMarketing: false, prizeDrawEntry: true });
   });
 
   it("shows accessible errors and does not start the game when invalid", async () => {

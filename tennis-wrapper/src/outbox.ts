@@ -1,7 +1,8 @@
 /**
  * The entry outbox: every kept entry is written to IndexedDB before anything is sent, then posted
  * to `POST {apiBaseUrl}/api/v1/device/entries`. A record is deleted only when a 2xx response
- * lists its id in `stored`. Ids are made on the iPad, so resending is always safe.
+ * lists its id in `stored` or `rejected` (a rejected entry will never be accepted, so it must not
+ * block the queue). Ids are made on the iPad, so resending is always safe.
  *
  * Flushes run straight after an entry is queued, on start (page load), when the page becomes
  * visible, and on a timer: every `flushIntervalMs` while healthy, backing off exponentially up to
@@ -197,13 +198,19 @@ export class EntryOutbox {
           return { ok: false, sent, remaining, reason: outcome.reason };
         }
         const batchIds = new Map(batch.map((e) => [e.id.toLowerCase(), e.id]));
-        const storedIds = [...new Set(outcome.stored)].flatMap((id) => {
-          const key = batchIds.get(id);
-          return key === undefined ? [] : [key];
-        });
-        await delMany(storedIds, this.#store);
+        const inBatch = (ids: string[]) =>
+          [...new Set(ids)].flatMap((id) => {
+            const key = batchIds.get(id);
+            return key === undefined ? [] : [key];
+          });
+        const storedIds = inBatch(outcome.stored);
+        const rejectedIds = inBatch(outcome.rejected).filter((id) => !storedIds.includes(id));
+        await delMany([...storedIds, ...rejectedIds], this.#store);
         sent += storedIds.length;
-        if (storedIds.length < batch.length) {
+        if (rejectedIds.length > 0) {
+          console.warn(`[outbox] server rejected ${rejectedIds.length} entries; dropped them`);
+        }
+        if (storedIds.length + rejectedIds.length < batch.length) {
           const remaining = await this.#reportDepth();
           return { ok: false, sent, remaining, reason: "partial" };
         }
@@ -217,7 +224,7 @@ export class EntryOutbox {
 
   async #post(
     batch: TennisEntry[],
-  ): Promise<{ ok: true; stored: string[] } | { ok: false; reason: string }> {
+  ): Promise<{ ok: true; stored: string[]; rejected: string[] } | { ok: false; reason: string }> {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), this.#options.requestTimeoutMs ?? 15_000);
     try {
@@ -236,7 +243,11 @@ export class EntryOutbox {
       }
       const parsed = EntriesBatchResponseSchema.safeParse(await response.json().catch(() => null));
       if (!parsed.success) return { ok: false, reason: "bad response body" };
-      return { ok: true, stored: parsed.data.stored.map((id) => id.toLowerCase()) };
+      return {
+        ok: true,
+        stored: parsed.data.stored.map((id) => id.toLowerCase()),
+        rejected: parsed.data.rejected.map((r) => r.id.toLowerCase()),
+      };
     } catch (error) {
       return { ok: false, reason: error instanceof Error ? error.name : "network error" };
     } finally {

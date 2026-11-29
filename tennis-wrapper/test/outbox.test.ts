@@ -74,7 +74,7 @@ describe("EntryOutbox", () => {
   it("deletes only the ids the server reports as stored", async () => {
     const a = makeEntry();
     const b = makeEntry();
-    const fetch = vi.fn(async () => jsonResponse(200, { stored: [a.id] }));
+    const fetch = vi.fn(async () => jsonResponse(200, { stored: [a.id], rejected: [] }));
     const store = freshStore();
     const one = outbox({ store, fetch: failing(503) });
     await one.enqueue(a);
@@ -85,12 +85,32 @@ describe("EntryOutbox", () => {
     expect(await two.depth()).toBe(1);
   });
 
+  it("drops rejected entries so one bad entry never blocks the queue", async () => {
+    const good = makeEntry();
+    const bad = makeEntry();
+    const later = makeEntry();
+    const store = freshStore();
+    const offline = outbox({ store, fetch: failing(503) });
+    for (const e of [good, bad, later]) await offline.enqueue(e);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const fetch = vi.fn(async () =>
+      jsonResponse(200, {
+        stored: [good.id, later.id],
+        rejected: [{ id: bad.id, code: "invalid" }],
+      }),
+    );
+    const box = outbox({ store, fetch });
+    expect(await box.flush()).toMatchObject({ ok: true, sent: 2, remaining: 0 });
+    expect(await box.depth()).toBe(0);
+    expect(warn.mock.calls.flat().join(" ")).toContain("rejected 1");
+  });
+
   it("retries after a failure and succeeds once the server is back", async () => {
     let up = false;
     const fetch = vi.fn(async (_u: RequestInfo | URL, init?: RequestInit) => {
       if (!up) return jsonResponse(503, {});
       const body = JSON.parse(String(init?.body)) as { entries: { id: string }[] };
-      return jsonResponse(201, { stored: body.entries.map((e) => e.id) });
+      return jsonResponse(201, { stored: body.entries.map((e) => e.id), rejected: [] });
     });
     const box = outbox({ fetch });
     await box.enqueue(makeEntry());
@@ -120,7 +140,7 @@ describe("EntryOutbox", () => {
     const fetch = vi.fn(async (_u: RequestInfo | URL, init?: RequestInit) => {
       if (!up) return jsonResponse(503, {});
       const body = JSON.parse(String(init?.body)) as { entries: { id: string }[] };
-      return jsonResponse(200, { stored: body.entries.map((e) => e.id) });
+      return jsonResponse(200, { stored: body.entries.map((e) => e.id), rejected: [] });
     });
     const store = freshStore();
     await outbox({ store, fetch: failing(503) }).enqueue(makeEntry());
@@ -174,7 +194,7 @@ describe("EntryOutbox", () => {
       seen.push(...body.entries.map((e) => e.id));
       // First response is lost (server stored it, the iPad saw a 502).
       if (calls === 1) return jsonResponse(502, {});
-      return jsonResponse(200, { stored: body.entries.map((e) => e.id) });
+      return jsonResponse(200, { stored: body.entries.map((e) => e.id), rejected: [] });
     });
     const box = outbox({ fetch });
     await box.enqueue(entry);
@@ -196,7 +216,7 @@ describe("EntryOutbox", () => {
       await new Promise((r) => setTimeout(r, 5));
       inFlight -= 1;
       const body = JSON.parse(String(init?.body)) as { entries: { id: string }[] };
-      return jsonResponse(200, { stored: body.entries.map((e) => e.id) });
+      return jsonResponse(200, { stored: body.entries.map((e) => e.id), rejected: [] });
     });
     const box = outbox({ fetch });
     await Promise.all([

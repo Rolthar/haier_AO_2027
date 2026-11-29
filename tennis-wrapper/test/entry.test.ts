@@ -47,11 +47,13 @@ describe("opt-in rule", () => {
       consentVersion: "tennis-2027-01",
     });
     expect(TennisEntrySchema.safeParse(entry).success).toBe(true);
+    expect(entry).not.toHaveProperty("prizeDrawEntry");
   });
 
   it("keeps a prize draw entry without marketing consent when there is a draw", () => {
     const entry = buildEntry({ ...filled, prizeDrawEntry: true }, { ...options, prizeDraw: true });
     expect(entry?.consentMarketing).toBe(false);
+    expect(entry?.prizeDrawEntry).toBe(true);
     expect(buildEntry(filled, { ...options, prizeDraw: true })).toBeNull();
   });
 

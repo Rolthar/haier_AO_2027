@@ -51,7 +51,8 @@ export const EMAIL_DOMAIN_CHIPS = [
 
 export const FIRST_NAME_MAX = 40;
 
-const EmailSchema = TennisEntrySchema.shape.email;
+/** The entry schema's own email rule (both union members share it). */
+const EmailSchema = TennisEntrySchema.options[0].shape.email;
 
 export function normaliseFirstName(value: string): string {
   return value.trim().replace(/\s+/g, " ");
@@ -126,6 +127,7 @@ export function buildEntry(
     ...(postcode ? { postcode } : {}),
     ...(values.appliance ? { appliance: values.appliance } : {}),
     consentMarketing: values.marketingOptIn,
+    ...(options.prizeDraw && values.prizeDrawEntry ? { prizeDrawEntry: true } : {}),
     consentVersion: options.consentVersion,
   });
 }

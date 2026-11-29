@@ -1,4 +1,4 @@
-import type { TennisEntry } from "@haier/shared";
+import { newUuid, type TennisEntry, TennisEntrySchema } from "@haier/shared";
 import { createStore, type UseStore } from "idb-keyval";
 import { vi } from "vitest";
 import type { KioskConfig } from "../src/config.ts";
@@ -33,9 +33,10 @@ export function freshStore(): UseStore {
   return createStore(`test-outbox-${storeCount}-${Date.now()}`, "entries");
 }
 
-export function makeEntry(overrides: Partial<TennisEntry> = {}): TennisEntry {
-  return {
-    id: crypto.randomUUID(),
+/** A valid entry. Overrides that break the schema are kept (for rejection tests) unparsed. */
+export function makeEntry(overrides: Record<string, unknown> = {}): TennisEntry {
+  const entry = {
+    id: newUuid(),
     createdAt: new Date("2027-01-20T03:15:00.000Z").toISOString(),
     adultConfirmed: true,
     firstName: "Sam",
@@ -44,6 +45,8 @@ export function makeEntry(overrides: Partial<TennisEntry> = {}): TennisEntry {
     consentVersion: "tennis-test-1",
     ...overrides,
   };
+  const parsed = TennisEntrySchema.safeParse(entry);
+  return parsed.success ? parsed.data : (entry as TennisEntry);
 }
 
 export function jsonResponse(status: number, body: unknown): Response {
@@ -57,6 +60,6 @@ export function jsonResponse(status: number, body: unknown): Response {
 export function okEntriesFetch() {
   return vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body)) as { entries: TennisEntry[] };
-    return jsonResponse(200, { stored: body.entries.map((e) => e.id) });
+    return jsonResponse(200, { stored: body.entries.map((e) => e.id), rejected: [] });
   });
 }

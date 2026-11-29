@@ -9,10 +9,11 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   deviceApiPaths,
-  EntriesBatchRequestSchema,
+  EntriesBatchEnvelopeSchema,
   type HeartbeatRequest,
   HeartbeatRequestSchema,
   type TennisEntry,
+  TennisEntrySchema,
 } from "@haier/shared";
 import type { Plugin } from "vite";
 
@@ -91,15 +92,31 @@ export function mockDeviceApi(token = DEV_DEVICE_TOKEN): Plugin {
           if (url.pathname === deviceApiPaths.entries) {
             state.entryPosts += 1;
             if (state.failEntries) return apiError(res, 503, "internal", "Simulated outage");
-            const parsed = EntriesBatchRequestSchema.safeParse(json);
-            if (!parsed.success) return apiError(res, 400, "bad_request", "Invalid entries batch");
-            for (const entry of parsed.data.entries) {
-              if (!state.entries.has(entry.id)) state.entries.set(entry.id, entry);
+            // As the cloud does: check the envelope, then each entry on its own.
+            const envelope = EntriesBatchEnvelopeSchema.safeParse(json);
+            if (!envelope.success) {
+              return apiError(res, 400, "bad_request", "Invalid entries batch");
+            }
+            const stored: string[] = [];
+            const rejected: { id: string; code: "invalid" | "conflict" }[] = [];
+            for (const raw of envelope.data.entries) {
+              const entry = TennisEntrySchema.safeParse(raw);
+              if (!entry.success) {
+                rejected.push({ id: raw.id, code: "invalid" });
+                continue;
+              }
+              const existing = state.entries.get(entry.data.id);
+              if (existing && JSON.stringify(existing) !== JSON.stringify(entry.data)) {
+                rejected.push({ id: entry.data.id, code: "conflict" });
+                continue;
+              }
+              state.entries.set(entry.data.id, entry.data);
+              stored.push(entry.data.id);
             }
             server.config.logger.info(
-              `[mock-api] entries: received ${parsed.data.entries.length}, total ${state.entries.size}`,
+              `[mock-api] entries: stored ${stored.length}, rejected ${rejected.length}, total ${state.entries.size}`,
             );
-            send(res, 200, { stored: parsed.data.entries.map((e) => e.id) });
+            send(res, 200, { stored, rejected });
             return;
           }
 

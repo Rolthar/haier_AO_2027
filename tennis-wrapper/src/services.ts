@@ -2,7 +2,7 @@
  * Browser side effects the kiosk needs, behind one interface so tests can swap them. Nothing here
  * runs at import time; `createBrowserServices` is called from an effect.
  */
-import type { TennisEntry } from "@haier/shared";
+import { newUuid, type TennisEntry } from "@haier/shared";
 import type { KioskConfig, KioskTimers } from "./config.ts";
 import { probeReachable, withCacheBuster } from "./connectivity.ts";
 import { type BenchStatus, startHeartbeat } from "./heartbeat.ts";
@@ -59,7 +59,7 @@ export const createBrowserServices: CreateServices = (config, timers) => {
       });
     },
     reload: () => window.location.reload(),
-    newId: () => crypto.randomUUID(),
+    newId: newUuid,
     now: () => new Date(),
     markGameOver: () => {
       lastGameAt = new Date().toISOString();
