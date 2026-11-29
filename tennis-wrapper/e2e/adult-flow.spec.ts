@@ -36,6 +36,8 @@ test("adult flow: form with opt-in, cross-origin game, thank you, probe and relo
   await expect(page.getByText("Loading the game…")).toBeHidden({ timeout: 15_000 });
   const game = page.frameLocator("iframe");
   await game.getByRole("button", { name: "Play" }).click();
+  // The tap also sent the optional game:activity (throttled) to the wrapper.
+  await expect(game.locator("#log")).toContainText("game:activity");
 
   await expect(page.getByText("Thanks for playing!")).toBeVisible({ timeout: 10_000 });
   await expect(page.getByText(/You scored \d+/)).toBeVisible();

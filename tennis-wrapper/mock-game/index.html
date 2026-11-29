@@ -11,6 +11,9 @@
   Envelope: { proto: "haier-ao", v: 1, type, sessionId, ts, payload }.
   The schemas live in shared/src/tennis-contract.ts (JSON Schema in shared/json-schema/).
 
+  Optional: game:activity, at most every 10 s while the guest touches the screen. This mock sends
+  it on any pointer or key event, throttled. Without it the wrapper shows no "Still playing?".
+
   Test buttons: "Send error" posts game:error; "Never send ready" stops game:ready on the next
   loads (kept in this frame's own localStorage) so the wrapper's 25 s retry and offline screen
   can be tried.
@@ -72,6 +75,7 @@
       const NEVER_READY_KEY = "mock-game:never-ready";
       const LOAD_DELAY_MS = 800;
       const MATCH_MS = 1500;
+      const ACTIVITY_EVERY_MS = 10000;
       const loadStarted = Date.now();
 
       const $ = (id) => document.getElementById(id);
@@ -147,6 +151,18 @@
           });
         }, MATCH_MS);
       });
+
+      // game:activity: on any touch, pointer or key event, at most once every 10 s, after ready.
+      let lastActivity = 0;
+      function onActivity() {
+        const now = Date.now();
+        if (!readySent || overSent || now - lastActivity < ACTIVITY_EVERY_MS) return;
+        lastActivity = now;
+        post("game:activity", {});
+      }
+      for (const type of ["pointerdown", "touchstart", "keydown"]) {
+        window.addEventListener(type, onActivity, { capture: true, passive: true });
+      }
 
       $("send-error").addEventListener("click", () => {
         post("game:error", { code: "OTHER", message: "Mock error button" });
