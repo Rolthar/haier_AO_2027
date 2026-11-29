@@ -1,0 +1,98 @@
+# Keep: pnpm-lock.yaml, uv.lock, docs/*.pdf, Unity *.meta files, .env.example.
+
+# Node
+node_modules/
+dist/
+build/
+.turbo/
+coverage/
+*.tsbuildinfo
+.pnpm-store/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Next.js and Vercel
+.next/
+out/
+.vercel/
+next-env.d.ts
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+
+# Unity (rally/unity). Unity regenerates these, including the .csproj and .sln files.
+# A hand-written .NET project under rally/unity needs a "!" exception below.
+/rally/unity/**/[Ll]ibrary/
+/rally/unity/**/[Tt]emp/
+/rally/unity/**/[Oo]bj/
+/rally/unity/**/[Bb]uild/
+/rally/unity/**/[Bb]uilds/
+/rally/unity/**/[Ll]ogs/
+/rally/unity/**/[Uu]ser[Ss]ettings/
+/rally/unity/**/[Mm]emory[Cc]aptures/
+/rally/unity/**/[Rr]ecordings/
+/rally/unity/**/*.csproj
+/rally/unity/**/*.sln
+/rally/unity/**/*.pidb
+/rally/unity/**/*.pidb.meta
+/rally/unity/**/*.booproj
+/rally/unity/**/*.unityproj
+/rally/unity/**/*.svd
+/rally/unity/**/*.pdb
+/rally/unity/**/*.mdb
+/rally/unity/**/*.opendb
+/rally/unity/**/*.VC.db
+/rally/unity/**/*.suo
+/rally/unity/**/*.user
+/rally/unity/**/*.userprefs
+/rally/unity/**/sysinfo.txt
+/rally/unity/**/crashlytics-build.properties
+/rally/unity/**/crashlytics-buildid.txt
+
+# .NET
+/rally/**/[Bb]in/
+/rally/**/[Oo]bj/
+
+# Firmware (precision/firmware)
+/precision/firmware/build/
+
+# Env and secrets
+.env
+.env.*
+!.env.example
+*.pem
+secrets/
+*.token
+
+# Local data (SQLite, photo store, station data)
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+data/
+/photo/data/
+
+# OS and editors
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+*.swo
+
+# Playwright
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/

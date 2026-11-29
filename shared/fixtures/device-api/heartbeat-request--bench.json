@@ -1,0 +1,10 @@
+{
+  "sentAt": "2027-01-20T03:15:00.000Z",
+  "appVersion": "0.1.0",
+  "uptimeS": 3600,
+  "kind": "bench",
+  "state": "playing",
+  "outboxDepth": 0,
+  "gameReachable": true,
+  "lastGameAt": null
+}

@@ -1,0 +1,11 @@
+{
+  "proto": "haier-ao",
+  "v": 1,
+  "type": "game:ready",
+  "sessionId": "7d3f1b2a-9c8e-4d6f-a5b4-3c2d1e0f9a8b",
+  "ts": 1768875300000,
+  "payload": {
+    "buildVersion": "nb-tennis-1.0.0",
+    "loadMs": 4200
+  }
+}

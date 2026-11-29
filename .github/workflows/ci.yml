@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  node:
+    name: Node (lint, typecheck, test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+
+  photo:
+    name: Python (photo)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check for photo/pyproject.toml
+        id: check
+        run: |
+          if [ -f photo/pyproject.toml ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "No photo/pyproject.toml yet, skipping."
+          fi
+      - uses: astral-sh/setup-uv@v10.4.0
+        if: steps.check.outputs.present == 'true'
+      - name: uv sync
+        if: steps.check.outputs.present == 'true'
+        working-directory: photo
+        run: uv sync --locked
+      - name: pytest
+        if: steps.check.outputs.present == 'true'
+        working-directory: photo
+        run: uv run pytest

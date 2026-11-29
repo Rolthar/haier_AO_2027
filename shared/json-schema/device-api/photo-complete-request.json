@@ -1,0 +1,21 @@
+{
+  "title": "photo-complete-request",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "bytes": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 15000000
+    }
+  },
+  "required": [
+    "sha256",
+    "bytes"
+  ],
+  "additionalProperties": false
+}

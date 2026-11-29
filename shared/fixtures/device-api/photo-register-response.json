@@ -1,0 +1,16 @@
+{
+  "status": {
+    "photoId": "019ad3c4-0a11-7d42-8b3e-5c6d7e8f9a0b",
+    "photo": "registered",
+    "sms": "none",
+    "phoneMasked": "+61 4•• ••• 678",
+    "linkActive": true,
+    "updatedAt": "2027-01-20T03:15:11.000Z"
+  },
+  "upload": {
+    "signedUrl": "https://example.supabase.co/storage/v1/object/upload/sign/photos/019ad3c4-0a11-7d42-8b3e-5c6d7e8f9a0b/web.jpg?token=abc",
+    "token": "abc",
+    "path": "photos/019ad3c4-0a11-7d42-8b3e-5c6d7e8f9a0b/web.jpg",
+    "expiresAt": "2027-01-20T05:15:11.000Z"
+  }
+}

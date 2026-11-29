@@ -1,0 +1,6 @@
+{
+  "type": "fix_number",
+  "idempotencyKey": "019ad3d0-5555-7abc-8def-000000000001",
+  "issuedAt": "2027-01-20T03:20:00.000Z",
+  "phoneE164": "+61412345679"
+}

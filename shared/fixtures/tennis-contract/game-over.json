@@ -1,0 +1,12 @@
+{
+  "proto": "haier-ao",
+  "v": 1,
+  "type": "game:over",
+  "sessionId": "7d3f1b2a-9c8e-4d6f-a5b4-3c2d1e0f9a8b",
+  "payload": {
+    "score": 1200,
+    "appliance": "fridge",
+    "durationMs": 95000,
+    "outcome": "finished"
+  }
+}

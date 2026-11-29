@@ -1,0 +1,34 @@
+{
+  "name": "@haier/shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./common": "./src/common.ts",
+    "./device-api": "./src/device-api.ts",
+    "./station-protocol": "./src/station-protocol.ts",
+    "./tennis-contract": "./src/tennis-contract.ts",
+    "./display-name": "./src/display-name.ts",
+    "./phone": "./src/phone.ts",
+    "./ranking": "./src/ranking.ts",
+    "./json-schema/*": "./json-schema/*",
+    "./fixtures/*": "./fixtures/*"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "export-json-schema": "node scripts/export-json-schema.ts"
+  },
+  "dependencies": {
+    "libphonenumber-js": "1.13.17",
+    "obscenity": "0.4.6",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
+  }
+}

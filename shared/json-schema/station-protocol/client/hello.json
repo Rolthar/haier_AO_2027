@@ -1,0 +1,116 @@
+{
+  "title": "hello",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "v": {
+      "type": "number",
+      "const": 1
+    },
+    "type": {
+      "type": "string",
+      "const": "hello"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[47][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+    },
+    "role": {
+      "type": "string",
+      "enum": [
+        "ambassador",
+        "display",
+        "game"
+      ]
+    },
+    "station": {
+      "type": "string",
+      "enum": [
+        "precision",
+        "rally"
+      ]
+    },
+    "build": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "protocol": {
+      "type": "number",
+      "const": 1
+    },
+    "activeSessionId": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[47][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "pendingResults": {
+      "maxItems": 20,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[47][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+          },
+          "durationMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "steps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "peakRate": {
+            "type": "number",
+            "minimum": 0
+          },
+          "endedBy": {
+            "type": "string",
+            "enum": [
+              "too_slow",
+              "cap",
+              "abort"
+            ]
+          },
+          "flags": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            }
+          }
+        },
+        "required": [
+          "sessionId",
+          "durationMs",
+          "steps",
+          "peakRate",
+          "endedBy",
+          "flags"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "v",
+    "type",
+    "id",
+    "role",
+    "station",
+    "build",
+    "protocol"
+  ],
+  "additionalProperties": false
+}

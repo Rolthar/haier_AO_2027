@@ -1,0 +1,11 @@
+# One entry per TypeScript package. A pattern with no matching folder is skipped,
+# so packages can be added in any order.
+packages:
+  - shared
+  - station/server
+  - station/ui
+  - precision
+  - rally
+  - photo/web
+  - tennis-wrapper
+  - cloud
