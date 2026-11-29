@@ -1,0 +1,35 @@
+{
+  "name": "@haier/precision",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @haier/station-ui build && vite build && node src/main.ts --mock",
+    "build": "vite build",
+    "start": "node src/main.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@haier/shared": "workspace:*",
+    "@haier/station-server": "workspace:*",
+    "@haier/station-ui": "workspace:*",
+    "fastify": "5.12.8",
+    "pino": "10.4.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "serialport": "13.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "typescript": "6.0.3",
+    "vite": "8.4.0",
+    "vitest": "5.1.2"
+  }
+}

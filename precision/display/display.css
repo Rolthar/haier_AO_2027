@@ -1,0 +1,159 @@
+/* The TV: a fixed 1080 × 1920 stage scaled to fit the screen. No cursor, no scrolling. */
+html,
+body {
+  overflow: hidden;
+  cursor: none;
+  user-select: none;
+  background: #000;
+}
+
+.tv-viewport {
+  width: 100vw;
+  height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.tv-stage {
+  position: relative;
+  flex: none;
+  width: 1080px;
+  height: 1920px;
+  transform-origin: center center;
+  background: radial-gradient(circle at 50% 30%, #1b3a6e 0%, var(--hpl-bg) 60%);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.tv-header {
+  display: flex;
+  justify-content: space-between;
+  padding: 72px 80px 0;
+  font-size: 40px;
+  letter-spacing: 0.18em;
+  font-weight: 700;
+  color: var(--hpl-muted);
+}
+
+.tv-header__game {
+  color: var(--hpl-accent);
+}
+
+.tv-main {
+  flex: 1;
+  display: flex;
+  padding: 60px 80px 120px;
+}
+
+.tv-center,
+.tv-attract,
+.tv-board {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 40px;
+}
+
+.tv-attract {
+  justify-content: space-between;
+}
+
+.tv-attract .hpl-board,
+.tv-board .hpl-board {
+  width: 100%;
+}
+
+.tv-title {
+  margin: 40px 0 0;
+  font-size: 128px;
+  line-height: 1.05;
+  font-weight: 900;
+}
+
+.tv-lead {
+  margin: 0;
+  font-size: 52px;
+  color: var(--hpl-muted);
+  max-width: 900px;
+}
+
+.tv-hint {
+  margin: 0;
+  font-size: 44px;
+  color: var(--hpl-muted);
+}
+
+.tv-label {
+  margin: 0;
+  font-size: 64px;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: var(--hpl-muted);
+}
+
+.tv-name {
+  margin: 0;
+  font-size: 110px;
+  font-weight: 800;
+}
+
+.tv-name--big {
+  font-size: 200px;
+}
+
+.tv-count {
+  margin: 0;
+  font-size: 520px;
+  line-height: 1;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.tv-count--watch {
+  font-size: 150px;
+  color: var(--hpl-gold);
+}
+
+.tv-warning {
+  margin: 0;
+  font-size: 90px;
+  font-weight: 900;
+  color: var(--hpl-bad);
+}
+
+.tv-score {
+  margin: 0;
+  font-size: 230px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  color: var(--hpl-gold);
+}
+
+.tv-score--too_early,
+.tv-score--missed,
+.tv-score--aborted {
+  font-size: 170px;
+  color: var(--hpl-bad);
+}
+
+.tv-rank {
+  margin: 0;
+  font-size: 110px;
+  font-weight: 800;
+}
+
+.tv-offline {
+  position: absolute;
+  right: 40px;
+  bottom: 40px;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--hpl-bad);
+}
