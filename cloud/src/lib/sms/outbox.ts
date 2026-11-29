@@ -181,12 +181,19 @@ async function sendClaimed(ctx: AppContext, message: ClaimedMessage): Promise<Se
   const attempts = message.attempts + 1;
   let result: Awaited<ReturnType<AppContext["sms"]["send"]>>;
   try {
-    result = await ctx.sms.send({ to: message.to_address, body: message.body, reference: message.id });
+    result = await ctx.sms.send({
+      to: message.to_address,
+      body: message.body,
+      reference: message.id,
+    });
   } catch (error) {
     result = { ok: false, retryable: true, error: (error as Error).message };
   }
   if (result.ok) {
-    await finish(ctx, message.id, "sent", { attempts, providerMessageId: result.providerMessageId });
+    await finish(ctx, message.id, "sent", {
+      attempts,
+      providerMessageId: result.providerMessageId,
+    });
     return "sent";
   }
   const retryAt = addSeconds(ctx.now(), retryDelayS(attempts));

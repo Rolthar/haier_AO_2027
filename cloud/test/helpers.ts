@@ -26,7 +26,9 @@ export async function createTestDb(): Promise<TestDb> {
   const db = await PGlite.create();
   const server = new PGLiteSocketServer({ db, port: 0, host: "127.0.0.1" });
   await server.start();
-  const address = (server as unknown as { server: { address(): { port: number } } }).server.address();
+  const address = (
+    server as unknown as { server: { address(): { port: number } } }
+  ).server.address();
   const sql = createSql(`postgres://postgres@127.0.0.1:${address.port}/postgres`, { max: 4 });
   await migrate(sql);
   return {
@@ -155,7 +157,7 @@ export function registerRequest(
   file: Uint8Array,
   overrides: Partial<PhotoRegisterRequest> = {},
 ): PhotoRegisterRequest {
-  return <PhotoRegisterRequest>{
+  return {
     photoId: uuid(),
     linkToken: randomToken(),
     capturedAt: "2027-01-20T00:59:00.000Z",
@@ -167,5 +169,5 @@ export function registerRequest(
     bytes: file.byteLength,
     frameVersion: "frame-1",
     ...overrides,
-  };
+  } as PhotoRegisterRequest;
 }

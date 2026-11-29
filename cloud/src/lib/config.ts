@@ -134,5 +134,7 @@ export function supabaseAuthConfigured(config: AppConfig): boolean {
 
 /** The dev bypass for admin: only in development, only when asked for, only without Supabase. */
 export function adminDevBypassActive(config: AppConfig): boolean {
-  return config.nodeEnv === "development" && config.adminDevBypass && !supabaseAuthConfigured(config);
+  return (
+    config.nodeEnv === "development" && config.adminDevBypass && !supabaseAuthConfigured(config)
+  );
 }

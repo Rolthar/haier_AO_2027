@@ -113,7 +113,12 @@ export async function rotateDeviceToken(db: Db, deviceId: string, actor: string)
     returning id
   `;
   if (rows.length === 0) throw new AppError("not_found", "No such device");
-  await audit(db, { actor, action: "device.rotate_token", targetType: "device", targetId: deviceId });
+  await audit(db, {
+    actor,
+    action: "device.rotate_token",
+    targetType: "device",
+    targetId: deviceId,
+  });
   return token;
 }
 

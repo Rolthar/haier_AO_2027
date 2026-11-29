@@ -1,7 +1,14 @@
 import { EntriesBatchResponseSchema } from "@haier/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { recordEntries } from "../src/lib/entries.ts";
-import { createTestContext, createTestDb, makeDevice, type TestContext, type TestDb, uuid } from "./helpers.ts";
+import {
+  createTestContext,
+  createTestDb,
+  makeDevice,
+  type TestContext,
+  type TestDb,
+  uuid,
+} from "./helpers.ts";
 
 let db: TestDb;
 let ctx: TestContext;
@@ -31,7 +38,9 @@ function entry(overrides: Record<string, unknown> = {}) {
 }
 
 async function count(id: string) {
-  const [row] = await db.sql<{ n: number }[]>`select count(*)::int as n from entries where id = ${id}`;
+  const [row] = await db.sql<
+    { n: number }[]
+  >`select count(*)::int as n from entries where id = ${id}`;
   return row?.n ?? 0;
 }
 
@@ -46,7 +55,8 @@ describe("entries", () => {
     expect(first.rejected).toEqual([]);
     expect(second).toEqual(first);
     for (const e of batch.entries) expect(await count(e.id)).toBe(1);
-    const [row] = await db.sql`select email, prize_draw_entry from entries where id = ${batch.entries[1]?.id ?? ""}`;
+    const [row] =
+      await db.sql`select email, prize_draw_entry from entries where id = ${batch.entries[1]?.id ?? ""}`;
     expect(row).toMatchObject({ email: "sam@example.com", prize_draw_entry: true });
   });
 

@@ -58,7 +58,7 @@ async function queued(phone = "+61412345678") {
 describe("retryDelayS", () => {
   it("backs off from 30 s, doubling, up to 2 h", () => {
     expect([1, 2, 3, 4, 5].map(retryDelayS)).toEqual([30, 60, 120, 240, 480]);
-    expect(retryDelayS(8)).toBe(3840 > 7200 ? 7200 : 3840);
+    expect(retryDelayS(8)).toBe(3840);
     expect(retryDelayS(9)).toBe(7200);
     expect(retryDelayS(30)).toBe(7200);
   });
@@ -88,7 +88,12 @@ describe("sweeper", () => {
     const result = await sweepOutbox(ctx);
     expect(result.outcomes.sent).toBe(1);
     row = await message(id);
-    expect(row).toMatchObject({ status: "sent", attempts: 3, last_error: null, locked_until: null });
+    expect(row).toMatchObject({
+      status: "sent",
+      attempts: 3,
+      last_error: null,
+      locked_until: null,
+    });
     expect(ctx.sms.sent).toHaveLength(1);
     // Nothing left to do.
     ctx.clock.advance(3600);
@@ -172,7 +177,9 @@ describe("sending limits", () => {
     const rows = await Promise.all(ids.map(message));
     const waiting = rows.filter((r) => r.status === "queued");
     expect(waiting).toHaveLength(2);
-    expect(waiting.every((r) => r.attempts === 0 && r.last_error === "daily_cap_reached")).toBe(true);
+    expect(waiting.every((r) => r.attempts === 0 && r.last_error === "daily_cap_reached")).toBe(
+      true,
+    );
     // Still paused later the same day.
     ctx.clock.advance(10 * 60);
     expect((await sweepOutbox(ctx)).outcomes.sent).toBe(0);
@@ -185,7 +192,10 @@ describe("sending limits", () => {
     const us = await queued("+12015550123");
     const nz = await queued("+64211234567");
     await dispatchMessages(ctx, [us, nz]);
-    expect(await message(us)).toMatchObject({ status: "failed", last_error: "country_not_allowed" });
+    expect(await message(us)).toMatchObject({
+      status: "failed",
+      last_error: "country_not_allowed",
+    });
     expect((await message(nz)).status).toBe("sent");
     expect(ctx.sms.sent.map((m) => m.to)).toEqual(["+64211234567"]);
   });
@@ -211,8 +221,8 @@ describe("delivery receipts", () => {
     const late = await applyDeliveryReceipt(ctx, { providerMessageId, status: "Undelivered" });
     expect(late.matched).toBe(false);
     expect((await message(id)).status).toBe("delivered");
-    expect((await applyDeliveryReceipt(ctx, { providerMessageId: "nope", status: "Delivered" })).matched).toBe(
-      false,
-    );
+    expect(
+      (await applyDeliveryReceipt(ctx, { providerMessageId: "nope", status: "Delivered" })).matched,
+    ).toBe(false);
   });
 });

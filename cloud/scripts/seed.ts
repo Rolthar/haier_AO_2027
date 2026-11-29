@@ -9,8 +9,9 @@
  *
  * Refuses to run when NODE_ENV=production: real device tokens are made in admin.
  */
-import { createSql } from "../src/lib/db.ts";
+
 import { hashToken, sha256Hex } from "../src/lib/crypto.ts";
+import { createSql } from "../src/lib/db.ts";
 import { DEFAULT_SCOPES, type DeviceKind } from "../src/lib/devices.ts";
 
 if (process.env.NODE_ENV === "production") {

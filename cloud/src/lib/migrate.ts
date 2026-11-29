@@ -21,7 +21,9 @@ export async function migrate(sql: Sql, dir = MIGRATIONS_DIR): Promise<string[]>
   `;
   await sql`alter table _migrations enable row level security`;
   const files = (await readdir(dir)).filter((f) => f.endsWith(".sql")).sort();
-  const done = new Set((await sql<{ name: string }[]>`select name from _migrations`).map((r) => r.name));
+  const done = new Set(
+    (await sql<{ name: string }[]>`select name from _migrations`).map((r) => r.name),
+  );
   const applied: string[] = [];
   for (const file of files) {
     if (done.has(file)) continue;

@@ -3,16 +3,23 @@ import { consumeExportLink, createExportLink } from "../src/lib/admin/exports.ts
 import type { AdminSession } from "../src/lib/admin/roles.ts";
 import { escapeCsvCell, toCsv } from "../src/lib/csv.ts";
 import { recordEntries } from "../src/lib/entries.ts";
-import { createTestContext, createTestDb, makeDevice, type TestContext, type TestDb, uuid } from "./helpers.ts";
+import {
+  createTestContext,
+  createTestDb,
+  makeDevice,
+  type TestContext,
+  type TestDb,
+  uuid,
+} from "./helpers.ts";
 
 describe("CSV escaping", () => {
   it("neutralises formula injection", () => {
-    expect(escapeCsvCell("=HYPERLINK(\"http://x\")")).toBe("\"'=HYPERLINK(\"\"http://x\"\")\"");
+    expect(escapeCsvCell('=HYPERLINK("http://x")')).toBe('"\'=HYPERLINK(""http://x"")"');
     expect(escapeCsvCell("+61412")).toBe("'+61412");
     expect(escapeCsvCell("-2+3")).toBe("'-2+3");
     expect(escapeCsvCell("@SUM(A1)")).toBe("'@SUM(A1)");
     expect(escapeCsvCell("\tcmd")).toBe("'\tcmd");
-    expect(escapeCsvCell("\rcmd")).toBe("\"'\rcmd\"");
+    expect(escapeCsvCell("\rcmd")).toBe('"\'\rcmd"');
   });
 
   it("quotes commas, quotes and newlines", () => {
@@ -70,7 +77,9 @@ describe("export links", () => {
     expect(file.rows).toBe(1);
     expect(file.csv).toContain("'=cmd|' /C calc'!A0");
     expect(file.csv).toContain("lead@example.com");
-    await expect(consumeExportLink(ctx, client, token)).rejects.toThrow(/expired or was already used/);
+    await expect(consumeExportLink(ctx, client, token)).rejects.toThrow(
+      /expired or was already used/,
+    );
     const actions = await db.sql`
       select action from audit_log where action like 'export.%' order by id
     `;

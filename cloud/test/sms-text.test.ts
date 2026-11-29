@@ -15,7 +15,10 @@ const expiry = new Date("2027-02-28T23:59:59+11:00");
 
 describe("photo SMS text", () => {
   it("matches the agreed wording", () => {
-    const body = buildPhotoSms(downloadUrl("https://p.haierlab.com.au/", "Ab3dE9xQAb3dE9xQ"), expiry);
+    const body = buildPhotoSms(
+      downloadUrl("https://p.haierlab.com.au/", "Ab3dE9xQAb3dE9xQ"),
+      expiry,
+    );
     expect(body).toBe(
       "Haier: Your Haier Performance Lab photo is ready. Download it by 28 Feb: https://p.haierlab.com.au/Ab3dE9xQAb3dE9xQ",
     );
@@ -65,7 +68,9 @@ describe("SMS provider choice", () => {
       CLICKSEND_FROM: "+61400000000",
     });
     expect(createSmsProvider(asked, { VITEST: "1" }).name).toBe("fake");
-    expect(createSmsProvider({ ...asked, nodeEnv: "production" }, { VITEST: "1" }).name).toBe("fake");
+    expect(createSmsProvider({ ...asked, nodeEnv: "production" }, { VITEST: "1" }).name).toBe(
+      "fake",
+    );
   });
 
   it("builds the ClickSend request without sending it", async () => {
@@ -85,7 +90,13 @@ describe("SMS provider choice", () => {
     const { init } = provider.buildRequest({ to: "+61412345678", body: "hi", reference: "r" });
     expect(JSON.parse(String(init.body))).toEqual({
       messages: [
-        { source: "haier-cloud", from: "+61400000000", to: "+61412345678", body: "hi", custom_string: "r" },
+        {
+          source: "haier-cloud",
+          from: "+61400000000",
+          to: "+61412345678",
+          body: "hi",
+          custom_string: "r",
+        },
       ],
     });
     expect((init.headers as Record<string, string>).Authorization).toBe(

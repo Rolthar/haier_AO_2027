@@ -23,7 +23,10 @@ export interface AppContext {
  * ClickSend is used only when asked for and only in production. Development and tests always get
  * the fake, so they can never send a real SMS.
  */
-export function createSmsProvider(config: AppConfig, env = process.env): SmsProvider {
+export function createSmsProvider(
+  config: AppConfig,
+  env: Record<string, string | undefined> = process.env,
+): SmsProvider {
   const realAllowed = config.nodeEnv === "production" && !env.VITEST;
   if (config.smsProvider === "clicksend" && realAllowed) {
     if (!config.clicksendUsername || !config.clicksendApiKey || !config.clicksendFrom) {
@@ -44,7 +47,9 @@ export function createSmsProvider(config: AppConfig, env = process.env): SmsProv
 export function createStorage(config: AppConfig, now: () => Date): PhotoStorage {
   if (config.storageDriver === "supabase") {
     if (!config.supabaseUrl || !config.supabaseServiceRoleKey) {
-      throw new Error("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required for Supabase storage");
+      throw new Error(
+        "SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required for Supabase storage",
+      );
     }
     return new SupabasePhotoStorage({
       url: config.supabaseUrl,

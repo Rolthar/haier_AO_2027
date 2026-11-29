@@ -82,11 +82,13 @@ export class ClickSendProvider implements SmsProvider {
       // Keep the HTTP status as the error.
     }
     if (!response.ok) {
-      const retryable = response.status === 429 || response.status >= 500 || response.status === 401;
+      const retryable =
+        response.status === 429 || response.status >= 500 || response.status === 401;
       return {
         ok: false,
         retryable,
-        error: `http ${response.status}: ${payload.response_code ?? ""} ${payload.response_msg ?? ""}`.trim(),
+        error:
+          `http ${response.status}: ${payload.response_code ?? ""} ${payload.response_msg ?? ""}`.trim(),
       };
     }
     const message = payload.data?.messages?.[0];

@@ -8,7 +8,13 @@ import {
 } from "../src/lib/devices.ts";
 import { AppError } from "../src/lib/errors.ts";
 import { recordHeartbeat } from "../src/lib/heartbeat.ts";
-import { createTestContext, createTestDb, makeDevice, type TestContext, type TestDb } from "./helpers.ts";
+import {
+  createTestContext,
+  createTestDb,
+  makeDevice,
+  type TestContext,
+  type TestDb,
+} from "./helpers.ts";
 
 let db: TestDb;
 let ctx: TestContext;
@@ -64,7 +70,9 @@ describe("device auth", () => {
 
   it("enforces scopes", async () => {
     const station = await makeDevice(db.sql, "station");
-    await expect(authenticateDevice(db.sql, `Bearer ${station.token}`, "heartbeat")).resolves.toBeTruthy();
+    await expect(
+      authenticateDevice(db.sql, `Bearer ${station.token}`, "heartbeat"),
+    ).resolves.toBeTruthy();
     await expectCode(authenticateDevice(db.sql, `Bearer ${station.token}`, "photos"), "forbidden");
     await expectCode(authenticateDevice(db.sql, `Bearer ${station.token}`, "entries"), "forbidden");
     const bench = await makeDevice(db.sql, "bench");
@@ -74,9 +82,15 @@ describe("device auth", () => {
   it("rejects a revoked device, and a rotated token replaces the old one", async () => {
     const device = await makeDevice(db.sql, "photo");
     await revokeDevice(db.sql, device.id, "test");
-    await expectCode(authenticateDevice(db.sql, `Bearer ${device.token}`, "photos"), "unauthorized");
+    await expectCode(
+      authenticateDevice(db.sql, `Bearer ${device.token}`, "photos"),
+      "unauthorized",
+    );
     const fresh = await rotateDeviceToken(db.sql, device.id, "test");
-    await expectCode(authenticateDevice(db.sql, `Bearer ${device.token}`, "photos"), "unauthorized");
+    await expectCode(
+      authenticateDevice(db.sql, `Bearer ${device.token}`, "photos"),
+      "unauthorized",
+    );
     await expect(authenticateDevice(db.sql, `Bearer ${fresh}`, "photos")).resolves.toMatchObject({
       id: device.id,
     });
@@ -84,8 +98,14 @@ describe("device auth", () => {
 
   it("refuses a duplicate slug and a bad slug", async () => {
     await createDevice(db.sql, { slug: "dup-slug", kind: "bench", actor: "test" });
-    await expectCode(createDevice(db.sql, { slug: "dup-slug", kind: "bench", actor: "test" }), "conflict");
-    await expectCode(createDevice(db.sql, { slug: "Bad Slug", kind: "bench", actor: "test" }), "bad_request");
+    await expectCode(
+      createDevice(db.sql, { slug: "dup-slug", kind: "bench", actor: "test" }),
+      "conflict",
+    );
+    await expectCode(
+      createDevice(db.sql, { slug: "Bad Slug", kind: "bench", actor: "test" }),
+      "bad_request",
+    );
   });
 
   it("writes device changes to the audit log", async () => {
@@ -111,7 +131,8 @@ describe("heartbeat", () => {
     const response = await recordHeartbeat(ctx, device, body);
     expect(response).toMatchObject({ ok: true, commands: [] });
     await recordHeartbeat(ctx, device, body);
-    const stats = await db.sql`select plays, top_scores from play_stats where device_id = ${device.id}`;
+    const stats =
+      await db.sql`select plays, top_scores from play_stats where device_id = ${device.id}`;
     expect(stats).toHaveLength(1);
     expect(stats[0]).toMatchObject({ plays: 12, top_scores: [3, 5, 9] });
     const [row] = await db.sql`select last_seen_at from devices where id = ${device.id}`;
