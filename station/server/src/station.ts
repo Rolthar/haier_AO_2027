@@ -1,9 +1,11 @@
 /**
- * `createStation` puts the pieces together: SQLite store, state machine, game engine, WebSocket
- * hub, static UI, `/health`, nightly backup and the optional cloud heartbeat, on one port.
+ * `createStation` puts the pieces together on one port: SQLite store, state machine, the
+ * ambassador WebSocket, the game API, the ambassador UI, `/health`, the nightly backup, the
+ * optional cloud heartbeat and the systemd watchdog.
  */
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import fastifyStatic from "@fastify/static";
 import fastifyWebsocket from "@fastify/websocket";
 import { type StationId, type StationSettings, todayKey } from "@haier/shared";
@@ -11,14 +13,16 @@ import Fastify, { type FastifyBaseLogger, type FastifyInstance } from "fastify";
 import type { Logger } from "pino";
 import { createLogger, loadConfig, type StationConfig } from "./config.ts";
 import { StationCore } from "./core.ts";
-import type { GameEngine } from "./engine.ts";
+import { DEFAULT_SETTINGS } from "./defaults.ts";
+import { registerGameRoutes } from "./game-routes.ts";
 import { CloudHeartbeat } from "./heartbeat.ts";
-import { Hub, isLoopback } from "./hub.ts";
+import { Hub } from "./hub.ts";
 import { serverMessage } from "./messages.ts";
 import { Store } from "./store.ts";
+import { systemdNotifier } from "./systemd.ts";
 
 export interface StaticRoot {
-  /** URL prefix, for example `/` or `/display/`. */
+  /** URL prefix, for example `/`. */
   prefix: string;
   /** Folder with the built files (a Vite `dist`). Skipped with a warning if missing. */
   root: string;
@@ -26,16 +30,14 @@ export interface StaticRoot {
 
 export interface StationOptions {
   station: StationId;
-  engine: GameEngine;
-  /** Stored as settings version 1 on first run. */
-  defaultSettings: StationSettings;
+  /** Stored as settings version 1 on first run. Defaults to `DEFAULT_SETTINGS[station]`. */
+  defaultSettings?: StationSettings;
   /** Overrides on top of `loadConfig()` (the environment). */
   config?: Partial<StationConfig>;
+  /** Defaults to the built ambassador UI (`@haier/station-ui`) at `/`. */
   staticRoots?: StaticRoot[];
   logger?: Logger;
   sessionTimeoutMs?: number;
-  /** Adds routes (for example a mock button endpoint) before the server starts. */
-  routes?: (app: FastifyInstance, station: Station) => void;
 }
 
 export interface Station {
@@ -55,6 +57,21 @@ export interface Station {
 
 const WS_MAX_PAYLOAD = 64 * 1024;
 
+/** The built ambassador UI. */
+export function stationUiDist(): string {
+  const pkg = fileURLToPath(import.meta.resolve("@haier/station-ui/package.json"));
+  return join(dirname(pkg), "dist");
+}
+
+/**
+ * Whether systemd-timesyncd has synchronised the clock since boot. Null where that cannot be
+ * known (no systemd-timesyncd, Windows). A wrong clock puts results on the wrong day.
+ */
+export function clockSynced(): boolean | null {
+  if (process.platform !== "linux" || !existsSync("/run/systemd/timesync")) return null;
+  return existsSync("/run/systemd/timesync/synchronized");
+}
+
 export async function createStation(options: StationOptions): Promise<Station> {
   const config: StationConfig = { ...loadConfig(), ...options.config };
   const log = options.logger ?? createLogger(config.logLevel);
@@ -63,14 +80,14 @@ export async function createStation(options: StationOptions): Promise<Station> {
   const core = new StationCore({
     station: options.station,
     store,
-    engine: options.engine,
-    defaultSettings: options.defaultSettings,
+    defaultSettings: options.defaultSettings ?? DEFAULT_SETTINGS[options.station],
     log: log.child({ component: "core" }),
     ...(options.sessionTimeoutMs === undefined
       ? {}
       : { sessionTimeoutMs: options.sessionTimeoutMs }),
   });
   const hub = new Hub(core, log.child({ component: "hub" }));
+  const systemd = systemdNotifier(log);
 
   const heartbeat = config.cloudUrl
     ? new CloudHeartbeat({
@@ -93,10 +110,7 @@ export async function createStation(options: StationOptions): Promise<Station> {
         "display",
       ]),
     broadcast: (message, roles) => hub.broadcast(message, roles),
-    links: () => ({
-      displayConnected: hub.count("display") > 0,
-      cloudReachable: heartbeat?.reachable ?? false,
-    }),
+    cloudReachable: () => heartbeat?.reachable ?? false,
   };
 
   const app = Fastify({
@@ -115,27 +129,17 @@ export async function createStation(options: StationOptions): Promise<Station> {
       uptimeS: Math.round((Date.now() - startedAt) / 1000),
       state: snapshot.state,
       settingsVersion: snapshot.settingsVersion,
-      clients: {
-        ambassador: hub.count("ambassador"),
-        display: hub.count("display"),
-        game: hub.count("game"),
-      },
+      clockSynced: clockSynced(),
+      clients: { ambassador: hub.count("ambassador"), display: hub.count("display") },
       health: snapshot.health,
     };
   });
 
-  app.get("/ws", { websocket: true }, (socket) => hub.accept(socket, "ws"));
-  app.get("/game", { websocket: true }, (socket, req) => {
-    if (!isLoopback(req.socket.remoteAddress)) {
-      log.warn({ address: req.socket.remoteAddress }, "refused /game from another machine");
-      socket.close(1008, "The game connects from this machine only.");
-      return;
-    }
-    hub.accept(socket, "game");
-  });
+  app.get("/ws", { websocket: true }, (socket) => hub.accept(socket));
+  registerGameRoutes(app, core);
 
   let decorated = false;
-  for (const { prefix, root } of options.staticRoots ?? []) {
+  for (const { prefix, root } of options.staticRoots ?? [{ prefix: "/", root: stationUiDist() }]) {
     if (!existsSync(root)) {
       log.warn({ prefix, root }, "static folder missing, not served (build the UI first)");
       continue;
@@ -174,22 +178,22 @@ export async function createStation(options: StationOptions): Promise<Station> {
       const address = await app.listen({ port: config.port, host: config.host });
       if (config.dataDir !== ":memory:") scheduleBackup();
       heartbeat?.start();
+      systemd.ready();
       log.info({ address, station: options.station }, "station listening");
       return address;
     },
     backupNow,
     async close() {
       if (backupTimer) clearTimeout(backupTimer);
+      systemd.stop();
       heartbeat?.stop();
       hub.close();
       core.close();
       await app.close();
-      await options.engine.close?.();
       store.close();
     },
   };
 
-  options.routes?.(app, station);
   core.start();
   return station;
 }

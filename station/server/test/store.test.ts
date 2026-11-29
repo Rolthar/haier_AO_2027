@@ -17,7 +17,6 @@ function addResult(
   store.insertSession({
     sessionId,
     displayName: name,
-    walkUp: false,
     settingsVersion: 1,
     createdAt: playedAt,
     startedAt: playedAt,
@@ -31,7 +30,6 @@ function addResult(
     playedAt,
     day,
     settingsVersion: 1,
-    details: null,
   });
 }
 
