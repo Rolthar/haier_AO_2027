@@ -3,6 +3,7 @@ import type { ApiError } from "@haier/shared";
 import type { z } from "zod";
 import { safeEqual } from "./crypto.ts";
 import { AppError } from "./errors.ts";
+import { logError } from "./log.ts";
 
 export function json(data: unknown, status = 200): Response {
   return Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
@@ -10,10 +11,11 @@ export function json(data: unknown, status = 200): Response {
 
 export function errorResponse(error: unknown): Response {
   if (error instanceof AppError) {
+    if (error.status >= 500) logError("Request failed", error);
     const body: ApiError = { error: { code: error.code, message: error.message } };
     return json(body, error.status);
   }
-  console.error(error);
+  logError("Request failed", error);
   const body: ApiError = { error: { code: "internal", message: "Internal error" } };
   return json(body, 500);
 }

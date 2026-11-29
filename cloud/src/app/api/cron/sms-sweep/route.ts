@@ -11,7 +11,8 @@ export async function GET(request: Request) {
     const ctx = getAppContext();
     checkCronSecret(request, ctx.config.cronSecret);
     const result = await sweepOutbox(ctx);
-    if (result.paused) console.warn("SMS sending paused: daily cap reached", result);
+    if (result.paused) console.warn("SMS sending paused: daily cap reached");
+    if (result.authFailed) console.warn("SMS sending stopped: ClickSend refused our credentials");
     return json(result);
   } catch (error) {
     return errorResponse(error);

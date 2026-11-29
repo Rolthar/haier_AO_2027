@@ -3,6 +3,7 @@
  * guest's "Delete my photo"), with their links' messages, and old export links.
  */
 import type { AppContext } from "./context.ts";
+import { logError } from "./log.ts";
 import { purgePhoto } from "./photos.ts";
 
 export const CLEANUP_BATCH = 200;
@@ -29,7 +30,7 @@ export async function runCleanup(ctx: AppContext, limit = CLEANUP_BATCH): Promis
       if (await purgePhoto(ctx, id)) photosPurged += 1;
     } catch (error) {
       photosFailed += 1;
-      console.error(`Cleanup: could not purge photo ${id}`, error);
+      logError(`Cleanup: could not purge photo ${id}`, error);
     }
   }
   // Links past their expiry are revoked, so nothing can serve them even if a photo's delete date
