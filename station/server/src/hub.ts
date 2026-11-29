@@ -1,10 +1,8 @@
 /**
- * The WebSocket hub. Ambassador iPads and the TV page connect on `/ws`; the game client (Unity)
- * connects on `/game`, from the same machine only.
+ * The WebSocket hub for ambassador iPads and display pages, on `/ws`.
  *
- * Every client sends `hello` first. The hub answers `welcome`, then sends a `station.snapshot` to
- * ambassador and display clients on connect and on every change. Game clients get the Unity
- * message set from the engine instead (`UNITY_RECEIVES` in `@haier/shared`).
+ * Every client sends `hello` first. The hub answers `welcome`, then sends a `station.snapshot`
+ * on connect and on every change. The game does not connect here: it uses the HTTP game API.
  */
 import {
   type ClientMessage,
@@ -19,31 +17,19 @@ import {
 import type { Logger } from "pino";
 import type { WebSocket } from "ws";
 import type { CommandResult, StationCore } from "./core.ts";
-import type { GameConnection } from "./engine.ts";
 import { serverMessage } from "./messages.ts";
-
-export type Endpoint = "ws" | "game";
 
 interface Client {
   id: string;
   socket: WebSocket;
-  endpoint: Endpoint;
   role: ClientRole | null;
   lastSeen: number;
-  conn: GameConnection;
-}
-
-const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
-
-export function isLoopback(address: string | undefined): boolean {
-  return address !== undefined && LOOPBACK.has(address);
 }
 
 export class Hub {
   private readonly clients = new Set<Client>();
   private readonly pinger: NodeJS.Timeout;
   private snapshotQueued = false;
-
   private readonly core: StationCore;
   private readonly log: Logger;
 
@@ -66,14 +52,13 @@ export class Hub {
     return n;
   }
 
-  /** Sends a fresh snapshot to every ambassador and display, once per tick at most. */
+  /** Sends a fresh snapshot to every client, once per tick at most. */
   queueSnapshot(): void {
     if (this.snapshotQueued) return;
     this.snapshotQueued = true;
     queueMicrotask(() => {
       this.snapshotQueued = false;
-      const message = this.snapshotMessage();
-      this.broadcast(message, ["ambassador", "display"]);
+      this.broadcast(this.snapshotMessage(), ["ambassador", "display"]);
     });
   }
 
@@ -84,31 +69,17 @@ export class Hub {
     }
   }
 
-  accept(socket: WebSocket, endpoint: Endpoint): void {
-    const id = newUuid();
-    const client: Client = {
-      id,
-      socket,
-      endpoint,
-      role: null,
-      lastSeen: Date.now(),
-      conn: {
-        id,
-        send: (message) => this.send(client, message),
-        close: () => socket.close(1000),
-      },
-    };
+  accept(socket: WebSocket): void {
+    const client: Client = { id: newUuid(), socket, role: null, lastSeen: Date.now() };
     this.clients.add(client);
     socket.on("message", (data) => this.onMessage(client, data.toString()));
     socket.on("close", () => this.onClose(client));
-    socket.on("error", (err) => this.log.warn({ err, client: id }, "websocket error"));
+    socket.on("error", (err) => this.log.warn({ err, client: client.id }, "websocket error"));
   }
 
   private onClose(client: Client): void {
     if (!this.clients.delete(client)) return;
     this.log.info({ client: client.id, role: client.role }, "client disconnected");
-    if (client.role === "game") this.core.engine.gameDisconnected?.(client.conn);
-    if (client.role === "display") this.queueSnapshot();
   }
 
   private onMessage(client: Client, text: string): void {
@@ -135,28 +106,12 @@ export class Hub {
       this.onHello(client, message);
       return;
     }
-
-    switch (client.role) {
-      case "ambassador":
-        this.onAmbassador(client, message);
-        break;
-      case "game":
-        this.core.engine.gameMessage?.(client.conn, message);
-        break;
-      case "display":
-        break;
-    }
+    if (client.role === "ambassador") this.onAmbassador(client, message);
   }
 
   private onHello(client: Client, hello: ClientMessage & { type: "hello" }): void {
-    const wantsGame = hello.role === "game";
-    if (hello.station !== this.core.station || wantsGame !== (client.endpoint === "game")) {
-      const why =
-        hello.station !== this.core.station
-          ? `This is the ${this.core.station} station.`
-          : wantsGame
-            ? "The game connects on /game."
-            : "Only the game connects on /game.";
+    if (hello.station !== this.core.station) {
+      const why = `This is the ${this.core.station} station.`;
       this.sendError(client, hello.id, "invalid_message", why);
       client.socket.close(1008, why);
       return;
@@ -174,13 +129,7 @@ export class Hub {
         session: this.core.currentSession,
       }),
     );
-    if (wantsGame) {
-      this.core.engine.gameConnected?.(client.conn, hello);
-      this.queueSnapshot();
-    } else {
-      this.send(client, this.snapshotMessage());
-      if (hello.role === "display") this.queueSnapshot();
-    }
+    this.send(client, this.snapshotMessage());
   }
 
   private onAmbassador(client: Client, message: ClientMessage): void {
@@ -193,7 +142,7 @@ export class Hub {
         result = this.core.play(message.sessionId);
         break;
       case "game.abort":
-        result = this.core.abort(message.sessionId, "ambassador");
+        result = this.core.abort(message.sessionId);
         break;
       case "game.replay":
         result = this.core.replay();

@@ -2,24 +2,25 @@ export { createLogger, loadConfig, type StationConfig } from "./config.ts";
 export {
   type CommandResult,
   type CoreHooks,
-  GUEST_NAME,
+  DEFAULT_SESSION_TIMEOUT_MS,
+  GAME_SEEN_WITHIN_MS,
+  type GameReply,
   type SnapshotBody,
   StationCore,
   type StationCoreOptions,
 } from "./core.ts";
-export type {
-  AbortReason,
-  EngineContext,
-  EngineHealth,
-  EngineResult,
-  FinishAck,
-  GameConnection,
-  GameEngine,
-} from "./engine.ts";
-export { ExternalGameEngine, resultFromGame } from "./external-engine.ts";
+export { DEFAULT_SETTINGS, PRECISION_DEFAULTS, RALLY_DEFAULTS } from "./defaults.ts";
+export { isLoopback, registerGameRoutes } from "./game-routes.ts";
 export { CloudHeartbeat, HEARTBEAT_INTERVAL_MS } from "./heartbeat.ts";
 export { serverMessage } from "./messages.ts";
-export { createStation, type StaticRoot, type Station, type StationOptions } from "./station.ts";
+export {
+  clockSynced,
+  createStation,
+  type StaticRoot,
+  type Station,
+  type StationOptions,
+  stationUiDist,
+} from "./station.ts";
 export {
   type ResultOutcome,
   type SettingsVersion,
@@ -27,3 +28,4 @@ export {
   type StoredResult,
   type StoredSession,
 } from "./store.ts";
+export { type SystemdNotifier, systemdNotifier } from "./systemd.ts";

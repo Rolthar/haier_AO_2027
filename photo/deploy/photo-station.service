@@ -1,0 +1,34 @@
+# Photo station on the Photo Pi. Install: see photo/README.md ("On the Pi").
+#
+#   sudo cp deploy/photo-station.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now photo-station
+
+[Unit]
+Description=Haier Performance Lab photo station
+# Deliberately NOT After/Wants network-online.target: the booth must start, take photos and
+# queue them with no internet. The uploader retries until the 5G link is back.
+After=local-fs.target time-sync.target
+StartLimitIntervalSec=0
+
+[Service]
+# READY=1 is sent at start-up, with or without a camera: a missing camera is reported on
+# /status and retried in-process, so uploads keep going. WATCHDOG=1 is sent every 15 s while the
+# camera loop keeps running, so a camera driver that hangs restarts the service.
+Type=notify
+NotifyAccess=main
+WatchdogSec=30
+Restart=always
+RestartSec=2
+TimeoutStartSec=60
+TimeoutStopSec=10
+
+User=photo
+Group=photo
+SupplementaryGroups=video
+WorkingDirectory=/opt/haier/photo
+EnvironmentFile=/etc/photo-station.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/haier/photo/.venv/bin/photo-station
+
+[Install]
+WantedBy=multi-user.target

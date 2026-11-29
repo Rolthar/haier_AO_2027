@@ -3,7 +3,8 @@
  * same clock as `gpiomon --event-clock=monotonic`).
  *
  * The light starts at the top LED and runs down the strip at `speedMps`. The target zone is the
- * bottom `zoneMm` of the strip, and a perfect hit is the light at the zone's centre:
+ * bottom `zoneMm` of the strip, drawn as whole LEDs, and a perfect hit is the light at the centre
+ * of the drawn zone:
  *
  *   target = launch + calibration offset + distance / speed
  *
@@ -34,9 +35,22 @@ export function runLengthMm(g: StripGeometry): number {
   return (g.leds - 1) * pitchMm(g);
 }
 
-/** From the top LED to the centre of the target zone. */
+/**
+ * How many LEDs from the bottom the zone lights: LED i sits i pitches up, so every LED below
+ * `zoneMm`. The firmware (`zone_leds` in firmware/logic.py) draws exactly these.
+ */
+export function zoneLeds(g: StripGeometry, zoneMm: number): number {
+  return Math.min(g.leds, Math.max(1, Math.ceil((zoneMm * g.ledsPerM) / 1000)));
+}
+
+/** The centre of the drawn zone, above LED 0: halfway between its first and last LED. */
+export function zoneCentreMm(g: StripGeometry, zoneMm: number): number {
+  return ((zoneLeds(g, zoneMm) - 1) / 2) * pitchMm(g);
+}
+
+/** From the top LED to the centre of the drawn target zone. */
 export function targetDistanceMm(g: StripGeometry, zoneMm: number): number {
-  return runLengthMm(g) - zoneMm / 2;
+  return runLengthMm(g) - zoneCentreMm(g, zoneMm);
 }
 
 /** mm divided by m/s gives ms. */

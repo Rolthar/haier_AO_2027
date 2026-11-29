@@ -1,12 +1,13 @@
 /**
  * SQLite storage for one station: versioned settings, sessions (who played) and results (what
- * happened). The leaderboard is read from the scored results.
+ * happened). The leaderboard is read from the results that carry a score.
  */
 import { mkdirSync, readdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   LEADERBOARD_SIZE,
   type LeaderboardEntry,
+  type ResultOutcome,
   rankEntries,
   STATION_SCORE_DIRECTION,
   type StationId,
@@ -15,12 +16,11 @@ import {
 } from "@haier/shared";
 import Database from "better-sqlite3";
 
-export type ResultOutcome = "scored" | "too_early" | "missed" | "aborted";
+export type { ResultOutcome };
 
 export interface StoredSession {
   sessionId: string;
   displayName: string;
-  walkUp: boolean;
   settingsVersion: number;
   createdAt: string;
   startedAt: string | null;
@@ -35,7 +35,6 @@ export interface StoredResult {
   playedAt: string;
   day: string;
   settingsVersion: number;
-  details: Record<string, unknown> | null;
 }
 
 export interface SettingsVersion {
@@ -53,7 +52,6 @@ const MIGRATIONS = [
   CREATE TABLE sessions (
     session_id TEXT PRIMARY KEY,
     display_name TEXT NOT NULL,
-    walk_up INTEGER NOT NULL,
     settings_version INTEGER NOT NULL,
     created_at TEXT NOT NULL,
     started_at TEXT
@@ -66,10 +64,9 @@ const MIGRATIONS = [
     score REAL,
     played_at TEXT NOT NULL,
     day TEXT NOT NULL,
-    settings_version INTEGER NOT NULL,
-    details TEXT
+    settings_version INTEGER NOT NULL
   );
-  CREATE INDEX results_by_day ON results(outcome, day, score);
+  CREATE INDEX results_by_day ON results(day, score);
   `,
 ];
 
@@ -82,13 +79,11 @@ interface ResultRow {
   played_at: string;
   day: string;
   settings_version: number;
-  details: string | null;
 }
 
 interface SessionRow {
   session_id: string;
   display_name: string;
-  walk_up: number;
   settings_version: number;
   created_at: string;
   started_at: string | null;
@@ -104,7 +99,6 @@ function toResult(row: ResultRow): StoredResult {
     playedAt: row.played_at,
     day: row.day,
     settingsVersion: row.settings_version,
-    details: row.details === null ? null : (JSON.parse(row.details) as Record<string, unknown>),
   };
 }
 
@@ -170,19 +164,28 @@ export class Store {
     return { version: Number(info.lastInsertRowid), settings };
   }
 
+  /** The settings of one version, or null if it is missing or unreadable. */
+  getSettings(version: number): StationSettings | null {
+    const row = this.db.prepare("SELECT json FROM settings WHERE version = ?").get(version) as
+      | { json: string }
+      | undefined;
+    if (!row) return null;
+    const parsed = StationSettingsSchema.safeParse(JSON.parse(row.json));
+    return parsed.success ? parsed.data : null;
+  }
+
   // -------------------------------------------------------------------------------------------
   // Sessions and results
 
   insertSession(session: StoredSession): void {
     this.db
       .prepare(
-        `INSERT INTO sessions (session_id, display_name, walk_up, settings_version, created_at, started_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO sessions (session_id, display_name, settings_version, created_at, started_at)
+         VALUES (?, ?, ?, ?, ?)`,
       )
       .run(
         session.sessionId,
         session.displayName,
-        session.walkUp ? 1 : 0,
         session.settingsVersion,
         session.createdAt,
         session.startedAt,
@@ -203,7 +206,6 @@ export class Store {
     return {
       sessionId: row.session_id,
       displayName: row.display_name,
-      walkUp: row.walk_up === 1,
       settingsVersion: row.settings_version,
       createdAt: row.created_at,
       startedAt: row.started_at,
@@ -221,8 +223,8 @@ export class Store {
   insertResult(result: StoredResult): StoredResult {
     this.db
       .prepare(
-        `INSERT INTO results (session_id, entry_id, display_name, outcome, score, played_at, day, settings_version, details)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO results (session_id, entry_id, display_name, outcome, score, played_at, day, settings_version)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (session_id) DO NOTHING`,
       )
       .run(
@@ -234,7 +236,6 @@ export class Store {
         result.playedAt,
         result.day,
         result.settingsVersion,
-        result.details === null ? null : JSON.stringify(result.details),
       );
     return this.getResult(result.sessionId) as StoredResult;
   }
@@ -242,15 +243,23 @@ export class Store {
   // -------------------------------------------------------------------------------------------
   // Leaderboard
 
-  /** Top scores, best first. `day` null means the whole event. */
-  leaderboard(day: string | null, limit = LEADERBOARD_SIZE): LeaderboardEntry[] {
+  /**
+   * Top scores, best first. `day` is one leaderboard day; null means the whole event, from
+   * `fromDay` on when it is given (results from earlier days, such as rehearsals, are left off).
+   */
+  leaderboard(
+    day: string | null,
+    fromDay: string | null = null,
+    limit = LEADERBOARD_SIZE,
+  ): LeaderboardEntry[] {
+    const where = day !== null ? "AND day = @day" : fromDay !== null ? "AND day >= @fromDay" : "";
     const rows = this.db
       .prepare(
         `SELECT entry_id, display_name, score, played_at FROM results
-         WHERE outcome = 'scored' ${day === null ? "" : "AND day = @day"}
+         WHERE score IS NOT NULL ${where}
          ORDER BY ${this.order} LIMIT @limit`,
       )
-      .all({ day, limit }) as Pick<
+      .all({ day, fromDay, limit }) as Pick<
       ResultRow,
       "entry_id" | "display_name" | "score" | "played_at"
     >[];
@@ -271,11 +280,11 @@ export class Store {
 
   /** The rank of a scored result on its day's board (or the event board when `day` is null). */
   rankOf(result: StoredResult, day: string | null): number | null {
-    if (result.outcome !== "scored" || result.score === null) return null;
+    if (result.score === null) return null;
     const row = this.db
       .prepare(
         `SELECT COUNT(*) AS n FROM results
-         WHERE outcome = 'scored' ${day === null ? "" : "AND day = @day"} AND ${this.better}`,
+         WHERE score IS NOT NULL ${day === null ? "" : "AND day = @day"} AND ${this.better}`,
       )
       .get({
         day,

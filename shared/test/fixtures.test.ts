@@ -1,11 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { deviceApiSchemas } from "../src/device-api.ts";
-import {
-  parseMessage,
-  stationMessageSchemas,
-  UNITY_RECEIVES,
-  UNITY_SENDS,
-} from "../src/station-protocol.ts";
+import { gameApiSchemas } from "../src/game-api.ts";
+import { parseMessage, stationMessageSchemas } from "../src/station-protocol.ts";
 import { parseTennisMessage, TennisMessageSchema } from "../src/tennis-contract.ts";
 import { loadFixtures } from "./helpers.ts";
 
@@ -42,12 +38,20 @@ describe.each(["client", "server"] as const)("station protocol fixtures from the
   });
 });
 
-describe("Unity messages", () => {
-  it("has a fixture for every message Unity sends and receives", () => {
-    const client = new Set(loadFixtures("station-protocol/client").map(([type]) => type));
-    const server = new Set(loadFixtures("station-protocol/server").map(([type]) => type));
-    for (const type of UNITY_SENDS) expect(client.has(type), type).toBe(true);
-    for (const type of UNITY_RECEIVES) expect(server.has(type), type).toBe(true);
+describe("game API fixtures", () => {
+  const fixtures = loadFixtures("game-api");
+
+  it.each(fixtures)("%s parses", (name, data) => {
+    const key = name.split("--")[0] as keyof typeof gameApiSchemas;
+    const schema = gameApiSchemas[key];
+    expect(schema, `no schema named ${key}`).toBeDefined();
+    const result = schema.safeParse(data);
+    expect(result.error).toBeUndefined();
+  });
+
+  it("covers every request and response schema", () => {
+    const covered = new Set(fixtures.map(([name]) => name.split("--")[0]));
+    expect([...covered].sort()).toEqual(Object.keys(gameApiSchemas).sort());
   });
 });
 
@@ -60,8 +64,9 @@ describe("tennis contract fixtures", () => {
     expect(parseTennisMessage(data, message.sessionId)).not.toBeNull();
   });
 
-  it("covers all three message types", () => {
+  it("covers every message type", () => {
     expect(fixtures.map(([name]) => name).sort()).toEqual([
+      "game-activity",
       "game-error",
       "game-over",
       "game-ready",

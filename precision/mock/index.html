@@ -61,12 +61,12 @@
     <div class="col">
       <h1>Precision mock panel</h1>
       <p>
-        Open the <a href="/" target="_blank">ambassador page</a> and the
-        <a href="/display/" target="_blank">TV page</a>. The strip on the left simulates the
+        Open the <a id="amb" href="http://localhost:8080/" target="_blank">ambassador page</a> (station server, port
+        8080) and the <a href="/" target="_blank">TV page</a>. The strip on the left simulates the
         LEDs from the commands the server sends (browser timing, so expect a few ms of error).
       </p>
       <button id="press" type="button">PRESS</button>
-      <p>Hold the button for 3 s with no game running to start a walk-up game. Keys: space.</p>
+      <p>Keyboard: space.</p>
       <div id="log"></div>
     </div>
     <script>
@@ -93,7 +93,7 @@
       function draw(now) {
         g.fillStyle = "#000";
         g.fillRect(0, 0, canvas.width, canvas.height);
-        const zoneLeds = Math.ceil(zoneMm / PITCH_MM);
+        const zoneLeds = Math.min(LEDS, Math.max(1, Math.ceil((zoneMm * 144) / 1000)));
         const t = now - mode.since;
         if (mode.type === "attract") {
           const head = Math.floor((t / 8) % (LEDS * 2));
@@ -115,10 +115,11 @@
       }
       requestAnimationFrame(draw);
 
-      const events = new EventSource("/mock/plasma");
-      events.onmessage = (e) => {
-        const [cmd, a, b] = e.data.split(" ");
-        log(e.data);
+      document.getElementById("amb").href = `${location.protocol}//${location.hostname}:8080/`;
+
+      function apply(line) {
+        const [cmd, a, b] = line.split(" ");
+        log(line);
         const since = performance.now();
         if (cmd === "LAUNCH") {
           zoneMm = Number(b);
@@ -126,7 +127,20 @@
         } else if (cmd === "ATTRACT") mode = { type: Number(a) ? "attract" : "idle", since };
         else if (cmd === "RESULT") mode = { type: "result", ms: Number(a), since };
         else if (cmd === "IDLE") mode = { type: "idle", since };
-      };
+      }
+
+      // Poll the LED commands the game has sent (no WebSocket or SSE anywhere).
+      let next = null;
+      async function pollPlasma() {
+        try {
+          const res = await fetch(`/mock/plasma${next === null ? "" : `?after=${next}`}`);
+          const body = await res.json();
+          if (next !== null) for (const line of body.lines) apply(line);
+          next = body.next;
+        } catch {}
+        setTimeout(pollPlasma, 30);
+      }
+      pollPlasma();
 
       const button = document.getElementById("press");
       const post = (path) => fetch(`/mock/button/${path}`, { method: "POST" });

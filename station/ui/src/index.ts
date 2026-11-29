@@ -3,7 +3,6 @@ export { App as AmbassadorApp } from "./App.tsx";
 export {
   type ClientCommand,
   type ConnectionOptions,
-  type GameState,
   type Snapshot,
   StationConnection,
   type StationError,

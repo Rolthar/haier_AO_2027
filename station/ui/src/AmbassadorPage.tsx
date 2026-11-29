@@ -24,7 +24,9 @@ export function ConnectionBanner({ status, downSince }: Pick<StationView, "statu
 
 export function outcomeText(station: StationId, result: LastResult): string {
   switch (result.outcome) {
-    case "scored": {
+    case "scored":
+    case "too_slow":
+    case "cap": {
       const score = formatScore(station, result.score ?? 0);
       return result.rank ? `${score}, #${result.rank} today` : score;
     }
@@ -57,24 +59,19 @@ function HealthChips({ station, health }: { station: StationId; health: Snapshot
   );
 }
 
-function LiveState({ snapshot, view }: { snapshot: Snapshot; view: UseStation }) {
+function LiveState({ snapshot }: { snapshot: Snapshot }) {
   const { state, session, lastResult, station } = snapshot;
   const name = session?.player.displayName;
   let headline: string = state === "idle" ? "Enter the next player" : STATE_LABELS[state];
   let detail: string | null = null;
   if (state === "ready" && name) headline = `Next up: ${name}`;
-  if ((state === "countdown" || state === "playing") && name) {
-    headline = `${name} is playing`;
-    if (lastResult?.sessionId === session?.sessionId && lastResult?.outcome === "too_early") {
-      detail = "Too early. One more go.";
-    }
-    const game = view.gameState;
-    if (station === "rally" && game && game.sessionId === session?.sessionId) {
-      detail = `${(game.elapsedMs / 1000).toFixed(1)} s, rate ${game.rate?.toFixed(1) ?? "-"} of ${
-        game.required?.toFixed(1) ?? "-"
-      }`;
-    }
+  if (state === "countdown" && name) {
+    headline = `${name} is up`;
+    detail = snapshot.health.gameConnected
+      ? "Waiting for the game to start…"
+      : "The game is not responding. Abort if it does not start.";
   }
+  if (state === "playing" && name) headline = `${name} is playing`;
   if ((state === "result" || state === "leaderboard" || state === "idle") && lastResult) {
     if (state !== "idle") headline = lastResult.displayName;
     detail = `${state === "idle" ? `Last: ${lastResult.displayName}, ` : ""}${outcomeText(station, lastResult)}`;
@@ -84,7 +81,6 @@ function LiveState({ snapshot, view }: { snapshot: Snapshot; view: UseStation })
       <p className="hpl-live__state">{STATE_LABELS[state]}</p>
       <h1 className="hpl-live__headline">{headline}</h1>
       {detail ? <p className="hpl-live__detail">{detail}</p> : null}
-      {session?.walkUp ? <p className="hpl-live__detail">Walk-up game</p> : null}
     </section>
   );
 }
@@ -137,7 +133,14 @@ export function AmbassadorPage({ view }: { view: UseStation }) {
         <HealthChips station={station} health={snapshot.health} />
       </header>
 
-      <LiveState snapshot={snapshot} view={view} />
+      {view.clockSynced === false ? (
+        <div className="hpl-banner hpl-banner--warn" role="alert">
+          The station clock has not synced since it started. Check the time before play: results go
+          on the day the station thinks it is.
+        </div>
+      ) : null}
+
+      <LiveState snapshot={snapshot} />
 
       <form className="hpl-name" onSubmit={submitName}>
         <label htmlFor="hpl-name-input">Player's first name or nickname</label>

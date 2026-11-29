@@ -1,14 +1,17 @@
 /**
- * The Precision TV page, portrait 1080 × 1920, in a Chromium kiosk on the Pi. It shows attract
- * mode, "Next up", the countdown, the result and the leaderboard. It never shows the moving
- * light: the TV lags the strip by 20 to 100 ms, so players must watch the strip.
+ * The Precision TV page, portrait 1080 × 1920, in a Chromium kiosk on the Pi. It polls the game
+ * process's `GET /state` every 100 ms and shows attract mode, the countdown, the result and the
+ * leaderboard. It never shows the moving light: the TV lags the strip by 20 to 100 ms, so
+ * players must watch the strip.
  */
-import { formatScore, Leaderboard, type Snapshot, useStation } from "@haier/station-ui";
+import { formatScore, Leaderboard } from "@haier/station-ui";
 import { useEffect, useLayoutEffect, useState } from "react";
+import type { TvState } from "../src/game.ts";
 
 const STAGE_W = 1080;
 const STAGE_H = 1920;
-/** Reload the page if the station has been unreachable this long (a restarted server, say). */
+const POLL_MS = 100;
+/** If the game was unreachable this long, reload the page once it answers (a new build, say). */
 const RELOAD_AFTER_DOWN_MS = 10_000;
 
 function useStageScale(): number {
@@ -23,30 +26,39 @@ function useStageScale(): number {
   return scale;
 }
 
-function useNow(intervalMs: number): number {
-  const [now, setNow] = useState(Date.now());
+/** Polls `/state` on one interval. Reloads the page after a long outage, once. */
+function useGameState(): { state: TvState | null; online: boolean } {
+  const [state, setState] = useState<TvState | null>(null);
+  const [online, setOnline] = useState(false);
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), intervalMs);
-    return () => clearInterval(t);
-  }, [intervalMs]);
-  return now;
+    let lastOk = Date.now();
+    let busy = false;
+    const timer = setInterval(() => {
+      if (busy) return;
+      busy = true;
+      fetch("/state", { cache: "no-store", signal: AbortSignal.timeout(2000) })
+        .then((res) => (res.ok ? (res.json() as Promise<TvState>) : Promise.reject()))
+        .then((next) => {
+          if (Date.now() - lastOk > RELOAD_AFTER_DOWN_MS) {
+            clearInterval(timer);
+            window.location.reload();
+            return;
+          }
+          lastOk = Date.now();
+          setState(next);
+          setOnline(true);
+        })
+        .catch(() => setOnline(false))
+        .finally(() => {
+          busy = false;
+        });
+    }, POLL_MS);
+    return () => clearInterval(timer);
+  }, []);
+  return { state, online };
 }
 
-/** When the current countdown began, measured on this page. Restarts on a retry. */
-function useCountdownStart(snapshot: Snapshot | null): number | null {
-  const [start, setStart] = useState<number | null>(null);
-  const key =
-    snapshot?.state === "countdown"
-      ? `${snapshot.session?.sessionId}:${snapshot.lastResult?.endedAt ?? ""}`
-      : null;
-  useEffect(() => {
-    setStart(key === null ? null : Date.now());
-  }, [key]);
-  return start;
-}
-
-function Attract({ snapshot, now }: { snapshot: Snapshot; now: number }) {
-  const showEvent = Math.floor(now / 8000) % 2 === 1 && snapshot.leaderboard.event.length > 0;
+function Attract({ state }: { state: TvState }) {
   return (
     <div className="tv-attract">
       <h1 className="tv-title">
@@ -58,31 +70,20 @@ function Attract({ snapshot, now }: { snapshot: Snapshot; now: number }) {
       <Leaderboard
         station="precision"
         size="large"
-        title={showEvent ? "Best of the event" : "Today's best"}
-        entries={(showEvent ? snapshot.leaderboard.event : snapshot.leaderboard.today).slice(0, 5)}
+        title="Today's best"
+        entries={state.leaderboard.slice(0, 5)}
       />
-      <p className="tv-hint">Ask our team to play, or hold the button for 3 seconds</p>
+      <p className="tv-hint">Ask our team to play</p>
     </div>
   );
 }
 
-interface ScreenProps {
-  snapshot: Snapshot;
-  start: number | null;
-  now: number;
-  countdownMs: number;
-}
-
-function Countdown({ snapshot, start, now, countdownMs }: ScreenProps) {
-  const retry =
-    snapshot.lastResult?.sessionId === snapshot.session?.sessionId &&
-    snapshot.lastResult?.outcome === "too_early";
-  const left = start === null ? countdownMs : Math.max(0, countdownMs - (now - start));
-  const number = Math.ceil(left / 1000);
+function Countdown({ state }: { state: TvState }) {
+  const number = Math.ceil((state.countdownLeftMs ?? 0) / 1000);
   return (
     <div className="tv-center">
-      {retry ? <p className="tv-warning">Too early! One more go</p> : null}
-      <p className="tv-name">{snapshot.session?.player.displayName}</p>
+      {state.retry ? <p className="tv-warning">Too early! One more go</p> : null}
+      <p className="tv-name">{state.player}</p>
       <p className={number > 0 ? "tv-count" : "tv-count tv-count--watch"}>
         {number > 0 ? number : "Watch the light"}
       </p>
@@ -90,60 +91,46 @@ function Countdown({ snapshot, start, now, countdownMs }: ScreenProps) {
   );
 }
 
-function Result({ snapshot }: { snapshot: Snapshot }) {
-  const result = snapshot.lastResult;
+function Result({ state }: { state: TvState }) {
+  const result = state.result;
   if (!result) return null;
   let main: string;
-  let sub: string | null = null;
   switch (result.outcome) {
-    case "scored":
-      main = formatScore("precision", result.score ?? 0);
-      sub = result.rank ? `#${result.rank} today` : null;
-      break;
     case "too_early":
       main = "Too early!";
       break;
     case "missed":
       main = "Missed!";
       break;
-    case "aborted":
-      main = "Game stopped";
-      break;
+    default:
+      main = formatScore("precision", result.score ?? 0);
   }
+  const scored = result.score !== null;
   return (
     <div className="tv-center">
-      <p className="tv-name">{result.displayName}</p>
+      <p className="tv-name">{state.player}</p>
       <p className={`tv-score tv-score--${result.outcome}`}>{main}</p>
-      {sub ? <p className="tv-rank">{sub}</p> : null}
-      {result.outcome === "scored" ? <p className="tv-hint">off the perfect hit</p> : null}
+      {result.rank ? <p className="tv-rank">#{result.rank} today</p> : null}
+      {scored ? <p className="tv-hint">off the perfect hit</p> : null}
     </div>
   );
 }
 
-function Screen(props: ScreenProps) {
-  const { snapshot, now } = props;
-  switch (snapshot.state) {
-    case "idle":
-      return <Attract snapshot={snapshot} now={now} />;
-    case "ready":
-      return (
-        <div className="tv-center">
-          <p className="tv-label">Next up</p>
-          <p className="tv-name tv-name--big">{snapshot.session?.player.displayName}</p>
-          <p className="tv-hint">Watch the light strip, not this screen</p>
-        </div>
-      );
+function Screen({ state }: { state: TvState }) {
+  switch (state.phase) {
+    case "attract":
+      return <Attract state={state} />;
     case "countdown":
-      return <Countdown {...props} />;
-    case "playing":
+      return <Countdown state={state} />;
+    case "watch":
       return (
         <div className="tv-center">
-          <p className="tv-name">{snapshot.session?.player.displayName}</p>
+          <p className="tv-name">{state.player}</p>
           <p className="tv-count tv-count--watch">Watch the light</p>
         </div>
       );
     case "result":
-      return <Result snapshot={snapshot} />;
+      return <Result state={state} />;
     case "leaderboard":
       return (
         <div className="tv-board">
@@ -151,8 +138,8 @@ function Screen(props: ScreenProps) {
             station="precision"
             size="large"
             title="Today's best"
-            entries={snapshot.leaderboard.today}
-            highlightEntryId={snapshot.lastResult?.entryId ?? null}
+            entries={state.leaderboard}
+            highlightEntryId={state.highlightEntryId}
           />
         </div>
       );
@@ -160,19 +147,8 @@ function Screen(props: ScreenProps) {
 }
 
 export function Display() {
-  const view = useStation({ role: "display", build: "precision-tv" });
+  const { state, online } = useGameState();
   const scale = useStageScale();
-  const now = useNow(100);
-  const start = useCountdownStart(view.snapshot);
-
-  useEffect(() => {
-    if (view.status === "open" || view.downSince === null) return;
-    if (now - view.downSince < RELOAD_AFTER_DOWN_MS) return;
-    fetch("/health", { cache: "no-store" })
-      .then((res) => res.ok && window.location.reload())
-      .catch(() => {});
-  }, [now, view.status, view.downSince]);
-
   return (
     <div className="tv-viewport">
       <div className="tv-stage" style={{ transform: `scale(${scale})` }}>
@@ -181,20 +157,17 @@ export function Display() {
           <span className="tv-header__game">PRECISION</span>
         </header>
         <main className="tv-main">
-          {view.snapshot ? (
-            <Screen
-              snapshot={view.snapshot}
-              start={start}
-              now={now}
-              countdownMs={view.settings?.settings.countdownMs ?? 3000}
-            />
+          {state ? (
+            <Screen state={state} />
           ) : (
             <div className="tv-center">
               <p className="tv-label">Starting…</p>
             </div>
           )}
         </main>
-        {view.status !== "open" ? <div className="tv-offline" title="Reconnecting" /> : null}
+        {!online || !state?.stationReachable ? (
+          <div className="tv-offline" title="Reconnecting" />
+        ) : null}
       </div>
     </div>
   );

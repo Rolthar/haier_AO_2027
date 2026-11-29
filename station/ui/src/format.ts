@@ -14,7 +14,7 @@ export const STATION_NAMES: Record<StationId, string> = {
 export const STATE_LABELS: Record<StationState, string> = {
   idle: "Waiting for a player",
   ready: "Ready to play",
-  countdown: "Countdown",
+  countdown: "Starting",
   playing: "Playing",
   result: "Result",
   leaderboard: "Leaderboard",

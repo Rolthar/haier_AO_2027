@@ -12,7 +12,6 @@ describe("CloudHeartbeat", () => {
     store.insertSession({
       sessionId,
       displayName: "Sam",
-      walkUp: false,
       settingsVersion: 1,
       createdAt: now,
       startedAt: now,
@@ -26,7 +25,6 @@ describe("CloudHeartbeat", () => {
       playedAt: now,
       day: todayKey(),
       settingsVersion: 1,
-      details: null,
     });
 
     const calls: { url: string; init: RequestInit }[] = [];

@@ -1,0 +1,36 @@
+{
+  "session": {
+    "id": "019ad3c2-7b1e-7c3a-9f2e-3b5d8a1c4e60",
+    "player": {
+      "displayName": "Ava"
+    },
+    "settings": {
+      "station": "precision",
+      "countdownMs": 3000,
+      "resultMs": 6000,
+      "leaderboardMs": 10000,
+      "eventStartDate": "2027-01-12",
+      "speedMps": 3,
+      "zoneMm": 150,
+      "pauseMinMs": 600,
+      "pauseMaxMs": 1800,
+      "calibrationOffsetMs": 2
+    }
+  },
+  "leaderboard": [
+    {
+      "entryId": "019ad3c5-1111-7aaa-8bbb-cccccccccc01",
+      "rank": 1,
+      "displayName": "Sam",
+      "score": 1.8,
+      "playedAt": "2027-01-20T02:01:00.000Z"
+    },
+    {
+      "entryId": "019ad3c5-2222-7aaa-8bbb-cccccccccc02",
+      "rank": 2,
+      "displayName": "Jean-Luc",
+      "score": 4.7,
+      "playedAt": "2027-01-20T02:30:00.000Z"
+    }
+  ]
+}

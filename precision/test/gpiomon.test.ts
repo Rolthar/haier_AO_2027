@@ -33,48 +33,61 @@ describe("parseGpiomonLine", () => {
   });
 });
 
-describe("ButtonDebouncer (80 ms leading-edge lockout)", () => {
+describe("ButtonDebouncer (80 ms leading-edge lockout, glitch rejection)", () => {
   const t0 = 1_000_000_000_000n;
   const fall = (t: bigint) => ({ edge: "falling" as const, tsNs: t });
   const rise = (t: bigint) => ({ edge: "rising" as const, tsNs: t });
 
-  it("takes the first edge at its own timestamp and ignores bounce", () => {
+  it("reports a press at its first edge's time once the line has stayed low", () => {
     const d = new ButtonDebouncer(80);
-    expect(d.edge(fall(t0))).toEqual({ type: "press", tsNs: t0 });
-    expect(d.edge(rise(at(t0, 1)))).toBeNull();
-    expect(d.edge(fall(at(t0, 2)))).toBeNull();
-    expect(d.edge(rise(at(t0, 3)))).toBeNull();
-    expect(d.edge(fall(at(t0, 4)))).toBeNull();
-    expect(d.settle()).toBeNull();
+    expect(d.edge(fall(t0))).toBeNull();
+    expect(d.hasPending).toBe(true);
+    for (const [i, e] of [rise, fall, rise, fall].entries()) {
+      expect(d.edge(e(at(t0, i + 1)))).toBeNull();
+    }
+    expect(d.settle()).toEqual({ type: "press", tsNs: t0 });
     expect(d.isPressed).toBe(true);
+    expect(d.settle()).toBeNull();
   });
 
-  it("reports the release after the lockout, then the next press", () => {
+  it("drops a spike that is gone when the lockout ends", () => {
     const d = new ButtonDebouncer(80);
     d.edge(fall(t0));
-    expect(d.edge(rise(at(t0, 150)))).toEqual({ type: "release", tsNs: at(t0, 150) });
-    expect(d.edge(fall(at(t0, 160)))).toBeNull();
-    expect(d.edge(rise(at(t0, 170)))).toBeNull();
-    expect(d.edge(fall(at(t0, 300)))).toEqual({ type: "press", tsNs: at(t0, 300) });
-  });
-
-  it("ignores a repeated edge in the same direction", () => {
-    const d = new ButtonDebouncer(80);
-    d.edge(fall(t0));
-    expect(d.edge(fall(at(t0, 200)))).toBeNull();
-  });
-
-  it("settles a tap that was released inside the lockout", () => {
-    const d = new ButtonDebouncer(80);
-    d.edge(fall(t0));
-    expect(d.edge(rise(at(t0, 40)))).toBeNull();
-    expect(d.settle()).toEqual({ type: "release", tsNs: at(t0, 40) });
+    d.edge(rise(at(t0, 2)));
+    expect(d.settle()).toBeNull();
     expect(d.isPressed).toBe(false);
+  });
+
+  it("reports the release, then the next press", () => {
+    const d = new ButtonDebouncer(80);
+    d.edge(fall(t0));
+    d.settle();
+    d.edge(rise(at(t0, 150)));
+    d.edge(fall(at(t0, 160)));
+    d.edge(rise(at(t0, 170)));
+    expect(d.settle()).toEqual({ type: "release", tsNs: at(t0, 150) });
+    d.edge(fall(at(t0, 300)));
+    expect(d.settle()).toEqual({ type: "press", tsNs: at(t0, 300) });
+  });
+
+  it("settles from a later edge when settle was not called in time", () => {
+    const d = new ButtonDebouncer(80);
+    d.edge(fall(t0));
+    // The release arrives after the lockout: it proves the press, then starts its own change.
+    expect(d.edge(rise(at(t0, 120)))).toEqual({ type: "press", tsNs: t0 });
+    expect(d.settle()).toEqual({ type: "release", tsNs: at(t0, 120) });
+  });
+
+  it("ignores an edge that does not change the level", () => {
+    const d = new ButtonDebouncer(80);
+    d.edge(rise(t0));
+    expect(d.hasPending).toBe(false);
     expect(d.settle()).toBeNull();
   });
 
   it("supports an active-high button", () => {
     const d = new ButtonDebouncer(80, false);
-    expect(d.edge(rise(t0))).toEqual({ type: "press", tsNs: t0 });
+    d.edge(rise(t0));
+    expect(d.settle()).toEqual({ type: "press", tsNs: t0 });
   });
 });

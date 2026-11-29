@@ -1,6 +1,5 @@
-import type { PrecisionSettings, RallySettings, Session } from "@haier/shared";
+import type { PrecisionSettings, RallySettings } from "@haier/shared";
 import pino from "pino";
-import type { AbortReason, EngineContext, EngineHealth, GameEngine } from "../src/engine.ts";
 
 export const silentLog = pino({ level: "silent" });
 
@@ -28,27 +27,3 @@ export const rallySettings: RallySettings = {
   staminaMs: 2000,
   maxDurationMs: 120_000,
 };
-
-/** An engine that records what the station asks of it; the test drives `ctx` by hand. */
-export class FakeEngine implements GameEngine {
-  ctx!: EngineContext;
-  started: Session[] = [];
-  aborted: [string, AbortReason][] = [];
-  states: string[] = [];
-
-  attach(ctx: EngineContext): void {
-    this.ctx = ctx;
-  }
-  start(session: Session): void {
-    this.started.push(session);
-  }
-  abort(sessionId: string, reason: AbortReason): void {
-    this.aborted.push([sessionId, reason]);
-  }
-  stateChanged(state: string): void {
-    this.states.push(state);
-  }
-  health(): EngineHealth {
-    return { gameConnected: null, inputConnected: true };
-  }
-}

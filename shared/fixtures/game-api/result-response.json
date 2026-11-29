@@ -1,0 +1,20 @@
+{
+  "rank": 2,
+  "entryId": "019ad3c5-2222-7aaa-8bbb-cccccccccc02",
+  "leaderboard": [
+    {
+      "entryId": "019ad3c5-1111-7aaa-8bbb-cccccccccc01",
+      "rank": 1,
+      "displayName": "Sam",
+      "score": 1.8,
+      "playedAt": "2027-01-20T02:01:00.000Z"
+    },
+    {
+      "entryId": "019ad3c5-2222-7aaa-8bbb-cccccccccc02",
+      "rank": 2,
+      "displayName": "Jean-Luc",
+      "score": 4.7,
+      "playedAt": "2027-01-20T02:30:00.000Z"
+    }
+  ]
+}

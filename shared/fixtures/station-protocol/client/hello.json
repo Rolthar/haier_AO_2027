@@ -2,19 +2,8 @@
   "v": 1,
   "type": "hello",
   "id": "6f1c2a9e-4b7d-4e2a-8c3f-1d2e3f4a5b02",
-  "role": "game",
+  "role": "ambassador",
   "station": "rally",
-  "build": "rally-unity-0.3.1",
-  "protocol": 1,
-  "activeSessionId": "019ad3c2-7b1e-7c3a-9f2e-3b5d8a1c4e60",
-  "pendingResults": [
-    {
-      "sessionId": "019ad3c2-7b1e-7c3a-9f2e-3b5d8a1c4e60",
-      "durationMs": 38250,
-      "steps": 214,
-      "peakRate": 6.5,
-      "endedBy": "too_slow",
-      "flags": []
-    }
-  ]
+  "build": "ipad-web",
+  "protocol": 1
 }

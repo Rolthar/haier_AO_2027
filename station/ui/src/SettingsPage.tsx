@@ -6,17 +6,25 @@ import type { UseStation } from "./use-station.ts";
 
 type Draft = Record<string, string>;
 
+/** Settings edited as dates (`YYYY-MM-DD`); empty means none. */
+const DATE_KEYS = ["eventStartDate"];
+
 function toDraft(settings: StationSettings): Draft {
   const draft: Draft = {};
   for (const [key, value] of Object.entries(settings)) {
     if (typeof value === "number") draft[key] = String(value);
   }
+  for (const key of DATE_KEYS) {
+    const value = (settings as Record<string, unknown>)[key];
+    draft[key] = typeof value === "string" ? value : "";
+  }
   return draft;
 }
 
 /**
- * Every numeric setting as a field. Saving sends the whole settings object as a new version;
- * the current game keeps the version it started with.
+ * Every numeric setting as a field, plus the event start date (results from earlier days are
+ * left off the event board). Saving sends the whole settings object as a new version; the
+ * current game keeps the version it started with.
  */
 export function SettingsPage({ view }: { view: UseStation }) {
   const current = view.settings;
@@ -45,7 +53,9 @@ export function SettingsPage({ view }: { view: UseStation }) {
   const save = (event: FormEvent) => {
     event.preventDefault();
     const candidate: Record<string, unknown> = { ...current.settings };
-    for (const [key, value] of Object.entries(draft)) candidate[key] = Number(value);
+    for (const [key, value] of Object.entries(draft)) {
+      candidate[key] = DATE_KEYS.includes(key) ? value || null : Number(value);
+    }
     const parsed = StationSettingsSchema.safeParse(candidate);
     if (!parsed.success) {
       setProblem(
@@ -76,7 +86,7 @@ export function SettingsPage({ view }: { view: UseStation }) {
           <label key={key} className="hpl-settings__field">
             <span>{settingLabel(key)}</span>
             <input
-              inputMode="decimal"
+              {...(DATE_KEYS.includes(key) ? { type: "date" } : { inputMode: "decimal" as const })}
               value={draft[key]}
               onChange={(e) => setDraft({ ...draft, [key]: e.target.value })}
             />

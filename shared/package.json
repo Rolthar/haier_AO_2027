@@ -9,6 +9,7 @@
     "./common": "./src/common.ts",
     "./device-api": "./src/device-api.ts",
     "./station-protocol": "./src/station-protocol.ts",
+    "./game-api": "./src/game-api.ts",
     "./tennis-contract": "./src/tennis-contract.ts",
     "./display-name": "./src/display-name.ts",
     "./phone": "./src/phone.ts",

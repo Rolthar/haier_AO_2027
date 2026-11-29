@@ -53,6 +53,18 @@
                   "minimum": 0,
                   "maximum": 120000
                 },
+                "eventStartDate": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "speedMps": {
                   "type": "number",
                   "exclusiveMinimum": 0,
@@ -112,6 +124,18 @@
                   "type": "integer",
                   "minimum": 0,
                   "maximum": 120000
+                },
+                "eventStartDate": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "panelLockoutMs": {
                   "type": "integer",
@@ -232,9 +256,6 @@
                     "displayName"
                   ]
                 },
-                "walkUp": {
-                  "type": "boolean"
-                },
                 "settingsVersion": {
                   "type": "integer",
                   "minimum": 0,
@@ -256,7 +277,6 @@
               "required": [
                 "sessionId",
                 "player",
-                "walkUp",
                 "settingsVersion",
                 "startedAt"
               ]
@@ -339,9 +359,6 @@
                     "displayName"
                   ]
                 },
-                "walkUp": {
-                  "type": "boolean"
-                },
                 "settingsVersion": {
                   "type": "integer",
                   "minimum": 0,
@@ -363,7 +380,6 @@
               "required": [
                 "sessionId",
                 "player",
-                "walkUp",
                 "settingsVersion",
                 "startedAt"
               ]
@@ -397,6 +413,8 @@
                   "type": "string",
                   "enum": [
                     "scored",
+                    "too_slow",
+                    "cap",
                     "too_early",
                     "missed",
                     "aborted"
@@ -639,255 +657,6 @@
         },
         "type": {
           "type": "string",
-          "const": "session.ready"
-        },
-        "id": {
-          "type": "string",
-          "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[47][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
-        },
-        "sessionId": {
-          "type": "string",
-          "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[47][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
-        },
-        "player": {
-          "type": "object",
-          "properties": {
-            "displayName": {
-              "type": "string",
-              "allOf": [
-                {
-                  "pattern": "^[\\p{L}\\p{M}0-9 '-]{1,12}$"
-                },
-                {
-                  "pattern": "[\\p{L}0-9]"
-                }
-              ]
-            }
-          },
-          "required": [
-            "displayName"
-          ]
-        },
-        "settingsVersion": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991
-        }
-      },
-      "required": [
-        "v",
-        "type",
-        "id",
-        "sessionId",
-        "player",
-        "settingsVersion"
-      ]
-    },
-    {
-      "type": "object",
-      "properties": {
-        "v": {
-          "type": "number",
-          "const": 1
-        },
-        "type": {
-          "type": "string",
-          "const": "session.start"
-        },
-        "id": {
-          "type": "string",
-          "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[47][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
-        },
-        "sessionId": {
-          "type": "string",
-          "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[47][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
-        }
-      },
-      "required": [
-        "v",
-        "type",
-        "id",
-        "sessionId"
-      ]
-    },
-    {
-      "type": "object",
-      "properties": {
-        "v": {
-          "type": "number",
-          "const": 1
-        },
-        "type": {
-          "type": "string",
-          "const": "session.abort"
-        },
-        "id": {
-          "type": "string",
-          "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[47][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
-        },
-        "sessionId": {
-          "type": "string",
-          "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[47][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
-        },
-        "reason": {
-          "type": "string",
-          "enum": [
-            "ambassador",
-            "interrupted",
-            "timeout",
-            "error"
-          ]
-        }
-      },
-      "required": [
-        "v",
-        "type",
-        "id",
-        "sessionId",
-        "reason"
-      ]
-    },
-    {
-      "type": "object",
-      "properties": {
-        "v": {
-          "type": "number",
-          "const": 1
-        },
-        "type": {
-          "type": "string",
-          "const": "result.ack"
-        },
-        "id": {
-          "type": "string",
-          "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[47][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
-        },
-        "sessionId": {
-          "type": "string",
-          "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[47][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
-        },
-        "rank": {
-          "anyOf": [
-            {
-              "type": "integer",
-              "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "entryId": {
-          "anyOf": [
-            {
-              "type": "string",
-              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[47][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "required": [
-        "v",
-        "type",
-        "id",
-        "sessionId",
-        "rank",
-        "entryId"
-      ]
-    },
-    {
-      "type": "object",
-      "properties": {
-        "v": {
-          "type": "number",
-          "const": 1
-        },
-        "type": {
-          "type": "string",
-          "const": "leaderboard.update"
-        },
-        "id": {
-          "type": "string",
-          "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[47][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
-        },
-        "entries": {
-          "maxItems": 10,
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "entryId": {
-                "type": "string",
-                "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[47][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
-              },
-              "rank": {
-                "type": "integer",
-                "exclusiveMinimum": 0,
-                "maximum": 9007199254740991
-              },
-              "displayName": {
-                "type": "string",
-                "allOf": [
-                  {
-                    "pattern": "^[\\p{L}\\p{M}0-9 '-]{1,12}$"
-                  },
-                  {
-                    "pattern": "[\\p{L}0-9]"
-                  }
-                ]
-              },
-              "score": {
-                "type": "number",
-                "minimum": 0
-              },
-              "playedAt": {
-                "type": "string",
-                "format": "date-time",
-                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
-              }
-            },
-            "required": [
-              "entryId",
-              "rank",
-              "displayName",
-              "score",
-              "playedAt"
-            ]
-          }
-        },
-        "highlightEntryId": {
-          "anyOf": [
-            {
-              "type": "string",
-              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[47][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "required": [
-        "v",
-        "type",
-        "id",
-        "entries",
-        "highlightEntryId"
-      ]
-    },
-    {
-      "type": "object",
-      "properties": {
-        "v": {
-          "type": "number",
-          "const": 1
-        },
-        "type": {
-          "type": "string",
           "const": "settings.update"
         },
         "id": {
@@ -922,6 +691,18 @@
                   "type": "integer",
                   "minimum": 0,
                   "maximum": 120000
+                },
+                "eventStartDate": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "speedMps": {
                   "type": "number",
@@ -983,6 +764,18 @@
                   "minimum": 0,
                   "maximum": 120000
                 },
+                "eventStartDate": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "panelLockoutMs": {
                   "type": "integer",
                   "minimum": 0,
@@ -1036,82 +829,6 @@
         "id",
         "settingsVersion",
         "settings"
-      ]
-    },
-    {
-      "type": "object",
-      "properties": {
-        "v": {
-          "type": "number",
-          "const": 1
-        },
-        "type": {
-          "type": "string",
-          "const": "game.state"
-        },
-        "id": {
-          "type": "string",
-          "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[47][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
-        },
-        "phase": {
-          "type": "string",
-          "enum": [
-            "attract",
-            "ready",
-            "countdown",
-            "playing",
-            "result",
-            "leaderboard"
-          ]
-        },
-        "sessionId": {
-          "anyOf": [
-            {
-              "type": "string",
-              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[47][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "elapsedMs": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991
-        },
-        "rate": {
-          "anyOf": [
-            {
-              "type": "number",
-              "minimum": 0
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "required": {
-          "anyOf": [
-            {
-              "type": "number",
-              "minimum": 0
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "required": [
-        "v",
-        "type",
-        "id",
-        "phase",
-        "sessionId",
-        "elapsedMs",
-        "rate",
-        "required"
       ]
     },
     {

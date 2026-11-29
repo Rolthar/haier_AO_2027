@@ -14,46 +14,51 @@ export interface Button {
   /** True while the reader runs; null if unknown. */
   readonly connected: boolean | null;
   onEvent(listener: (event: ButtonEvent) => void): void;
-  /** Reader started or stopped. */
-  onStatus(listener: () => void): void;
   start(): void;
   stop(): void;
 }
 
 abstract class BaseButton implements Button {
   abstract readonly connected: boolean | null;
-  private readonly eventListeners: ((event: ButtonEvent) => void)[] = [];
-  private readonly statusListeners: (() => void)[] = [];
+  private readonly listeners: ((event: ButtonEvent) => void)[] = [];
 
   onEvent(listener: (event: ButtonEvent) => void): void {
-    this.eventListeners.push(listener);
-  }
-  onStatus(listener: () => void): void {
-    this.statusListeners.push(listener);
+    this.listeners.push(listener);
   }
   protected emit(event: ButtonEvent): void {
-    for (const l of this.eventListeners) l(event);
-  }
-  protected statusChanged(): void {
-    for (const l of this.statusListeners) l();
+    for (const l of this.listeners) l(event);
   }
   abstract start(): void;
   abstract stop(): void;
 }
 
 export interface GpiomonOptions {
-  /** gpiochip0 is the RP1 header on current Raspberry Pi 5 kernels. */
+  /** The line name, found on any chip (`GPIO21` on the Raspberry Pi 5 header). */
+  lineName: string;
+  /** Used when the name is not found: chip and offset (gpiochip0, 21 on current Pi 5 kernels). */
   chip: string;
-  line: number;
+  offset: number;
   log: Logger;
   command?: string;
 }
+
+/** gpiomon arguments: by line name, or by chip and offset. */
+export function gpiomonArgs(line: { name: string } | { chip: string; offset: number }): string[] {
+  const common = ["--bias=pull-up", "--edges=both", "--event-clock=monotonic", "--format=%E %S"];
+  return "name" in line
+    ? [...common, line.name]
+    : ["--chip", line.chip, ...common, String(line.offset)];
+}
+
+/** How soon an exit counts as "could not start" rather than a crash. */
+const FAILED_START_MS = 2000;
 
 export class GpiomonButton extends BaseButton {
   private child: ChildProcess | null = null;
   private running = false;
   private restartTimer: NodeJS.Timeout | null = null;
   private alive = false;
+  private byName = true;
   private readonly options: GpiomonOptions;
 
   constructor(options: GpiomonOptions) {
@@ -78,47 +83,44 @@ export class GpiomonButton extends BaseButton {
   }
 
   private spawn(): void {
-    const { chip, line, log } = this.options;
-    const args = [
-      "--chip",
-      chip,
-      "--bias=pull-up",
-      "--edges=both",
-      "--event-clock=monotonic",
-      "--format=%E %S",
-      String(line),
-    ];
+    const { lineName, chip, offset, log } = this.options;
+    const args = gpiomonArgs(this.byName ? { name: lineName } : { chip, offset });
     const debouncer = new ButtonDebouncer(LOCKOUT_MS);
+    let settleTimer: NodeJS.Timeout | null = null;
+    const startedAt = Date.now();
     const child = spawn(this.options.command ?? "gpiomon", args, {
       stdio: ["ignore", "pipe", "pipe"],
     });
     this.child = child;
     child.once("spawn", () => {
-      log.info({ chip, line }, "gpiomon started");
+      log.info({ args }, "gpiomon started");
       this.alive = true;
-      this.statusChanged();
     });
     createInterface({ input: child.stdout as NodeJS.ReadableStream }).on("line", (text) => {
       const edge = parseGpiomonLine(text);
       if (!edge) return;
-      const event = debouncer.edge(edge);
-      if (!event) return;
-      this.emit(event);
-      setTimeout(() => {
-        const settled = debouncer.settle();
-        if (settled) this.emit(settled);
-      }, LOCKOUT_MS + 5).unref();
+      const settled = debouncer.edge(edge);
+      if (settled) this.emit(settled);
+      if (debouncer.hasPending && !settleTimer) {
+        settleTimer = setTimeout(() => {
+          settleTimer = null;
+          const event = debouncer.settle();
+          if (event) this.emit(event);
+        }, LOCKOUT_MS + 2);
+      }
     });
     child.stderr?.on("data", (data) => log.warn({ stderr: String(data).trim() }, "gpiomon"));
     child.on("error", (err) => log.error({ err }, "gpiomon could not start"));
     child.on("close", (code) => {
       if (this.child !== child) return;
       this.child = null;
-      if (this.alive) {
-        this.alive = false;
-        this.statusChanged();
-      }
+      this.alive = false;
+      if (settleTimer) clearTimeout(settleTimer);
       if (!this.running) return;
+      if (this.byName && Date.now() - startedAt < FAILED_START_MS) {
+        log.warn({ lineName, chip, offset }, "line name not usable, using chip and offset");
+        this.byName = false;
+      }
       log.warn({ code }, "gpiomon exited, restarting in 1 s");
       this.restartTimer = setTimeout(() => this.spawn(), 1000);
     });

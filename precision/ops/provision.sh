@@ -5,8 +5,9 @@
 #   sudo ./provision.sh
 #
 # It installs packages and Node, creates the `haier` user and /data/precision, installs the udev
-# rule and both services, sets auto-login, no screen blanking and no Wi-Fi power saving. It does
-# not deploy the app (see README.md) or set the device token.
+# rule, the station and game services and the kiosk, sets auto-login, no screen blanking, the
+# saved portrait rotation (kanshi), clock-sync waiting and no Wi-Fi power saving. It does not
+# deploy the app (see README.md) or set the device token.
 set -euo pipefail
 
 NODE_VERSION="v24.22.3"
@@ -20,7 +21,7 @@ fi
 
 echo "== Packages"
 apt-get update
-apt-get install -y --no-install-recommends gpiod chromium curl rsync sqlite3 xz-utils
+apt-get install -y --no-install-recommends gpiod chromium curl kanshi rsync sqlite3 xz-utils
 
 echo "== Node ${NODE_VERSION}"
 if [[ "$(/opt/node/bin/node --version 2>/dev/null || true)" != "${NODE_VERSION}" ]]; then
@@ -45,18 +46,24 @@ fi
 usermod -aG gpio,dialout,video,render "${APP_USER}"
 mkdir -p /data/precision /opt/precision/releases /etc/haier
 chown -R "${APP_USER}:${APP_USER}" /data/precision /opt/precision
-touch /etc/haier/precision.env
-chmod 600 /etc/haier/precision.env
+touch /etc/haier/precision.env /etc/haier/precision-game.env
+chmod 600 /etc/haier/precision.env /etc/haier/precision-game.env
 
 echo "== udev rule for /dev/plasma"
 install -m 644 "${HERE}/99-plasma.rules" /etc/udev/rules.d/99-plasma.rules
 udevadm control --reload-rules
 udevadm trigger --subsystem-match=tty
 
-echo "== Station server service"
+echo "== Station server and game services"
 install -m 644 "${HERE}/precision-station.service" /etc/systemd/system/precision-station.service
+install -m 644 "${HERE}/precision-game.service" /etc/systemd/system/precision-game.service
 systemctl daemon-reload
-systemctl enable precision-station.service
+systemctl enable precision-station.service precision-game.service
+
+echo "== Clock sync"
+# time-sync.target now waits for a real NTP sync. The station does not wait for it (it must run
+# with no internet); it shows clockSynced: false on /health and the iPad until the sync.
+systemctl enable systemd-timesyncd.service systemd-time-wait-sync.service
 
 echo "== Kiosk (user service, started from the labwc autostart)"
 home="$(getent passwd "${APP_USER}" | cut -d: -f6)"
@@ -64,6 +71,8 @@ install -d -o "${APP_USER}" -g "${APP_USER}" "${home}/.config/systemd/user" "${h
 install -m 644 -o "${APP_USER}" -g "${APP_USER}" "${HERE}/precision-kiosk.service" \
   "${home}/.config/systemd/user/precision-kiosk.service"
 cat >"${home}/.config/labwc/autostart" <<'EOF'
+# Apply the saved display layout (portrait rotation) from ~/.config/kanshi/config.
+kanshi &
 # Precision kiosk: hand the Wayland session to systemd, then start the kiosk service.
 systemctl --user import-environment WAYLAND_DISPLAY XDG_RUNTIME_DIR XDG_SESSION_TYPE
 systemctl --user restart precision-kiosk.service &
