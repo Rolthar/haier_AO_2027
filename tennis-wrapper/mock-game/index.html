@@ -1,0 +1,186 @@
+<!doctype html>
+<!--
+  Mock tennis game for the Haier Performance Lab wrapper. postMessage contract v1.
+
+  A static, dependency-free page that Neon Badger can copy. It does what the real game must do:
+    1. Read the session id from ?session=<uuid>. It is the only thing the wrapper sends.
+    2. Post every message to window.parent with targetOrigin set to the wrapper's exact origin,
+       taken from ALLOWED_PARENT_ORIGINS below. Never "*".
+    3. Post game:ready once loaded and interactive, game:over exactly once when the match ends,
+       and game:error on a fatal error.
+  Envelope: { proto: "haier-ao", v: 1, type, sessionId, ts, payload }.
+  The schemas live in shared/src/tennis-contract.ts (JSON Schema in shared/json-schema/).
+
+  Optional: game:activity, at most every 10 s while the guest touches the screen. This mock sends
+  it on any pointer or key event, throttled. Without it the wrapper shows no "Still playing?".
+
+  Test buttons: "Send error" posts game:error; "Never send ready" stops game:ready on the next
+  loads (kept in this frame's own localStorage) so the wrapper's 25 s retry and offline screen
+  can be tried.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+    <title>Mock tennis game</title>
+    <style>
+      html, body {
+        margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none;
+        touch-action: manipulation; -webkit-user-select: none; user-select: none;
+        -webkit-touch-callout: none; background: #14532d; color: #fff;
+        font-family: system-ui, -apple-system, sans-serif; font-size: 20px;
+      }
+      main {
+        height: 100%; display: flex; flex-direction: column; align-items: center;
+        justify-content: center; gap: 20px; padding: 24px 104px 24px 24px; box-sizing: border-box;
+        text-align: center;
+      }
+      h1 { margin: 0; font-size: 44px; }
+      button {
+        min-height: 64px; min-width: 64px; padding: 12px 28px; border-radius: 16px; border: 0;
+        font: inherit; font-weight: 700; cursor: pointer; background: #facc15; color: #14532d;
+      }
+      button.secondary { background: transparent; color: #fff; border: 2px solid #fff; font-weight: 400; }
+      .row { display: flex; gap: 16px; flex-wrap: wrap; justify-content: center; }
+      #log {
+        font: 14px/1.4 ui-monospace, monospace; background: rgba(0,0,0,.35); padding: 8px 12px;
+        border-radius: 8px; max-width: 760px; width: 100%; height: 140px; overflow: auto; text-align: left;
+        white-space: pre-wrap; margin: 0;
+      }
+      #status { min-height: 1.4em; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Mock tennis game</h1>
+      <p id="status">Loading…</p>
+      <div class="row">
+        <button id="play" type="button" disabled>Play</button>
+      </div>
+      <div class="row">
+        <button id="send-error" type="button" class="secondary">Send error</button>
+        <button id="never-ready" type="button" class="secondary"></button>
+        <button id="send-ready" type="button" class="secondary">Send ready now</button>
+      </div>
+      <pre id="log" aria-live="polite"></pre>
+    </main>
+    <script>
+      "use strict";
+      // The wrapper origins allowed to embed this game. Neon Badger: production, staging and
+      // preview origins go here (and in the Content-Security-Policy frame-ancestors header).
+      const ALLOWED_PARENT_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173"];
+
+      const PROTO = "haier-ao";
+      const VERSION = 1;
+      const NEVER_READY_KEY = "mock-game:never-ready";
+      const LOAD_DELAY_MS = 800;
+      const MATCH_MS = 1500;
+      const ACTIVITY_EVERY_MS = 10000;
+      const loadStarted = Date.now();
+
+      const $ = (id) => document.getElementById(id);
+      const log = (line) => {
+        const el = $("log");
+        el.textContent += `${new Date().toLocaleTimeString()}  ${line}\n`;
+        el.scrollTop = el.scrollHeight;
+      };
+
+      const sessionId = new URLSearchParams(location.search).get("session");
+      const embedded = window.parent !== window;
+
+      // The parent's origin: ancestorOrigins (Safari and Chrome), else the referrer's origin
+      // (the wrapper sets referrerpolicy="strict-origin"). Only an allowlisted origin is used.
+      function parentOrigin() {
+        const candidates = [];
+        if (location.ancestorOrigins && location.ancestorOrigins.length > 0) {
+          candidates.push(location.ancestorOrigins[0]);
+        }
+        if (document.referrer) {
+          try { candidates.push(new URL(document.referrer).origin); } catch (_) {}
+        }
+        return candidates.find((o) => ALLOWED_PARENT_ORIGINS.includes(o)) || null;
+      }
+      const targetOrigin = parentOrigin();
+
+      function post(type, payload) {
+        if (!embedded) return log(`not embedded, would post ${type}`);
+        if (!targetOrigin) return log(`parent origin not in ALLOWED_PARENT_ORIGINS, not posting ${type}`);
+        if (!sessionId) return log(`no ?session= in URL, not posting ${type}`);
+        const message = { proto: PROTO, v: VERSION, type, sessionId, ts: Date.now(), payload };
+        window.parent.postMessage(message, targetOrigin);
+        log(`→ ${type} ${JSON.stringify(payload)}`);
+      }
+
+      let neverReady = false;
+      try { neverReady = localStorage.getItem(NEVER_READY_KEY) === "1"; } catch (_) {}
+      const renderNeverReady = () => {
+        $("never-ready").textContent = neverReady ? "Never send ready: ON" : "Never send ready";
+        $("never-ready").setAttribute("aria-pressed", String(neverReady));
+      };
+      renderNeverReady();
+
+      let readySent = false;
+      let overSent = false;
+      function sendReady() {
+        if (readySent) return;
+        readySent = true;
+        post("game:ready", { buildVersion: "mock-1", loadMs: Date.now() - loadStarted });
+      }
+
+      setTimeout(() => {
+        $("play").disabled = false;
+        $("status").textContent = "Tap Play to start a match.";
+        if (neverReady) log("never-ready is ON: not sending game:ready");
+        else sendReady();
+      }, LOAD_DELAY_MS);
+
+      $("play").addEventListener("click", () => {
+        if (overSent) return;
+        $("play").disabled = true;
+        $("status").textContent = "Rally in progress…";
+        const started = Date.now();
+        setTimeout(() => {
+          overSent = true;
+          const score = Math.floor(Math.random() * 2000);
+          $("status").textContent = `Match over. Score ${score}.`;
+          post("game:over", {
+            score,
+            appliance: "fridge",
+            durationMs: Date.now() - started,
+            outcome: "finished",
+          });
+        }, MATCH_MS);
+      });
+
+      // game:activity: on any touch, pointer or key event, at most once every 10 s, after ready.
+      let lastActivity = 0;
+      function onActivity() {
+        const now = Date.now();
+        if (!readySent || overSent || now - lastActivity < ACTIVITY_EVERY_MS) return;
+        lastActivity = now;
+        post("game:activity", {});
+      }
+      for (const type of ["pointerdown", "touchstart", "keydown"]) {
+        window.addEventListener(type, onActivity, { capture: true, passive: true });
+      }
+
+      $("send-error").addEventListener("click", () => {
+        post("game:error", { code: "OTHER", message: "Mock error button" });
+      });
+
+      $("never-ready").addEventListener("click", () => {
+        neverReady = !neverReady;
+        try { localStorage.setItem(NEVER_READY_KEY, neverReady ? "1" : "0"); } catch (_) {}
+        renderNeverReady();
+        log(`never-ready ${neverReady ? "ON (applies from the next load)" : "OFF"}`);
+      });
+
+      $("send-ready").addEventListener("click", () => {
+        readySent = false;
+        sendReady();
+      });
+
+      log(`session ${sessionId || "(none)"}, parent ${targetOrigin || "(not allowed or none)"}`);
+    </script>
+  </body>
+</html>

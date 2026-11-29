@@ -8,6 +8,8 @@
  *   iframe, then parses `event.data` with `parseTennisMessage`. Anything else is dropped silently.
  * - The game never receives personal data, only the opaque session id.
  * - `game:over` is sent once per session; the wrapper ignores repeats.
+ * - `game:activity` is optional: the game sends it at most every 10 s while the guest is touching
+ *   the screen. Once the wrapper has seen one, it uses them for its "Still playing?" check.
  */
 import { z } from "zod";
 import { UuidSchema } from "./common.ts";
@@ -61,10 +63,18 @@ export const TennisErrorMessageSchema = tennisMessage(
   }),
 );
 
+/**
+ * Optional. The guest is touching the screen. Sent at most once every 10 s while they are, so the
+ * wrapper can tell an active player from an abandoned game (touches inside the iframe never reach
+ * the wrapper).
+ */
+export const TennisActivityMessageSchema = tennisMessage("game:activity", z.object({}));
+
 export const TennisMessageSchema = z.discriminatedUnion("type", [
   TennisReadyMessageSchema,
   TennisOverMessageSchema,
   TennisErrorMessageSchema,
+  TennisActivityMessageSchema,
 ]);
 export type TennisMessage = z.infer<typeof TennisMessageSchema>;
 export type TennisMessageType = TennisMessage["type"];
