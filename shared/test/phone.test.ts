@@ -21,6 +21,17 @@ describe("parsePhone", () => {
     expect(parsePhone("021 123 4567", "NZ")).toMatchObject({ ok: true, e164: "+64211234567" });
   });
 
+  it("reports UK numbers in Crown Dependency ranges as GB", () => {
+    expect(parsePhone("+44 7911 123456")).toMatchObject({ ok: true, country: "GB" });
+    expect(parsePhone("+44 7700 123456")).toMatchObject({ ok: true, country: "GB" });
+  });
+
+  it("refuses input containing letters", () => {
+    expect(parsePhone("0412 345 678 ext 9")).toEqual({ ok: false, reason: "invalid" });
+    expect(parsePhone("O412 345 678")).toEqual({ ok: false, reason: "invalid" });
+    expect(parsePhone("+61 4l2 345 678")).toEqual({ ok: false, reason: "invalid" });
+  });
+
   it("rejects landlines", () => {
     expect(parsePhone("03 9123 4567")).toEqual({ ok: false, reason: "not_mobile" });
   });

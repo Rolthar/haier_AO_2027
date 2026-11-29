@@ -52,8 +52,7 @@
           "phoneMasked",
           "linkActive",
           "updatedAt"
-        ],
-        "additionalProperties": false
+        ]
       }
     },
     "unknownIds": {
@@ -67,6 +66,5 @@
   "required": [
     "photos",
     "unknownIds"
-  ],
-  "additionalProperties": false
+  ]
 }

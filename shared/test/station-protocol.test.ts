@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { newUuid } from "../src/common.ts";
 import {
   makeMessage,
   parseMessage,
@@ -11,24 +12,63 @@ const sessionId = "019ad3c2-7b1e-7c3a-9f2e-3b5d8a1c4e60";
 
 describe("parseMessage", () => {
   it("parses raw JSON text", () => {
-    const text = JSON.stringify({ v: 1, type: "game.play", id: crypto.randomUUID(), sessionId });
+    const text = JSON.stringify({ v: 1, type: "game.play", id: newUuid(), sessionId });
     const result = parseMessage(text, "client");
     expect(result.ok && result.message.type).toBe("game.play");
   });
 
   it("reports bad JSON", () => {
-    expect(parseMessage("{not json", "client")).toEqual({ ok: false, error: "Not valid JSON" });
+    expect(parseMessage("{not json", "client")).toEqual({
+      ok: false,
+      reason: "invalid_json",
+      error: "Not valid JSON",
+    });
   });
 
-  it("rejects an unknown type, a wrong version and a missing id", () => {
-    const id = crypto.randomUUID();
-    expect(parseMessage({ v: 1, type: "game.launch", id }, "client").ok).toBe(false);
+  it("reports an unknown type separately, so receivers can ignore it", () => {
+    const result = parseMessage({ v: 1, type: "game.launch", id: newUuid() }, "client");
+    expect(result).toMatchObject({ ok: false, reason: "unknown_type", type: "game.launch" });
+    // A server-only type is unknown when it comes from a client.
+    expect(parseMessage({ v: 1, type: "welcome", id: newUuid() }, "client")).toMatchObject({
+      reason: "unknown_type",
+    });
+  });
+
+  it("accepts unknown fields on a known type", () => {
+    const result = parseMessage({ v: 1, type: "ping", id: newUuid(), extra: true }, "server");
+    expect(result.ok).toBe(true);
+  });
+
+  it("checks display names on the wire with the same rules as checkDisplayName", () => {
+    const ready = (displayName: string) =>
+      parseMessage(
+        {
+          v: 1,
+          type: "session.ready",
+          id: newUuid(),
+          sessionId,
+          player: { displayName },
+          settingsVersion: 1,
+        },
+        "server",
+      ).ok;
+    expect(ready("Zoë Nguyễn12")).toBe(true);
+    expect(ready("O'Brien")).toBe(true);
+    expect(ready("Sam!")).toBe(false);
+    expect(ready("--")).toBe(false);
+    expect(ready("")).toBe(false);
+    expect(ready("Alexandrinaaa")).toBe(false);
+  });
+
+  it("rejects a wrong version and a missing id as invalid", () => {
+    const id = newUuid();
+    expect(parseMessage({ v: 2, type: "ping", id }, "client")).toMatchObject({ reason: "invalid" });
     expect(parseMessage({ v: 2, type: "ping", id }, "client").ok).toBe(false);
     expect(parseMessage({ v: 1, type: "ping" }, "client").ok).toBe(false);
   });
 
   it("checks the direction", () => {
-    const id = crypto.randomUUID();
+    const id = newUuid();
     expect(parseMessage({ v: 1, type: "session.start", id, sessionId }, "server").ok).toBe(true);
     expect(parseMessage({ v: 1, type: "session.start", id, sessionId }, "client").ok).toBe(false);
   });
@@ -44,7 +84,7 @@ describe("parseMessage", () => {
   });
 
   it("returns readable errors", () => {
-    const result = parseMessage({ v: 1, type: "player.set", id: crypto.randomUUID() }, "client");
+    const result = parseMessage({ v: 1, type: "player.set", id: newUuid() }, "client");
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error).toContain("displayName");
   });

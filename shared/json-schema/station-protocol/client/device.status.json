@@ -33,6 +33,5 @@
     "id",
     "padConnected",
     "fps"
-  ],
-  "additionalProperties": false
+  ]
 }

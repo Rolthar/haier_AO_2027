@@ -87,8 +87,7 @@
             "pauseMinMs",
             "pauseMaxMs",
             "calibrationOffsetMs"
-          ],
-          "additionalProperties": false
+          ]
         },
         {
           "type": "object",
@@ -154,8 +153,7 @@
             "rampHzPerS",
             "staminaMs",
             "maxDurationMs"
-          ],
-          "additionalProperties": false
+          ]
         }
       ]
     },
@@ -176,8 +174,14 @@
           },
           "displayName": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 12
+            "allOf": [
+              {
+                "pattern": "^[\\p{L}\\p{M}0-9 '-]{1,12}$"
+              },
+              {
+                "pattern": "[\\p{L}0-9]"
+              }
+            ]
           },
           "score": {
             "type": "number",
@@ -195,8 +199,7 @@
           "displayName",
           "score",
           "playedAt"
-        ],
-        "additionalProperties": false
+        ]
       }
     },
     "session": {
@@ -213,14 +216,19 @@
               "properties": {
                 "displayName": {
                   "type": "string",
-                  "minLength": 1,
-                  "maxLength": 12
+                  "allOf": [
+                    {
+                      "pattern": "^[\\p{L}\\p{M}0-9 '-]{1,12}$"
+                    },
+                    {
+                      "pattern": "[\\p{L}0-9]"
+                    }
+                  ]
                 }
               },
               "required": [
                 "displayName"
-              ],
-              "additionalProperties": false
+              ]
             },
             "walkUp": {
               "type": "boolean"
@@ -249,8 +257,7 @@
             "walkUp",
             "settingsVersion",
             "startedAt"
-          ],
-          "additionalProperties": false
+          ]
         },
         {
           "type": "null"
@@ -267,6 +274,5 @@
     "settings",
     "leaderboard",
     "session"
-  ],
-  "additionalProperties": false
+  ]
 }

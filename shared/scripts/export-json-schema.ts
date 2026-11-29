@@ -3,6 +3,11 @@
  * contract into shared/json-schema/. The files are committed, because the photo service (Python)
  * and Unity (C#) validate against them. Run with `pnpm --filter @haier/shared export-json-schema`.
  * A test fails if the committed files are out of date.
+ *
+ * Schemas are exported in zod's "input" mode, which leaves out `additionalProperties: false`, so a
+ * receiver validating against them never breaks on a new optional field. Rules that compare two
+ * fields (Precision `pauseMinMs <= pauseMaxMs`) cannot be expressed and are checked by zod only.
+ * Patterns use ECMA-262 `u` syntax (`\p{L}`); Python validators need the `regex` module.
  */
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -19,7 +24,7 @@ import { TennisMessageSchema } from "../src/tennis-contract.ts";
 export const JSON_SCHEMA_DIR = fileURLToPath(new URL("../json-schema", import.meta.url));
 
 function toSchema(schema: z.ZodType, title: string): object {
-  return { title, ...z.toJSONSchema(schema) };
+  return { title, ...z.toJSONSchema(schema, { io: "input" }) };
 }
 
 /** Every schema file, keyed by its path under json-schema/. */

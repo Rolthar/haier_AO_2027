@@ -41,4 +41,10 @@ After changing a schema, regenerate the JSON Schema files and commit them:
 pnpm --filter @haier/shared export-json-schema
 ```
 
-A test fails if `shared/json-schema/` is out of date. `shared/fixtures/` holds a valid sample of every message; Python and C# tests should parse the same files.
+A test fails if `shared/json-schema/` is out of date. `shared/fixtures/` holds a valid sample of every message; Python and C# tests should parse the same files. CI also validates the fixtures against the JSON Schema from Python:
+
+```sh
+uv run --no-project --with jsonschema --with regex python shared/scripts/validate_fixtures.py
+```
+
+The JSON Schema files allow unknown properties, so receivers keep working when a new optional field is added. Patterns use ECMA-262 syntax such as `\p{L}`: in Python, validate them with the `regex` module (pydantic's default engine handles them).

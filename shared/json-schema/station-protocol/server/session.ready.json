@@ -24,14 +24,19 @@
       "properties": {
         "displayName": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 12
+          "allOf": [
+            {
+              "pattern": "^[\\p{L}\\p{M}0-9 '-]{1,12}$"
+            },
+            {
+              "pattern": "[\\p{L}0-9]"
+            }
+          ]
         }
       },
       "required": [
         "displayName"
-      ],
-      "additionalProperties": false
+      ]
     },
     "settingsVersion": {
       "type": "integer",
@@ -46,6 +51,5 @@
     "sessionId",
     "player",
     "settingsVersion"
-  ],
-  "additionalProperties": false
+  ]
 }

@@ -25,6 +25,5 @@
     "type",
     "id",
     "displayName"
-  ],
-  "additionalProperties": false
+  ]
 }

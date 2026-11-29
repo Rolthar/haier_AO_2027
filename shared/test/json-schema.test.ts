@@ -20,6 +20,12 @@ describe("committed JSON Schema files", () => {
     }
   });
 
+  it("allow unknown properties, so new optional fields never break receivers", () => {
+    for (const [path, schema] of Object.entries(expected)) {
+      expect(JSON.stringify(schema), path).not.toContain('"additionalProperties":false');
+    }
+  });
+
   it("include no stale files", () => {
     const committed = listFiles(JSON_SCHEMA_DIR).map((p) => relative(JSON_SCHEMA_DIR, p));
     expect(committed.sort()).toEqual(Object.keys(expected).sort());
