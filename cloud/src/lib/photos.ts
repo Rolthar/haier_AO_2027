@@ -2,9 +2,9 @@
  * The photo pipeline (docs/PLAN.md, "Cloud app"): register → upload to Storage → complete, then
  * Fix number and Resend. Every step is safe to repeat.
  */
-import { randomUUID } from "node:crypto";
 import {
   maskPhone,
+  newUuid,
   type PhotoCommandRequest,
   type PhotoCommandResponse,
   type PhotoCompleteRequest,
@@ -106,7 +106,7 @@ export async function getPhotoStatuses(
     left join lateral (
       select status, updated_at from messages
       where photo_id = p.id and status <> 'cancelled'
-      order by created_at desc, updated_at desc
+      order by seq desc
       limit 1
     ) m on true
     where p.id = any(${ids}::uuid[])
@@ -360,9 +360,7 @@ async function fixNumber(
   actor: string,
   now: Date,
 ): Promise<string | null> {
-  if (!photo.adult_confirmed) {
-    throw new AppError("conflict", "A phone number can only be given by an adult");
-  }
+  // The command carries adultConfirmed: true (only adults give a number), so record that.
   const token = newLinkToken();
   const tokenHash = hashToken(token);
 
@@ -377,8 +375,8 @@ async function fixNumber(
       on conflict (token_hash) do nothing
     `;
     await tx`
-      update photos set phone_e164 = ${phone}, link_token_hash = ${tokenHash},
-        link_token_pending = ${token}, updated_at = ${now}
+      update photos set phone_e164 = ${phone}, adult_confirmed = true,
+        link_token_hash = ${tokenHash}, link_token_pending = ${token}, updated_at = ${now}
       where id = ${photo.id}
     `;
     return null;
@@ -398,8 +396,8 @@ async function fixNumber(
     returning id
   `;
   await tx`
-    update photos set phone_e164 = ${phone}, link_token_hash = ${tokenHash},
-      link_token_pending = null, updated_at = ${now}
+    update photos set phone_e164 = ${phone}, adult_confirmed = true,
+      link_token_hash = ${tokenHash}, link_token_pending = null, updated_at = ${now}
     where id = ${photo.id}
   `;
   const body = buildPhotoSms(downloadUrl(ctx.config.downloadBaseUrl, token), photo.delete_after);
@@ -424,7 +422,7 @@ async function resend(
   const [previous] = await tx<{ body: string }[]>`
     select body from messages
     where photo_id = ${photo.id} and link_id = ${link.id} and body is not null
-    order by created_at desc limit 1
+    order by seq desc limit 1
   `;
   if (!previous) throw new AppError("conflict", "No message to resend; use Fix number");
   await tx`
@@ -457,7 +455,7 @@ async function insertMessage(
 
 /** For admin actions, which have no device-made key. */
 export function newIdempotencyKey(): string {
-  return randomUUID();
+  return newUuid();
 }
 
 export type RemoveReason = "guest_delete" | "not_mine" | "admin";

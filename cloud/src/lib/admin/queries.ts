@@ -132,7 +132,7 @@ export async function listPhotoQueue(ctx: AppContext, limit = 200): Promise<Phot
     left join lateral (
       select status, attempts, last_error, next_attempt_at from messages
       where photo_id = p.id and status <> 'cancelled'
-      order by created_at desc limit 1
+      order by seq desc limit 1
     ) m on true
     order by p.registered_at desc
     limit ${limit}
@@ -162,10 +162,12 @@ export interface LeadRow {
   postcode: string | null;
   appliance: string | null;
   consentVersion: string;
+  marketing: boolean;
+  prizeDraw: boolean;
   device: string;
 }
 
-/** Opted-in adult leads only: entries without an opt-in hold no personal data. */
+/** Adult leads: marketing opt-ins and prize-draw entries. */
 export async function listLeads(ctx: AppContext, limit = 500): Promise<LeadRow[]> {
   const rows = await ctx.sql<
     {
@@ -176,13 +178,16 @@ export async function listLeads(ctx: AppContext, limit = 500): Promise<LeadRow[]
       postcode: string | null;
       appliance: string | null;
       consent_version: string;
+      consent_marketing: boolean;
+      prize_draw_entry: boolean;
       slug: string;
     }[]
   >`
     select e.id, e.created_at_device, e.first_name, e.email, e.postcode, e.appliance,
-      e.consent_version, d.slug
+      e.consent_version, e.consent_marketing, e.prize_draw_entry, d.slug
     from entries e join devices d on d.id = e.device_id
-    where e.consent_marketing and e.adult_confirmed and e.deleted_at is null
+    where (e.consent_marketing or e.prize_draw_entry) and e.adult_confirmed
+      and e.deleted_at is null
     order by e.created_at_device desc
     limit ${limit}
   `;
@@ -194,6 +199,8 @@ export async function listLeads(ctx: AppContext, limit = 500): Promise<LeadRow[]
     postcode: r.postcode,
     appliance: r.appliance,
     consentVersion: r.consent_version,
+    marketing: r.consent_marketing,
+    prizeDraw: r.prize_draw_entry,
     device: r.slug,
   }));
 }

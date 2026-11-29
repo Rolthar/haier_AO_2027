@@ -107,7 +107,10 @@ export async function buildDataset(
   }
 }
 
-/** Opted-in adult leads with the consent text and version they agreed to. */
+/**
+ * Adult leads with the consent text and version they agreed to: marketing opt-ins, plus
+ * prize-draw entries (flagged), which Haier needs to run the draw.
+ */
 async function leadsDataset(db: Db) {
   const rows = await db<
     {
@@ -118,17 +121,20 @@ async function leadsDataset(db: Db) {
       postcode: string | null;
       appliance: string | null;
       device: string;
+      consent_marketing: boolean;
+      prize_draw_entry: boolean;
       consent_version: string;
       consent_sha256: string | null;
       consent_body: string | null;
     }[]
   >`
     select e.id, e.created_at_device, e.first_name, e.email, e.postcode, e.appliance,
-      d.slug as device, e.consent_version, c.sha256 as consent_sha256, c.body as consent_body
+      d.slug as device, e.consent_marketing, e.prize_draw_entry, e.consent_version, c.sha256 as consent_sha256, c.body as consent_body
     from entries e
     join devices d on d.id = e.device_id
     left join consent_texts c on c.id = e.consent_text_id
-    where e.consent_marketing and e.adult_confirmed and e.deleted_at is null
+    where (e.consent_marketing or e.prize_draw_entry) and e.adult_confirmed
+      and e.deleted_at is null
     order by e.created_at_device
   `;
   return {
@@ -140,6 +146,8 @@ async function leadsDataset(db: Db) {
       "postcode",
       "appliance_interest",
       "device",
+      "marketing_opt_in",
+      "prize_draw_entry",
       "consent_version",
       "consent_text_sha256",
       "consent_text",
@@ -152,6 +160,8 @@ async function leadsDataset(db: Db) {
       r.postcode,
       r.appliance,
       r.device,
+      r.consent_marketing ? "yes" : "no",
+      r.prize_draw_entry ? "yes" : "no",
       r.consent_version,
       r.consent_sha256,
       r.consent_body,
@@ -188,6 +198,10 @@ async function countsDataset(db: Db) {
       select to_char(created_at_device at time zone ${tz}, 'YYYY-MM-DD'), 'tennis',
         'leads_opted_in', count(*)::int
       from entries where consent_marketing group by 1
+      union all
+      select to_char(created_at_device at time zone ${tz}, 'YYYY-MM-DD'), 'tennis',
+        'prize_draw_entries', count(*)::int
+      from entries where prize_draw_entry group by 1
       union all
       select to_char(day, 'YYYY-MM-DD'), station, 'plays', sum(plays)::int
       from play_stats group by 1, 2

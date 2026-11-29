@@ -91,6 +91,8 @@ create unique index download_links_one_active_idx on download_links (photo_id) w
 -- The SMS outbox. Sent straight after upload, then swept every minute with FOR UPDATE SKIP LOCKED.
 create table messages (
   id uuid primary key default gen_random_uuid(),
+  -- Insertion order, for "the latest message of a photo" when timestamps tie.
+  seq bigint generated always as identity unique,
   idempotency_key text not null unique,
   photo_id uuid references photos (id),
   link_id uuid references download_links (id),
@@ -133,7 +135,7 @@ create table photo_commands (
 );
 create index photo_commands_photo_idx on photo_commands (photo_id, applied_at desc);
 
--- Tennis entries from the bench iPads. Without a marketing opt-in only the id and counts are kept.
+-- Tennis entries from the bench iPads. Only sent with a marketing opt-in or a prize-draw entry.
 create table entries (
   id uuid primary key,
   device_id uuid not null references devices (id),
@@ -143,17 +145,18 @@ create table entries (
   appliance text,
   adult_confirmed boolean not null,
   consent_marketing boolean not null,
+  prize_draw_entry boolean not null default false,
   consent_version text not null,
   consent_text_id uuid references consent_texts (id),
   created_at_device timestamptz not null,
   received_at timestamptz not null default now(),
   deleted_at timestamptz,
-  check (consent_marketing or (first_name is null and email is null and postcode is null))
+  check (consent_marketing or prize_draw_entry or deleted_at is not null)
 );
 create index entries_received_at_idx on entries (received_at desc);
 create index entries_created_at_device_idx on entries (created_at_device);
 create index entries_leads_idx on entries (created_at_device)
-  where consent_marketing and deleted_at is null;
+  where (consent_marketing or prize_draw_entry) and deleted_at is null;
 create index entries_device_idx on entries (device_id);
 
 -- Game plays per station per day, from heartbeats. Counts and top scores, never names.

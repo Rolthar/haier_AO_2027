@@ -120,12 +120,12 @@ describe("complete", () => {
     expect(links).toHaveLength(1);
     expect(links[0]?.token_hash).toBe(hashToken(req.linkToken));
 
-    const before = ctx.sms.sent.length;
+    const toThis = () => ctx.sms.sent.filter((m) => m.reference === completed.dispatch[0]).length;
     await dispatchMessages(ctx, completed.dispatch);
     await dispatchMessages(ctx, completed.dispatch);
     await sweepOutbox(ctx);
-    expect(ctx.sms.sent.length).toBe(before + 1);
-    const sent = ctx.sms.sent.at(-1);
+    expect(toThis()).toBe(1);
+    const sent = ctx.sms.sent.find((m) => m.reference === completed.dispatch[0]);
     expect(sent?.to).toBe("+61412345678");
     expect(sent?.body).toBe(
       `Haier: Your Haier Performance Lab photo is ready. Download it by 28 Feb: https://p.haierlab.com.au/${req.linkToken}`,
@@ -158,6 +158,7 @@ describe("fix number", () => {
       idempotencyKey: uuid(),
       issuedAt: "2027-01-20T01:05:00.000Z",
       phoneE164: "+61498765432",
+      adultConfirmed: true as const,
     };
     const who = { actor: `device:${device.slug}`, deviceId: device.id };
     const result = await applyPhotoCommand(ctx, who, req.photoId, cmd);
@@ -203,6 +204,7 @@ describe("fix number", () => {
         idempotencyKey: uuid(),
         issuedAt: "2027-01-20T01:05:00.000Z",
         phoneE164: "+64211234567",
+        adultConfirmed: true,
       },
     );
     const [old] = await db.sql`select status from messages where id = ${completed.dispatch[0] ?? ""}`;
@@ -224,6 +226,7 @@ describe("fix number", () => {
         idempotencyKey: uuid(),
         issuedAt: "2027-01-20T01:05:00.000Z",
         phoneE164: "+61400111222",
+        adultConfirmed: true,
       },
     );
     expect(result.dispatch).toEqual([]);

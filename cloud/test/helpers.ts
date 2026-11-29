@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
-import type { PhotoRegisterRequest } from "@haier/shared";
+import { newUuid, type PhotoRegisterRequest } from "@haier/shared";
 import { type AppConfig, loadConfig } from "../src/lib/config.ts";
 import type { AppContext } from "../src/lib/context.ts";
 import { sha256Hex } from "../src/lib/crypto.ts";
@@ -118,7 +118,7 @@ export async function makeDevice(
 
 /** A random version 4 UUID. */
 export function uuid(): string {
-  return crypto.randomUUID();
+  return newUuid();
 }
 
 export function randomToken(): string {
@@ -155,7 +155,7 @@ export function registerRequest(
   file: Uint8Array,
   overrides: Partial<PhotoRegisterRequest> = {},
 ): PhotoRegisterRequest {
-  return {
+  return <PhotoRegisterRequest>{
     photoId: uuid(),
     linkToken: randomToken(),
     capturedAt: "2027-01-20T00:59:00.000Z",
