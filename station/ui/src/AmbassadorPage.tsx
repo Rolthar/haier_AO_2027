@@ -60,7 +60,7 @@ function HealthChips({ station, health }: { station: StationId; health: Snapshot
 function LiveState({ snapshot, view }: { snapshot: Snapshot; view: UseStation }) {
   const { state, session, lastResult, station } = snapshot;
   const name = session?.player.displayName;
-  let headline: string = STATE_LABELS[state];
+  let headline: string = state === "idle" ? "Enter the next player" : STATE_LABELS[state];
   let detail: string | null = null;
   if (state === "ready" && name) headline = `Next up: ${name}`;
   if ((state === "countdown" || state === "playing") && name) {
