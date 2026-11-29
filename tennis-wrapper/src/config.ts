@@ -7,7 +7,10 @@
 export interface KioskTimers {
   /** No `game:ready` this long after the iframe is inserted: retry once, then the offline screen. */
   readyTimeoutMs: number;
-  /** No touch for this long during the game: show "Still playing?". */
+  /**
+   * No `game:activity` for this long during the game: show "Still playing?". Only applies once the
+   * game has sent at least one `game:activity`.
+   */
   gameIdleMs: number;
   /** No touch for this long on the age gate or form: show "Need more time?". */
   formIdleMs: number;
@@ -38,7 +41,7 @@ export const DEFAULT_TIMERS: KioskTimers = {
   thankYouMs: 8_000,
   flushIntervalMs: 30_000,
   maxBackoffMs: 2 * 60_000,
-  heartbeatIntervalMs: 30_000,
+  heartbeatIntervalMs: 60_000,
   probeTimeoutMs: 4_000,
   probeIntervalMs: 5_000,
 };
@@ -77,13 +80,25 @@ export interface KioskConfig {
   /** Muted looping video for the attract screen. */
   attractVideoUrl?: string;
   /**
-   * URLs probed before each reload. Any HTTP response counts as reachable. Defaults to the page's
-   * own URL and `gameUrl`.
+   * Health endpoint probed (with `res.ok` required) before each reload, relative to `apiBaseUrl`.
+   * Default `/api/v1/health`. The game host is also probed (`no-cors` `HEAD`, any answer counts).
+   * The page's own URL is never probed: it carries the device token.
    */
-  probeUrls?: string[];
+  healthPath?: string;
+  /** Where the hidden staff-reset zone (80 × 80 px) sits. Default `top-right`. */
+  staffCorner?: StaffCorner;
   /** Sent in the heartbeat. */
   appVersion?: string;
 }
+
+export type StaffCorner = "top-right" | "top-left" | "bottom-right" | "bottom-left";
+export const STAFF_CORNERS: readonly StaffCorner[] = [
+  "top-right",
+  "top-left",
+  "bottom-right",
+  "bottom-left",
+];
+export const DEFAULT_HEALTH_PATH = "/api/v1/health";
 
 export const DEVICE_PARAM = "device";
 export const TOKEN_PARAM = "k";
@@ -131,4 +146,59 @@ export function readKioskConfigFromLocation(
 
 export function resolveTimers(config: Pick<KioskConfig, "timers">): KioskTimers {
   return { ...DEFAULT_TIMERS, ...config.timers };
+}
+
+function isHttpUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" || url.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
+function isOrigin(value: string): boolean {
+  return isHttpUrl(value) && new URL(value).origin === value;
+}
+
+/**
+ * Checks the whole config. Returns null when it is usable, or a short reason for the set-up
+ * screen. Run on mount, so a bad deploy shows a clear message instead of a kiosk that breaks
+ * half-way through a guest's turn.
+ */
+export function validateKioskConfig(config: KioskConfig): string | null {
+  if (!DEVICE_ID_PATTERN.test(config.deviceId)) return "The device id is missing or malformed.";
+  if (!TOKEN_PATTERN.test(config.deviceToken)) return "The device token is missing or malformed.";
+  if (config.apiBaseUrl !== "" && !isHttpUrl(config.apiBaseUrl)) {
+    return "apiBaseUrl must be empty (same origin) or an http(s) URL.";
+  }
+  if (!isHttpUrl(config.gameUrl)) return "gameUrl must be an http(s) URL.";
+  if (config.allowedGameOrigins.length === 0) return "allowedGameOrigins is empty.";
+  if (!config.allowedGameOrigins.every(isOrigin)) {
+    return "allowedGameOrigins must be exact origins such as https://game.example.com.";
+  }
+  if (!config.allowedGameOrigins.includes(new URL(config.gameUrl).origin)) {
+    return "allowedGameOrigins does not include the gameUrl's origin.";
+  }
+  const { consent } = config;
+  if (!consent || consent.version.length < 1 || consent.version.length > 64) {
+    return "consent.version must be 1 to 64 characters.";
+  }
+  if (!consent.notice.trim() || !consent.marketingLabel.trim() || !consent.fullText.trim()) {
+    return "The consent notice, marketing label and full text are all required.";
+  }
+  if (consent.privacyPolicyUrl !== undefined && !isHttpUrl(consent.privacyPolicyUrl)) {
+    return "consent.privacyPolicyUrl must be an http(s) URL.";
+  }
+  const healthPath = config.healthPath ?? DEFAULT_HEALTH_PATH;
+  if (!healthPath.startsWith("/")) return "healthPath must start with /.";
+  if (config.staffCorner !== undefined && !STAFF_CORNERS.includes(config.staffCorner)) {
+    return "staffCorner must be top-right, top-left, bottom-right or bottom-left.";
+  }
+  for (const [name, value] of Object.entries(resolveTimers(config))) {
+    if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+      return `timers.${name} must be a positive number.`;
+    }
+  }
+  return null;
 }

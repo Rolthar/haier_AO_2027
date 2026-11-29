@@ -4,8 +4,11 @@ export function AttractScreen(props: {
   videoUrl?: string;
   deviceId: string;
   outboxDepth: number;
+  /** Last send failure or lost-entry warning, for staff. */
+  lastError: string | null;
   onStart: () => void;
 }) {
+  const dot = props.lastError ? "error" : props.outboxDepth > 0 ? "queued" : "clear";
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the whole screen is a tap target; the real button inside is the accessible control.
     // biome-ignore lint/a11y/useKeyWithClickEvents: the button inside handles keyboard activation.
@@ -26,11 +29,12 @@ export function AttractScreen(props: {
           Tap to play
         </button>
       </div>
-      <div className="hk-status" aria-hidden="true">
-        <span className="hk-dot" data-state={props.outboxDepth > 0 ? "queued" : "clear"} />
+      <div className="hk-status" aria-hidden="true" data-testid="staff-status">
+        <span className="hk-dot" data-state={dot} />
         <span>
           {props.deviceId}
           {props.outboxDepth > 0 ? ` · ${props.outboxDepth} queued` : ""}
+          {props.lastError ? ` · ${props.lastError}` : ""}
         </span>
       </div>
     </div>

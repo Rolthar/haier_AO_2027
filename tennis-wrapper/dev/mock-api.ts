@@ -3,6 +3,8 @@
  * cloud. It validates bodies with the shared schemas, stores entries in memory (deduplicated by
  * id, as the real server does) and logs counts only.
  *
+ * `GET /api/v1/health` answers 200, for the reload probe.
+ *
  * Test hooks: `GET /__mock/state` returns what it has received; `POST /__mock/entries-fail?on=1`
  * makes the entries endpoint answer 503 until `?on=0`.
  */
@@ -69,6 +71,10 @@ export function mockDeviceApi(token = DEV_DEVICE_TOKEN): Plugin {
               heartbeats: state.heartbeats,
               lastHeartbeat: state.lastHeartbeat,
             });
+            return;
+          }
+          if (url.pathname === "/api/v1/health") {
+            send(res, 200, { ok: true });
             return;
           }
           if (url.pathname === "/__mock/entries-fail" && req.method === "POST") {

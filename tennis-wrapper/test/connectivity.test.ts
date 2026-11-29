@@ -3,28 +3,53 @@ import { createResetter, probeReachable, withCacheBuster } from "../src/connecti
 import { installFakeTimers } from "./helpers.ts";
 
 describe("probeReachable", () => {
-  it("is true when every URL answers with any response, including an error status", async () => {
-    const fetch = vi.fn(
-      async (_url: RequestInfo | URL, _init?: RequestInit) => new Response(null, { status: 503 }),
+  it("needs a 2xx from the health check and any answer from the game host", async () => {
+    const fetch = vi.fn(async (url: RequestInfo | URL, _init?: RequestInit) =>
+      String(url).includes("health")
+        ? new Response("{}", { status: 200 })
+        : new Response(null, { status: 503 }),
     );
     const ok = await probeReachable({
-      urls: ["https://a.test/", "https://b.test/"],
+      checks: [
+        { url: "https://api.test/api/v1/health", kind: "ok" },
+        { url: "https://game.test/", kind: "reachable" },
+      ],
       timeoutMs: 100,
       fetch,
     });
     expect(ok).toBe(true);
-    expect(fetch).toHaveBeenCalledTimes(2);
-    const init = fetch.mock.calls[0]?.[1] as RequestInit | undefined;
-    expect(init).toMatchObject({ mode: "no-cors", cache: "no-store", credentials: "omit" });
+    const health = fetch.mock.calls[0]?.[1] as RequestInit | undefined;
+    const game = fetch.mock.calls[1]?.[1] as RequestInit | undefined;
+    expect(health).toMatchObject({ method: "GET", cache: "no-store" });
+    expect(health?.mode).toBeUndefined();
+    expect(game).toMatchObject({ method: "HEAD", mode: "no-cors", credentials: "omit" });
   });
 
-  it("is false when any URL fails", async () => {
+  it("is false when the health check answers non-2xx", async () => {
+    const fetch = vi.fn(async () => new Response(null, { status: 503 }));
+    expect(
+      await probeReachable({
+        checks: [{ url: "https://api.test/api/v1/health", kind: "ok" }],
+        timeoutMs: 100,
+        fetch,
+      }),
+    ).toBe(false);
+  });
+
+  it("is false when the game host cannot be reached", async () => {
     const fetch = vi.fn(async (url: RequestInfo | URL) => {
-      if (String(url).includes("b.test")) throw new TypeError("Load failed");
+      if (String(url).includes("game")) throw new TypeError("Load failed");
       return new Response(null);
     });
     expect(
-      await probeReachable({ urls: ["https://a.test/", "https://b.test/"], timeoutMs: 100, fetch }),
+      await probeReachable({
+        checks: [
+          { url: "https://api.test/api/v1/health", kind: "ok" },
+          { url: "https://game.test/", kind: "reachable" },
+        ],
+        timeoutMs: 100,
+        fetch,
+      }),
     ).toBe(false);
   });
 
@@ -37,7 +62,13 @@ describe("probeReachable", () => {
           );
         }),
     );
-    expect(await probeReachable({ urls: ["https://a.test/"], timeoutMs: 20, fetch })).toBe(false);
+    expect(
+      await probeReachable({
+        checks: [{ url: "https://game.test/", kind: "reachable" }],
+        timeoutMs: 20,
+        fetch,
+      }),
+    ).toBe(false);
   });
 
   it("adds a cache buster", () => {

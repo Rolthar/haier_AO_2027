@@ -45,7 +45,27 @@ export interface OutboxOptions {
   now?: () => number;
   /** Called with the queue depth after every change. */
   onDepth?: (depth: number) => void;
+  /** Called when the last flush's failure reason changes (null once a flush succeeds). */
+  onFailure?: (reason: string | null) => void;
 }
+
+/** A short failure label for the staff dot and the heartbeat, e.g. `401 bad token`, `offline`. */
+export function describeFailure(reason: string): string {
+  const http = /^HTTP (\d{3})$/.exec(reason);
+  if (http) {
+    const status = Number(http[1]);
+    if (status === 401) return "401 bad token";
+    if (status === 403) return "403 forbidden";
+    if (status >= 500) return `server error ${status}`;
+    return `HTTP ${status}`;
+  }
+  if (reason === "TypeError" || reason === "AbortError" || reason === "network error") {
+    return "offline";
+  }
+  return reason;
+}
+
+export type DirectPostResult = "stored" | "rejected" | "failed";
 
 export function openOutboxStore(): UseStore {
   return createStore(OUTBOX_DB_NAME, OUTBOX_STORE_NAME);
@@ -63,6 +83,7 @@ export class EntryOutbox {
   #timer: ReturnType<typeof setTimeout> | null = null;
   #started = false;
   #lastDepth = 0;
+  #lastFailure: string | null = null;
 
   constructor(options: OutboxOptions) {
     this.#options = options;
@@ -77,6 +98,11 @@ export class EntryOutbox {
     return this.#failures;
   }
 
+  /** Why the last flush failed (`describeFailure` label), or null after a success. */
+  get lastFailure(): string | null {
+    return this.#lastFailure;
+  }
+
   /** The queue depth seen at the last read. */
   get lastDepth(): number {
     return this.#lastDepth;
@@ -87,8 +113,21 @@ export class EntryOutbox {
     const valid = TennisEntrySchema.parse(entry);
     const record: OutboxRecord = { entry: valid, queuedAt: this.#now() };
     await set(valid.id, record, this.#store);
-    await this.#reportDepth();
+    await this.#reportDepth().catch(() => undefined);
     void this.flush();
+  }
+
+  /**
+   * Sends one entry straight to the cloud, bypassing IndexedDB. The fallback when the outbox
+   * cannot be written. `stored` and `rejected` both mean the cloud has dealt with it.
+   */
+  async postDirect(entry: TennisEntry): Promise<DirectPostResult> {
+    const outcome = await this.#post([entry]);
+    if (!outcome.ok) return "failed";
+    const id = entry.id.toLowerCase();
+    if (outcome.stored.includes(id)) return "stored";
+    if (outcome.rejected.includes(id)) return "rejected";
+    return "failed";
   }
 
   async depth(): Promise<number> {
@@ -155,6 +194,11 @@ export class EntryOutbox {
 
   #afterFlush(result: FlushResult): void {
     this.#failures = result.ok ? 0 : this.#failures + 1;
+    const failure = result.ok ? null : describeFailure(result.reason);
+    if (failure !== this.#lastFailure) {
+      this.#lastFailure = failure;
+      this.#options.onFailure?.(failure);
+    }
     if (!result.ok) {
       console.warn(
         `[outbox] flush failed (${result.reason}); ${result.remaining} queued; retry in ${Math.round(this.nextDelayMs() / 1000)} s`,

@@ -1,9 +1,11 @@
+import type { TennisEntry } from "@haier/shared";
 import { newUuid } from "@haier/shared";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { KioskConfig } from "../src/config.ts";
+import { createEntrySaver, type SaveResult } from "../src/entry-saver.ts";
 import { EntryOutbox } from "../src/outbox.ts";
-import type { CreateServices, KioskServices } from "../src/services.ts";
+import type { CreateServices, DeviceHealth, KioskServices } from "../src/services.ts";
 import { KioskApp } from "../src/TennisKiosk.tsx";
 import {
   baseConfig,
@@ -14,7 +16,18 @@ import {
 } from "./helpers.ts";
 
 /** Kiosk services with a real IndexedDB outbox (fake-indexeddb) and a mocked network. */
-function setup(configOverrides: Partial<KioskConfig> = {}, probeResults: boolean[] = [true]) {
+interface SetupOptions {
+  /** Replaces the save path, e.g. to simulate a broken outbox. */
+  saveEntry?: (entry: TennisEntry) => Promise<SaveResult>;
+  /** Health reported to the kiosk once started. */
+  health?: DeviceHealth;
+}
+
+function setup(
+  configOverrides: Partial<KioskConfig> = {},
+  probeResults: boolean[] = [true],
+  options: SetupOptions = {},
+) {
   const config: KioskConfig = { ...baseConfig, ...configOverrides };
   const fetch = okEntriesFetch();
   const outbox = new EntryOutbox({
@@ -30,19 +43,28 @@ function setup(configOverrides: Partial<KioskConfig> = {}, probeResults: boolean
   const probe = vi.fn(async () =>
     probes.length > 1 ? (probes.shift() as boolean) : (probes[0] ?? true),
   );
+  const saver = createEntrySaver({
+    write: (entry) => outbox.enqueue(entry),
+    postDirect: (entry) => outbox.postDirect(entry),
+    retryMs: 30_000,
+  });
+  const saveEntry = vi.fn(options.saveEntry ?? ((entry: TennisEntry) => saver.save(entry)));
   const services: KioskServices = {
-    enqueueEntry: (entry) => outbox.enqueue(entry),
+    saveEntry,
     probe,
     reload,
     newId: newUuid,
     now: () => new Date(),
     markGameOver: vi.fn(),
     lastGameAt: () => null,
-    start: () => () => {},
+    start: (_getStatus, onHealth) => {
+      if (options.health) onHealth(options.health);
+      return () => {};
+    },
   };
   const createServices: CreateServices = () => services;
   const utils = render(<KioskApp config={config} createServices={createServices} />);
-  return { ...utils, outbox, fetch, reload, probe, services };
+  return { ...utils, outbox, fetch, reload, probe, services, saveEntry };
 }
 
 const flush = () =>
@@ -288,9 +310,19 @@ describe("timers", () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
-  it("no touch for 60 s: 'Still playing?' with a 10 s countdown, then reset", async () => {
+  it("no game:activity at all: no in-game idle prompt (the hard cap covers it)", async () => {
     const { reload } = toGame();
     post(gameMessage("game:ready", {}));
+    await act(async () => vi.advanceTimersByTimeAsync(5 * 60_000));
+    expect(screen.queryByText("Still playing?")).toBeNull();
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("after game:activity, 60 s without more: 'Still playing?' with a 10 s countdown, then reset", async () => {
+    const { reload } = toGame();
+    post(gameMessage("game:ready", {}));
+    act(() => vi.advanceTimersByTime(20_000));
+    post(gameMessage("game:activity", {}));
     act(() => vi.advanceTimersByTime(59_000));
     expect(screen.queryByText("Still playing?")).toBeNull();
     act(() => vi.advanceTimersByTime(1_000));
@@ -300,15 +332,17 @@ describe("timers", () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
-  it("a tap into the game (window blur) or 'Keep playing' restarts the idle clock", async () => {
+  it("more game:activity or 'Keep playing' restarts the idle clock; blur means nothing", async () => {
     const { reload } = toGame();
     post(gameMessage("game:ready", {}));
+    post(gameMessage("game:activity", {}));
     act(() => vi.advanceTimersByTime(50_000));
+    post(gameMessage("game:activity", {}));
+    act(() => vi.advanceTimersByTime(50_000));
+    expect(screen.queryByText("Still playing?")).toBeNull();
     act(() => {
       window.dispatchEvent(new Event("blur"));
     });
-    act(() => vi.advanceTimersByTime(50_000));
-    expect(screen.queryByText("Still playing?")).toBeNull();
     act(() => vi.advanceTimersByTime(10_000));
     expect(screen.getByText("Still playing?")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Keep playing" }));
@@ -316,6 +350,14 @@ describe("timers", () => {
     await act(async () => vi.advanceTimersByTimeAsync(59_000));
     expect(reload).not.toHaveBeenCalled();
     expect(iframe()).not.toBeNull();
+  });
+
+  it("ignores game:activity from the wrong origin", () => {
+    toGame();
+    post(gameMessage("game:ready", {}));
+    post(gameMessage("game:activity", {}), { origin: "https://evil.example.com" });
+    act(() => vi.advanceTimersByTime(70_000));
+    expect(screen.queryByText("Still playing?")).toBeNull();
   });
 
   it("hard cap: resets after maxGameMs even with activity", async () => {
@@ -326,9 +368,7 @@ describe("timers", () => {
     post(gameMessage("game:ready", {}));
     for (let i = 0; i < 3; i += 1) {
       act(() => vi.advanceTimersByTime(39_000));
-      act(() => {
-        window.dispatchEvent(new Event("blur"));
-      });
+      post(gameMessage("game:activity", {}));
     }
     expect(reload).not.toHaveBeenCalled();
     await act(async () => vi.advanceTimersByTimeAsync(3_000));
@@ -373,6 +413,31 @@ describe("staff reset", () => {
     fireEvent.pointerDown(corner);
     await act(async () => vi.advanceTimersByTimeAsync(0));
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("works on the offline screen too: a straight reload, no probe", async () => {
+    installFakeTimers();
+    const { reload, probe } = setup({}, [false]);
+    start();
+    fireEvent.click(screen.getByRole("button", { name: "No, I'm under 18" }));
+    post(gameMessage("game:ready", {}));
+    post(gameMessage("game:over", { score: 5, durationMs: 1 }));
+    fireEvent.click(screen.getByRole("button", { name: "Finish" }));
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+    expect(screen.getByText("Game back in a moment")).toBeTruthy();
+    const probes = probe.mock.calls.length;
+    const corner = screen.getByTestId("staff-corner");
+    for (let i = 0; i < 5; i += 1) fireEvent.pointerDown(corner);
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(probe.mock.calls.length).toBe(probes);
+  });
+
+  it("sits in the configured corner (top-right by default)", () => {
+    const { unmount } = setup();
+    expect(screen.getByTestId("staff-corner").getAttribute("data-corner")).toBe("top-right");
+    unmount();
+    setup({ staffCorner: "bottom-left" });
+    expect(screen.getByTestId("staff-corner").getAttribute("data-corner")).toBe("bottom-left");
   });
 
   it("slow taps do not reset", async () => {
@@ -420,5 +485,74 @@ describe("reset after the thank-you screen", () => {
     await act(async () => vi.advanceTimersByTimeAsync(5_000));
     expect(probe).toHaveBeenCalledTimes(3);
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("entry safety", () => {
+  function toForm(options: SetupOptions = {}) {
+    const ctx = setup({}, [true], options);
+    start();
+    fireEvent.click(screen.getByRole("button", { name: "Yes, I'm 18 or over" }));
+    fillForm();
+    fireEvent.click(screen.getByLabelText(baseConfig.consent.marketingLabel));
+    return ctx;
+  }
+
+  it("a double tap on Play makes one entry, with the id made when the form opened", async () => {
+    const { saveEntry, outbox } = toForm();
+    const play = screen.getByRole("button", { name: "Play" });
+    fireEvent.click(play);
+    fireEvent.click(play);
+    await flush();
+    expect(saveEntry).toHaveBeenCalledTimes(1);
+    expect(await outbox.depth()).toBeLessThanOrEqual(1);
+  });
+
+  it("does not say 'you're in' when the entry could not be written or sent", async () => {
+    toForm({ saveEntry: async () => "held" });
+    fireEvent.click(screen.getByRole("button", { name: "Play" }));
+    await flush();
+    post(gameMessage("game:ready", {}));
+    post(gameMessage("game:over", { score: 5, durationMs: 1 }));
+    expect(screen.getByText("Thanks for playing!")).toBeTruthy();
+    expect(screen.queryByText("Thanks, you're in!")).toBeNull();
+  });
+
+  it("says 'you're in' once the entry is in the outbox", async () => {
+    toForm();
+    fireEvent.click(screen.getByRole("button", { name: "Play" }));
+    await flush();
+    post(gameMessage("game:ready", {}));
+    post(gameMessage("game:over", { score: 5, durationMs: 1 }));
+    expect(screen.getByText("Thanks, you're in!")).toBeTruthy();
+  });
+
+  it("never strands the guest on the form if saving throws", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    toForm({
+      saveEntry: async () => {
+        throw new Error("boom");
+      },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Play" }));
+    await flush();
+    expect(iframe()).not.toBeNull();
+  });
+});
+
+describe("config and staff status", () => {
+  it("shows the set-up screen with the reason when the config is invalid", () => {
+    setup({ gameUrl: "not a url" });
+    expect(screen.getByText("This iPad is not set up yet")).toBeTruthy();
+    expect(screen.getByText(/gameUrl/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Tap to play" })).toBeNull();
+  });
+
+  it("shows the last failure on the staff dot", () => {
+    setup({}, [true], { health: { outboxDepth: 2, lastError: "401 bad token" } });
+    const status = screen.getByTestId("staff-status");
+    expect(status.textContent).toContain("2 queued");
+    expect(status.textContent).toContain("401 bad token");
+    expect(status.querySelector(".hk-dot")?.getAttribute("data-state")).toBe("error");
   });
 });

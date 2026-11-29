@@ -35,10 +35,22 @@ const FIELD_IDS: Record<EntryField, string> = {
   postcode: "hk-postcode",
 };
 
-/** Keeps the focused field clear of the on-screen keyboard. */
-function revealField(e: FocusEvent<HTMLInputElement>) {
-  const el = e.currentTarget;
-  setTimeout(() => el.scrollIntoView?.({ block: "center", behavior: "smooth" }), 300);
+/**
+ * Keeps the focused field and the Play button above the on-screen keyboard. The keyboard height
+ * (from `visualViewport`) becomes bottom padding on the scrolling form, then the Play row is
+ * scrolled into view, then the focused field if that pushed it off the top.
+ */
+function keepClearOfKeyboard(screen: HTMLElement | null, actions: HTMLElement | null) {
+  if (!screen) return;
+  const vv = typeof window !== "undefined" ? window.visualViewport : null;
+  const keyboard = vv ? Math.max(0, window.innerHeight - vv.height - vv.offsetTop) : 0;
+  screen.style.setProperty("--hk-keyboard", `${Math.round(keyboard)}px`);
+  actions?.scrollIntoView?.({ block: "end" });
+  const focused = document.activeElement;
+  if (focused instanceof HTMLInputElement && screen.contains(focused)) {
+    const top = focused.getBoundingClientRect().top - (vv?.offsetTop ?? 0);
+    if (top < 16) focused.scrollIntoView?.({ block: "start" });
+  }
 }
 
 /**
@@ -55,6 +67,9 @@ export function EntryForm(props: {
   const [errors, setErrors] = useState<EntryErrors>({});
   const [summary, setSummary] = useState<EntryField[]>([]);
   const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const screenRef = useRef<HTMLDivElement>(null);
+  const actionsRef = useRef<HTMLDivElement>(null);
   const firstNameRef = useRef<HTMLInputElement>(null);
   const emailRef = useRef<HTMLInputElement>(null);
   const postcodeRef = useRef<HTMLInputElement>(null);
@@ -65,6 +80,19 @@ export function EntryForm(props: {
   };
 
   useEffect(() => firstNameRef.current?.focus(), []);
+
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const onResize = () => keepClearOfKeyboard(screenRef.current, actionsRef.current);
+    vv.addEventListener("resize", onResize);
+    return () => vv.removeEventListener("resize", onResize);
+  }, []);
+
+  const revealField = (_e: FocusEvent<HTMLInputElement>) => {
+    // The keyboard animates in; measure once it has settled.
+    setTimeout(() => keepClearOfKeyboard(screenRef.current, actionsRef.current), 350);
+  };
 
   const update = (patch: Partial<EntryFormValues>) => {
     const next = { ...values, ...patch };
@@ -100,6 +128,8 @@ export function EntryForm(props: {
       refs[first].current?.focus();
       return;
     }
+    if (submitting) return;
+    setSubmitting(true);
     props.onSubmit(values);
   };
 
@@ -116,7 +146,7 @@ export function EntryForm(props: {
     : "We keep your details only if you tick the box above.";
 
   return (
-    <div className="hk-form-screen">
+    <div className="hk-form-screen" ref={screenRef}>
       <form className="hk-form" noValidate onSubmit={submit} aria-labelledby="hk-form-title">
         <h1 id="hk-form-title">Your details</h1>
         <div className="hk-fields">
@@ -320,11 +350,16 @@ export function EntryForm(props: {
           </button>
         </p>
 
-        <div className="hk-actions">
-          <button type="button" className="hk-btn hk-btn-secondary" onClick={props.onSkip}>
+        <div className="hk-actions" ref={actionsRef}>
+          <button
+            type="button"
+            className="hk-btn hk-btn-secondary"
+            disabled={submitting}
+            onClick={props.onSkip}
+          >
             Skip and play
           </button>
-          <button type="submit" className="hk-btn">
+          <button type="submit" className="hk-btn" disabled={submitting}>
             Play
           </button>
         </div>

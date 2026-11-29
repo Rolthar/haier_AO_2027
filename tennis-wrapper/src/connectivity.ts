@@ -5,25 +5,40 @@
  * the screen, because there is no service worker.
  */
 
+export interface ProbeCheck {
+  url: string;
+  /**
+   * `ok`: a normal (same-origin or CORS) `GET` that must answer 2xx, for our own health endpoint.
+   * `reachable`: a `no-cors` `HEAD` where any answer counts, for the game host, which sends no
+   * CORS headers (the response is opaque).
+   */
+  kind: "ok" | "reachable";
+}
+
 export interface ProbeOptions {
-  urls: readonly string[];
+  checks: readonly ProbeCheck[];
   timeoutMs: number;
   fetch?: typeof fetch;
 }
 
-/**
- * True when every URL answers with any HTTP response within the timeout. Cross-origin URLs are
- * fetched in `no-cors` mode, so the game host needs no CORS headers: an opaque response still
- * proves the network path works. `navigator.onLine` is never used.
- */
+/** True when every check passes within the timeout. `navigator.onLine` is never used. */
 export async function probeReachable(options: ProbeOptions): Promise<boolean> {
   const doFetch = options.fetch ?? ((...args) => globalThis.fetch(...args));
   const results = await Promise.all(
-    options.urls.map(async (url) => {
+    options.checks.map(async (check) => {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), options.timeoutMs);
       try {
-        await doFetch(url, {
+        if (check.kind === "ok") {
+          const response = await doFetch(check.url, {
+            method: "GET",
+            cache: "no-store",
+            credentials: "omit",
+            signal: controller.signal,
+          });
+          return response.ok;
+        }
+        await doFetch(check.url, {
           method: "HEAD",
           mode: "no-cors",
           cache: "no-store",

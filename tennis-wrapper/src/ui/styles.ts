@@ -71,6 +71,7 @@ html, body {
   color: var(--hk-paper);
 }
 .hk-btn:active { background: var(--hk-blue-dark); }
+.hk-btn:disabled { opacity: .6; cursor: default; }
 .hk-btn-secondary { background: transparent; border-color: currentColor; color: inherit; }
 .hk-btn-light { background: var(--hk-paper); color: var(--hk-blue); }
 .hk-btn-row { display: flex; gap: 24px; justify-content: center; flex-wrap: wrap; }
@@ -92,11 +93,12 @@ html, body {
 }
 .hk-dot { width: 12px; height: 12px; border-radius: 50%; background: #2ecc71; }
 .hk-dot[data-state="queued"] { background: #f5a623; }
+.hk-dot[data-state="error"] { background: #e74c3c; }
 
 .hk-form-screen {
   position: absolute; inset: 0; overflow-y: auto; -webkit-overflow-scrolling: touch;
   background: #f3f6fa; color: var(--hk-ink);
-  padding: max(24px, env(safe-area-inset-top)) 32px 48px;
+  padding: max(24px, env(safe-area-inset-top)) 32px calc(48px + var(--hk-keyboard, 0px));
 }
 .hk-form { max-width: 960px; margin: 0 auto; text-align: left; }
 .hk-form h1 { font-size: 36px; margin: 0 0 16px; }
@@ -148,7 +150,11 @@ html, body {
 .hk-qr { display: flex; gap: 16px; align-items: center; margin-top: 16px; font-size: 16px; color: var(--hk-muted); }
 .hk-qr img { width: 160px; height: 160px; }
 
-.hk-staff { position: absolute; top: 0; right: 0; width: 80px; height: 80px; z-index: 100; }
+.hk-staff { position: absolute; width: 80px; height: 80px; z-index: 100; }
+.hk-staff[data-corner="top-right"] { top: 0; right: 0; }
+.hk-staff[data-corner="top-left"] { top: 0; left: 0; }
+.hk-staff[data-corner="bottom-right"] { bottom: 0; right: 0; }
+.hk-staff[data-corner="bottom-left"] { bottom: 0; left: 0; }
 
 @media (max-width: 760px) {
   .hk-fields { grid-template-columns: 1fr; }

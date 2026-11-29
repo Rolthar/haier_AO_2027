@@ -1,5 +1,8 @@
-/** Shown when the Home Screen URL has no valid `?device=…&k=…`. Plain markup, server-safe. */
-export function KioskSetupNeeded() {
+/**
+ * Shown when the Home Screen URL has no valid `?device=…&k=…`, or the config is unusable (then
+ * `reason` says why). Plain markup, server-safe. The reason never includes the token.
+ */
+export function KioskSetupNeeded(props: { reason?: string }) {
   return (
     <main
       style={{
@@ -22,6 +25,9 @@ export function KioskSetupNeeded() {
         Open the kiosk from its set-up link (it ends in <code>?device=bench-1&amp;k=…</code>) and
         add that page to the Home Screen.
       </p>
+      {props.reason ? (
+        <p style={{ margin: "16px 0 0", maxWidth: 640, opacity: 0.8 }}>Problem: {props.reason}</p>
+      ) : null}
     </main>
   );
 }
