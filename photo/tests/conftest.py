@@ -25,9 +25,21 @@ class FlakyClient(TestClient):
 
     network_down = False
 
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        #: Raised by the next requests, in order. With `after=True` the request is processed
+        #: first and only the reply is lost (a read timeout).
+        self.next_errors: list[tuple[Exception, bool]] = []
+
     def request(self, method: str, url: Any, *args: Any, **kwargs: Any) -> httpx.Response:  # type: ignore[override]
         if self.network_down:
             raise httpx.ConnectError("Network is unreachable")
+        if self.next_errors:
+            error, after = self.next_errors.pop(0)
+            if after:
+                kwargs.pop("timeout", None)
+                super().request(method, url, *args, **kwargs)
+            raise error
         kwargs.pop("timeout", None)  # TestClient warns about per-request timeouts
         return super().request(method, url, *args, **kwargs)
 
@@ -48,7 +60,6 @@ def settings(tmp_path: Path) -> Settings:
         calibration_path=tmp_path / "data" / "calibration.json",
         web_dist=tmp_path / "no-web",
         cloud_base_url="http://testserver",
-        public_photo_base_url="https://p.example.com",
         device_token="test-token",
         countdown_step_s=0.01,
         lan_checks="Nowhere=http://127.0.0.1:9/",
@@ -96,12 +107,21 @@ def wait_for(predicate: Any, timeout: float = 10.0) -> Any:
     raise AssertionError("timed out")
 
 
-def shoot_and_use(client: TestClient, adult: bool = True, minor: bool = False) -> dict[str, Any]:
+def shoot_and_use(client: TestClient, minor: bool = False) -> dict[str, Any]:
     """Runs the iPad flow up to the details screen and returns the session snapshot."""
-    session = client.post("/api/sessions", json={"adult": adult, "minorInPhoto": minor}).json()
+    session = client.post("/api/sessions", json={"minorInPhoto": minor}).json()
     sid = session["session"]["id"]
     assert client.post(f"/api/sessions/{sid}/shoot").status_code == 202
     wait_for(lambda: client.get("/api/state").json()["session"]["phase"] == "review")
     used = client.post(f"/api/sessions/{sid}/use")
     assert used.status_code == 200, used.text
     return used.json()["session"]
+
+
+def finish(client: TestClient, photo_id: str, phone: str = "0412 345 678") -> None:
+    """Send: the number, its read-back confirmed, and the consent tick."""
+    r = client.post(
+        f"/api/photos/{photo_id}/finish",
+        json={"phone": phone, "numberConfirmed": True, "consent": True},
+    )
+    assert r.status_code == 200, r.text

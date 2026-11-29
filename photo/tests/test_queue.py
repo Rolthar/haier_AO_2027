@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -23,7 +24,6 @@ def new_photo(data: bytes = b"jpeg") -> NewPhoto:
         id=new_uuid(),
         link_token=new_link_token(),
         captured_at="2027-01-20T03:15:10.500Z",
-        adult_confirmed=True,
         minor_in_photo=False,
         frame_version="test",
         sha256=hashlib.sha256(data).hexdigest(),
@@ -35,6 +35,7 @@ def test_sqlite_is_wal_with_full_sync(tmp_path: Path) -> None:
     db = Database(tmp_path / "q.db")
     assert db.pragma("journal_mode") == "wal"
     assert db.pragma("synchronous") == 2  # FULL
+    assert db.pragma("secure_delete") == 1
 
 
 def test_durable_write_order(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -67,7 +68,7 @@ def test_crash_before_rename_leaves_no_file_and_no_row(
     def crash(src: str, dst: str) -> None:
         raise OSError("power cut")
 
-    session = client.post("/api/sessions", json={"adult": True}).json()["session"]
+    session = client.post("/api/sessions", json={}).json()["session"]
     client.post(f"/api/sessions/{session['id']}/shoot")
     wait_for(lambda: client.get("/api/state").json()["session"]["phase"] == "review")
     photo_id = client.get("/api/state").json()["session"]["take"]["photoId"]
@@ -102,7 +103,7 @@ def test_reconcile_after_crash(tmp_path: Path) -> None:
     interrupted = new_photo()
     files.write_web(interrupted.id, b"jpeg")
     db.insert_held(interrupted)
-    db.release(interrupted.id, None, "v1")
+    db.release(interrupted.id, "+61412345678", "v1")
     db.mark_uploading(interrupted.id)
 
     lost = new_photo()
@@ -138,3 +139,19 @@ def test_reconcile_after_crash(tmp_path: Path) -> None:
     assert not files.dir(orphan).exists()
     # Queue depth counts the resumed upload only (held ones are not queued yet).
     assert db2.queue_stats()[0] == 1
+
+
+def test_failed_commit_is_rolled_back(tmp_path: Path) -> None:
+    db = Database(tmp_path / "q.db")
+    conn = db._conn
+    conn.execute("CREATE TABLE parent (id INTEGER PRIMARY KEY)")
+    conn.execute(
+        "CREATE TABLE child (pid INTEGER REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED)"
+    )
+    with pytest.raises(sqlite3.IntegrityError), db._tx() as tx:
+        tx.execute("INSERT INTO child VALUES (42)")  # fails only at COMMIT
+    assert not conn.in_transaction
+    # The connection is usable again.
+    photo = new_photo()
+    db.insert_held(photo)
+    assert db.get(photo.id) is not None

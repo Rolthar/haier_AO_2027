@@ -4,6 +4,7 @@ shared/scripts/validate_fixtures.py."""
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -30,7 +31,7 @@ def register(**overrides: object) -> models.PhotoRegisterRequest:
         "photo_id": new_uuid(),
         "link_token": new_link_token(),
         "captured_at": NOW,
-        "adult_confirmed": True,
+        "phone_e164": "+61412345678",
         "minor_in_photo": False,
         "consent_version": "photo-delivery-v1",
         "sha256": SHA,
@@ -42,11 +43,10 @@ def register(**overrides: object) -> models.PhotoRegisterRequest:
 
 
 REQUESTS = {
-    "register with SMS": ("photo-register-request", lambda: register(phone_e164="+61412345678")),
-    "register QR only": ("photo-register-request", lambda: register()),
-    "register QR only, minor": (
+    "register": ("photo-register-request", lambda: register()),
+    "register, child in the photo": (
         "photo-register-request",
-        lambda: register(adult_confirmed=False, minor_in_photo=True),
+        lambda: register(minor_in_photo=True, phone_e164="+64211234567"),
     ),
     "complete": (
         "photo-complete-request",
@@ -100,11 +100,9 @@ def test_requests_match_the_shared_schema(checker: SchemaChecker, case: str) -> 
 
 
 def test_register_json_shape() -> None:
-    qr = register().to_json()
-    assert "phoneE164" not in qr
-    assert qr["capturedAt"] == "2027-01-20T03:15:10.500Z"
-    sms = register(phone_e164="+61412345678").to_json()
-    assert sms["phoneE164"] == "+61412345678" and sms["adultConfirmed"] is True
+    data = register().to_json()
+    assert data["phoneE164"] == "+61412345678" and data["adultConfirmed"] is True
+    assert data["capturedAt"] == "2027-01-20T03:15:10.500Z"
 
 
 def test_heartbeat_sends_nulls_but_omits_optional_fields() -> None:
@@ -119,12 +117,16 @@ def test_fix_number_carries_adult_confirmed() -> None:
     assert data["adultConfirmed"] is True
 
 
-def test_a_child_cannot_register_a_number(checker: SchemaChecker) -> None:
+def test_register_needs_an_adults_number(checker: SchemaChecker) -> None:
     with pytest.raises(ValidationError):
-        register(adult_confirmed=False, phone_e164="+61412345678")
+        register(phone_e164=None)
+    with pytest.raises(ValidationError):
+        register(adult_confirmed=False)
     # And the shared schema agrees.
-    bad = register().to_json() | {"adultConfirmed": False, "phoneE164": "+61412345678"}
-    assert checker.errors("photo-register-request", bad)
+    no_phone = {k: v for k, v in register().to_json().items() if k != "phoneE164"}
+    assert checker.errors("photo-register-request", no_phone)
+    child = register().to_json() | {"adultConfirmed": False}
+    assert checker.errors("photo-register-request", child)
 
 
 def test_schema_catches_a_wrong_message(checker: SchemaChecker) -> None:
@@ -137,7 +139,6 @@ FIXTURE_MODELS: dict[str, type[BaseModel] | object] = {
     "heartbeat-request--photo": models.PhotoHeartbeat,
     "heartbeat-response": models.HeartbeatResponse,
     "photo-register-request": models.PhotoRegisterRequest,
-    "photo-register-request--qr-only": models.PhotoRegisterRequest,
     "photo-register-response": models.PhotoRegisterResponse,
     "photo-complete-request": models.PhotoCompleteRequest,
     "photo-complete-response": models.PhotoCompleteResponse,
@@ -158,8 +159,6 @@ def test_parses_shared_fixtures(name: str) -> None:
 
 @pytest.mark.parametrize("name", sorted(FIXTURE_MODELS))
 def test_fixtures_match_their_schema(checker: SchemaChecker, name: str) -> None:
-    import json
-
     data = json.loads((FIXTURES_DIR / f"{name}.json").read_text())
     assert checker.errors(name.split("--")[0], data) == []
 
@@ -189,8 +188,11 @@ def test_responses_ignore_unknown_fields_and_lowercase_ids() -> None:
 
 
 def test_round_trip_keeps_register_fixture() -> None:
-    path = FIXTURES_DIR / "photo-register-request--qr-only.json"
+    path = FIXTURES_DIR / "photo-register-request.json"
     parsed = models.PhotoRegisterRequest.model_validate_json(path.read_bytes())
-    import json
-
-    assert parsed.to_json() == json.loads(path.read_text())
+    original = json.loads(path.read_text())
+    out = parsed.to_json()
+    # The Pi sends UTC; the instant is the same as the fixture's +11:00 time.
+    assert out.pop("capturedAt") == "2027-01-20T03:15:10.500Z"
+    original.pop("capturedAt")
+    assert out == original

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import time
 from pathlib import Path
 
 
@@ -74,6 +75,23 @@ class PhotoFiles:
         shutil.rmtree(self.dir(photo_id), ignore_errors=True)
         if self.root.is_dir():
             fsync_dir(self.root)
+
+    def remove_orphans(self, known: set[str], min_age_s: float = 0.0) -> list[str]:
+        """Deletes photo folders that have no queue row. `min_age_s` spares a folder that is
+        being written right now, before its row is inserted."""
+        removed = []
+        now = time.time()
+        for photo_id in self.list_ids():
+            if photo_id in known:
+                continue
+            try:
+                age = now - self.dir(photo_id).stat().st_mtime
+            except FileNotFoundError:
+                continue
+            if age >= min_age_s:
+                self.delete_all(photo_id)
+                removed.append(photo_id)
+        return removed
 
     def list_ids(self) -> list[str]:
         if not self.root.is_dir():

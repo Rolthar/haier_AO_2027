@@ -17,7 +17,6 @@ from pydantic import (
     Field,
     PlainSerializer,
     StringConstraints,
-    model_validator,
 )
 from pydantic.alias_generators import to_camel
 
@@ -136,24 +135,20 @@ SmsState = Literal["none", "queued", "sent", "delivered", "failed"]
 
 
 class PhotoRegisterRequest(_Request):
-    omit_if_none = frozenset({"phone_e164"})
+    """Photos go by SMS only, so every photo has a number, given by an adult: the guest, or the
+    responsible adult when a child is in the photo."""
 
     photo_id: Uuid
+    #: Made by the Pi at capture; the cloud stores it hashed as the first download link.
     link_token: LinkToken
     captured_at: IsoDateTime
-    phone_e164: E164 | None = None
-    adult_confirmed: bool
+    phone_e164: E164
+    adult_confirmed: Literal[True] = True
     minor_in_photo: bool
     consent_version: ConsentVersion
     sha256: Sha256Hex
     bytes: PhotoBytes
     frame_version: Annotated[str, StringConstraints(min_length=1, max_length=64)]
-
-    @model_validator(mode="after")
-    def _adult_only_phone(self) -> PhotoRegisterRequest:
-        if self.phone_e164 is not None and not self.adult_confirmed:
-            raise ValueError("A phone number can only be given by an adult")
-        return self
 
 
 class PhotoStatus(_Response):

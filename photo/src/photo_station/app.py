@@ -1,11 +1,10 @@
-"""The FastAPI app: the iPad API, live preview, QR codes, status and the built iPad page.
+"""The FastAPI app: the iPad API, live preview, status and the built iPad page.
 
 Run with one uvicorn worker only: the camera can be opened once (see __main__.py).
 """
 
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
 import threading
@@ -17,8 +16,6 @@ from typing import Any
 
 import httpx
 import phonenumbers
-import qrcode
-import qrcode.image.svg
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -31,13 +28,14 @@ from .cloud_sync import CloudSync, disk_free_mb
 from .commands import CommandRelay
 from .config import Settings
 from .db import Database
-from .ids import is_link_token, is_uuid
+from .ids import is_uuid
 from .imaging import Framer
 from .preview import BOUNDARY, FramePump, mjpeg_part
 from .retention import Retention
 from .shoot import FlowError, ShootFlow
 from .status import (
     RECENT_WINDOW_S,
+    TOKEN_REJECTED,
     banner,
     check_lan,
     photo_item,
@@ -52,6 +50,11 @@ log = logging.getLogger(__name__)
 COUNTRIES = ["AU", "NZ", "GB", "US", "CA", "IE", "IN", "CN", "JP", "SG", "FR", "DE", "IT", "ES"]
 MAINTENANCE_S = 30.0
 RETENTION_EVERY_S = 300.0
+#: The watchdog is fed while the camera pump keeps looping (frames, or retries of a missing
+#: camera). Only a pump stuck inside the camera driver stops it.
+PUMP_STUCK_S = 20.0
+#: Folders this young may be mid-write, before their queue row exists.
+ORPHAN_MIN_AGE_S = 60.0
 
 
 class Station:
@@ -65,7 +68,7 @@ class Station:
         self.files.ensure_root()
         self.db = Database(settings.db_path)
         self.camera = camera or make_camera(settings)
-        self.pump = FramePump(self.camera, settings.preview_quality)
+        self.pump = FramePump(self.camera, settings.preview_quality, settings.camera_reopen_s)
         self.framer = Framer(settings.frame_path, settings.frame_version)
         self.connectivity = Connectivity(settings.offline_after_s)
         self.http = http or httpx.Client(follow_redirects=False)
@@ -80,7 +83,13 @@ class Station:
             self.db, self.files, self.cloud, settings.backoff_base_s, settings.backoff_cap_s
         )
         self.flow = ShootFlow(
-            settings, self.camera, self.framer, self.db, self.files, on_queued=self.uploader.wake
+            settings,
+            self.camera,
+            self.framer,
+            self.db,
+            self.files,
+            on_queued=self.uploader.wake,
+            camera_ok=self.camera_ok,
         )
         self.relay = CommandRelay(self.db, self.cloud, settings.command_timeout_s)
         self.retention = Retention(
@@ -89,6 +98,7 @@ class Station:
             settings.retention_hours,
             settings.close_of_day,
             settings.timezone,
+            settings.unconfirmed_retention_hours,
         )
         self.sync = CloudSync(
             self.db,
@@ -124,7 +134,8 @@ class Station:
             len(report.missing_files),
             len(report.orphan_dirs),
         )
-        self.camera.start()
+        # The pump opens the camera, and keeps retrying if it is missing. The station starts
+        # either way, so queued photos still upload and the status pages still work.
         self.pump.start()
         self._background = background
         if background:
@@ -133,7 +144,7 @@ class Station:
             threading.Thread(target=self._maintenance, name="maintenance", daemon=True).start()
             interval = watchdog_interval_s()
             if interval:
-                self.watchdog = Watchdog(self.camera_ok, interval)
+                self.watchdog = Watchdog(lambda: self.pump.alive(PUMP_STUCK_S), interval)
                 self.watchdog.start()
         notify("READY=1")
         notify("STATUS=Running")
@@ -147,17 +158,22 @@ class Station:
             self.uploader.stop()
             self.sync.stop()
         self.pump.stop()
-        self.camera.stop()
         self.db.close()
+
+    def maintenance_once(self, retention: bool = True) -> None:
+        self.flow.expire()
+        self.flow.remove_orphans(ORPHAN_MIN_AGE_S)
+        if retention:
+            self.retention.run_once()
 
     def _maintenance(self) -> None:
         last_retention = float("-inf")
         while True:
             try:
-                self.flow.expire()
-                if time.monotonic() - last_retention >= RETENTION_EVERY_S:
+                due = time.monotonic() - last_retention >= RETENTION_EVERY_S
+                if due:
                     last_retention = time.monotonic()
-                    self.retention.run_once()
+                self.maintenance_once(retention=due)
             except Exception:
                 log.exception("Maintenance failed")
             if self._stop.wait(MAINTENANCE_S):
@@ -168,8 +184,11 @@ class Station:
 
 
 class StartBody(BaseModel):
-    adult: bool
+    #: Is anyone in the photo under 18? The details are always an adult's: the guest's, or the
+    #: responsible adult's.
     minorInPhoto: bool = False
+    #: Sent only after the docent confirmed deleting the current guest's photo.
+    discardCurrent: bool = False
 
 
 class PhoneBody(BaseModel):
@@ -178,21 +197,11 @@ class PhoneBody(BaseModel):
 
 
 class FinishBody(BaseModel):
-    consent: bool
-    phone: str | None = None
+    phone: str
     country: str | None = None
-
-
-def qr_svg(url: str) -> bytes:
-    qr = qrcode.QRCode(
-        error_correction=qrcode.constants.ERROR_CORRECT_M,
-        box_size=10,
-        border=4,
-        image_factory=qrcode.image.svg.SvgPathImage,
-    )
-    qr.add_data(url)
-    qr.make(fit=True)
-    return qr.make_image().to_string()
+    #: The guest confirmed the large read-back of their number.
+    numberConfirmed: bool
+    consent: bool
 
 
 def create_app(
@@ -236,6 +245,7 @@ def create_app(
                 for c in COUNTRIES
             ],
             "countdownFrom": settings.countdown_from,
+            "streamMaxS": settings.stream_max_s,
             "version": __version__,
         }
 
@@ -245,25 +255,27 @@ def create_app(
 
     @app.get("/api/events")
     async def events(request: Request) -> StreamingResponse:
-        """Server-sent events: the full state on connect and on every change."""
+        """Server-sent events: the full state on connect and on every change. The stream ends
+        after `stream_max_s` and EventSource reconnects, so no connection lives for ever."""
 
         async def stream() -> AsyncIterator[bytes]:
             seen = -1
-            idle_s = 0.0
+            deadline = time.monotonic() + settings.stream_max_s
+            last_sent = time.monotonic()
             yield b"retry: 1000\n\n"
-            while not await request.is_disconnected():
+            while time.monotonic() < deadline and not await request.is_disconnected():
                 if st.flow.events.seq != seen:
                     snap = st.flow.snapshot()
                     seen = snap["seq"]
-                    idle_s = 0.0
+                    last_sent = time.monotonic()
                     yield f"event: state\ndata: {json.dumps(snap)}\n\n".encode()
                     continue
-                # Short waits, so a closed connection or shutdown is noticed within a second.
-                if await asyncio.to_thread(st.flow.events.wait, seen, 1.0) == seen:
-                    idle_s += 1.0
-                    if idle_s >= 15.0:
-                        idle_s = 0.0
-                        yield b": keep-alive\n\n"
+                # No thread is held while waiting; wake at least every second to notice a
+                # closed connection or the deadline.
+                await st.flow.events.wait_async(seen, 1.0)
+                if time.monotonic() - last_sent >= 15.0:
+                    last_sent = time.monotonic()
+                    yield b": keep-alive\n\n"
 
         return StreamingResponse(
             stream(),
@@ -273,7 +285,7 @@ def create_app(
 
     @app.post("/api/sessions")
     def start_session(body: StartBody) -> dict[str, Any]:
-        return st.flow.start(body.adult, body.minorInPhoto)
+        return st.flow.start(body.minorInPhoto, body.discardCurrent)
 
     @app.post("/api/sessions/{session_id}/shoot", status_code=202)
     def shoot(session_id: str) -> dict[str, Any]:
@@ -302,7 +314,9 @@ def create_app(
     @app.post("/api/photos/{photo_id}/finish")
     def finish(photo_id: str, body: FinishBody) -> dict[str, Any]:
         photo_id = check_id(photo_id)
-        return st.flow.finish(photo_id, body.phone, body.country, body.consent)
+        return st.flow.finish(
+            photo_id, body.phone, body.country, body.numberConfirmed, body.consent
+        )
 
     @app.get("/api/photos/{photo_id}/web.jpg")
     def take_jpeg(photo_id: str) -> Response:
@@ -312,15 +326,6 @@ def create_app(
             raise FlowError("Not the current guest's photo.", 404)
         return Response(data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
-    @app.get("/api/qr/{token}.svg")
-    def qr(token: str) -> Response:
-        if not is_link_token(token) or not st.db.token_known(token):
-            raise FlowError("Unknown link.", 404)
-        url = f"{settings.public_photo_base_url}/p/{token}"
-        return Response(
-            qr_svg(url), media_type="image/svg+xml", headers={"Cache-Control": "no-store"}
-        )
-
     # --- iPad: status tab --------------------------------------------------------------------
 
     @app.get("/api/photos/recent")
@@ -329,12 +334,14 @@ def create_app(
         waiting, oldest = st.db.queue_stats()
         online = st.connectivity.online()
         attention = st.db.attention_count()
+        token_rejected = st.connectivity.token_rejected()
         return {
             "online": online,
+            "tokenRejected": token_rejected,
             "waiting": waiting,
             "oldestPendingAgeS": oldest,
             "attention": attention,
-            "banner": banner(online, waiting, attention),
+            "banner": banner(online, waiting, attention, token_rejected),
             "photos": [photo_item(r) for r in rows],
         }
 
@@ -351,16 +358,28 @@ def create_app(
         photo_id = check_id(photo_id)
         return st.relay.resend(photo_id)
 
+    @app.post("/api/photos/{photo_id}/retry")
+    def retry(photo_id: str) -> dict[str, Any]:
+        """Requeues a photo marked "Needs attention" that the cloud never confirmed."""
+        photo_id = check_id(photo_id)
+        if not st.files.web(photo_id).is_file():
+            raise FlowError("The photo file is gone from the booth, so it can't be sent.", 409)
+        if not st.db.requeue_attention(photo_id):
+            raise FlowError("This photo can't be retried.", 409)
+        st.uploader.wake()
+        return {"photoId": photo_id, "state": "saved"}
+
     # --- Live preview --------------------------------------------------------------------------
 
     @app.get("/stream.mjpg")
     async def stream_mjpg(request: Request) -> StreamingResponse:
         async def frames() -> AsyncIterator[bytes]:
             st.pump.add_viewer()
+            deadline = time.monotonic() + settings.stream_max_s
             try:
-                seq = 0
-                while not await request.is_disconnected():
-                    seq, jpeg = await asyncio.to_thread(st.pump.wait_next, seq, 1.0)
+                seq = st.pump.frames.seq
+                while time.monotonic() < deadline and not await request.is_disconnected():
+                    seq, jpeg = await st.pump.next_frame(seq, 1.0)
                     if jpeg is not None:
                         yield mjpeg_part(jpeg)
             finally:
@@ -388,12 +407,14 @@ def create_app(
             "version": __version__,
             "camera": {
                 **st.camera.info(),
+                "open": st.pump.camera_open,
                 "framesFlowing": st.camera_ok(),
                 "error": st.pump.camera_error,
                 "viewers": st.pump.viewers,
             },
             "cloud": {
                 "online": st.connectivity.online(),
+                "tokenRejected": st.connectivity.token_rejected(),
                 "lastError": st.connectivity.last_error,
             },
             "queue": {
@@ -415,6 +436,13 @@ def create_app(
         h = health_body()
         cam = h["camera"]
         q = h["queue"]
+        cloud = h["cloud"]
+        if cloud["tokenRejected"]:
+            cloud_ok, cloud_detail = False, TOKEN_REJECTED
+        elif cloud["online"]:
+            cloud_ok, cloud_detail = True, "reachable"
+        else:
+            cloud_ok, cloud_detail = False, cloud["lastError"] or "no contact"
         rows: list[tuple[str, bool, str]] = [
             (
                 "Photo camera",
@@ -427,11 +455,7 @@ def create_app(
                 q["attention"] == 0 and (q["oldestPendingAgeS"] or 0) < 900,
                 f"{q['waiting']} waiting, {q['attention']} need attention",
             ),
-            (
-                "Internet (cloud)",
-                h["cloud"]["online"],
-                "reachable" if h["cloud"]["online"] else h["cloud"]["lastError"] or "no contact",
-            ),
+            ("Internet (cloud)", cloud_ok, cloud_detail),
         ]
         free = h["diskFreeMb"]
         rows.append(

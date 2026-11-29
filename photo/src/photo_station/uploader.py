@@ -132,20 +132,24 @@ class Uploader:
             ):
                 step = "register"
             if step == "register":
-                response = self.cloud.register(
-                    PhotoRegisterRequest(
-                        photo_id=photo_id,
-                        link_token=row["link_token"],
-                        captured_at=datetime.fromisoformat(row["captured_at"]),
-                        phone_e164=row["phone_e164"],
-                        adult_confirmed=bool(row["adult_confirmed"]),
-                        minor_in_photo=bool(row["minor_in_photo"]),
-                        consent_version=row["consent_version"],
-                        sha256=row["sha256"],
-                        bytes=row["bytes"],
-                        frame_version=row["frame_version"],
-                    )
+                if not row["phone_e164"] or not row["link_token"]:
+                    self.db.mark_attention(photo_id, "No mobile number on the booth for this photo")
+                    return Outcome.ATTENTION
+                request = PhotoRegisterRequest(
+                    photo_id=photo_id,
+                    link_token=row["link_token"],
+                    captured_at=datetime.fromisoformat(row["captured_at"]),
+                    phone_e164=row["phone_e164"],
+                    minor_in_photo=bool(row["minor_in_photo"]),
+                    consent_version=row["consent_version"],
+                    sha256=row["sha256"],
+                    bytes=row["bytes"],
+                    frame_version=row["frame_version"],
                 )
+                # Committed before the request leaves, so from now on a number change must go
+                # through the cloud: it may already have the old one.
+                self.db.mark_register_attempted(photo_id)
+                response = self.cloud.register(request)
                 self.db.set_cloud_status(response.status)
                 if response.upload is None:
                     step = "complete"
@@ -181,11 +185,14 @@ class Uploader:
 
     def _failed(self, photo_id: str, step: str, exc: CloudError) -> Outcome:
         now = time.time()
+        # A 404 at register is retried too: during a cloud deploy or misrouting the route can
+        # briefly 404, and parking the photo for good would lose a guest's SMS.
+        retryable = exc.retryable or (step == "register" and exc.status == 404)
         if step == "complete" and exc.status == 404:
             # The cloud has lost the registration or the file: start the three steps again.
             log.warning("Photo %s unknown at complete, registering again", photo_id)
             self.db.set_step(photo_id, "register")
-        elif not exc.retryable:
+        elif not retryable:
             log.error("Photo %s rejected by the cloud: %s", photo_id, exc)
             self.db.mark_attention(photo_id, str(exc))
             return Outcome.ATTENTION

@@ -27,7 +27,6 @@ class Settings(BaseSettings):
     # Cloud
     cloud_base_url: str = "http://127.0.0.1:9000"
     device_token: str = ""
-    public_photo_base_url: str = "http://127.0.0.1:9000"
     cloud_timeout_s: float = 20.0
     command_timeout_s: float = 10.0
 
@@ -60,11 +59,12 @@ class Settings(BaseSettings):
     countdown_step_s: float = 1.0
     consent_version: str = "photo-delivery-v1"
     consent_text: str = (
-        "I agree to Haier storing this photo and, if I give a number, sending me one SMS with a "
-        "download link. The photo and number are deleted by 28 February 2027."
+        "I am 18 or over (or the adult responsible for the child in this photo). I agree to "
+        "Haier storing this photo and sending one SMS with a download link to this number. "
+        "The photo and number are deleted by 28 February 2027."
     )
     default_country: str = "AU"
-    #: A photo passed "Use this one" but never finished with Done is discarded after this.
+    #: A photo passed "Use this one" but never sent (no number, no consent) is deleted after this.
     held_timeout_s: int = 1800
     #: Shoot sessions that stall (iPad put down) are dropped after this.
     session_idle_s: int = 600
@@ -75,6 +75,8 @@ class Settings(BaseSettings):
     backoff_base_s: float = 2.0
     backoff_cap_s: float = 300.0
     retention_hours: float = 24.0
+    #: A photo the cloud never confirmed loses its number and files after this.
+    unconfirmed_retention_hours: float = 72.0
     timezone: str = "Australia/Melbourne"
     close_of_day: time = time(23, 0)
     #: How long without a successful cloud call before the iPad shows "offline".
@@ -88,8 +90,12 @@ class Settings(BaseSettings):
 
     # systemd: seconds without a camera frame before the watchdog stops being fed.
     frame_stale_s: float = 5.0
+    #: How often to retry opening a missing camera.
+    camera_reopen_s: float = 5.0
+    #: SSE and MJPEG connections end after this, and the iPad reconnects.
+    stream_max_s: float = 300.0
 
-    @field_validator("cloud_base_url", "public_photo_base_url")
+    @field_validator("cloud_base_url")
     @classmethod
     def _strip_slash(cls, value: str) -> str:
         return value.rstrip("/")

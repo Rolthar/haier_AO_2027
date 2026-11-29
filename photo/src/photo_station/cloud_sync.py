@@ -117,8 +117,8 @@ class CloudSync:
         return response
 
     def refresh_status(self) -> int:
-        """Fetches the cloud state of photos sent in the last hour. A photo the cloud has never
-        seen is sent again."""
+        """Fetches the cloud state of photos sent in the last hour. A photo the cloud has no
+        record of is sent again only if it was never confirmed."""
         ids = self.db.ids_to_refresh(time.time() - STATUS_WINDOW_S)
         updated = 0
         for start in range(0, len(ids), 100):
@@ -127,9 +127,16 @@ class CloudSync:
                 self.db.set_cloud_status(status)
                 updated += 1
             for photo_id in response.unknown_ids:
-                if self.files.web(photo_id).is_file():
-                    log.warning("Cloud has no record of %s: sending it again", photo_id)
-                    self.db.requeue(photo_id)
+                row = self.db.get(photo_id)
+                if row is None:
+                    continue
+                if row["confirmed_at"] is not None:
+                    # The cloud confirmed it once and now has no record: it was deleted there
+                    # (guest request, retention). Never upload it again.
+                    log.warning("Cloud no longer has %s: not sending it again", photo_id)
+                    self.db.mark_attention(photo_id, "The cloud no longer has this photo")
                 else:
-                    self.db.mark_attention(photo_id, "Cloud lost this photo and the file is gone")
+                    log.warning("Cloud has no record of %s: sending it again", photo_id)
+                    self.db.mark_attention(photo_id, "The cloud has no record of this photo")
+                    self.db.requeue_attention(photo_id)
         return updated

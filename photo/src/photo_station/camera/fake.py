@@ -56,10 +56,13 @@ class FakeCamera(Camera):
         self._frame_no = 0
         self._next_at = 0.0
         self._running = False
-        #: Tests set this to simulate a camera that stops delivering frames.
+        #: Tests set these to simulate a camera that stops delivering frames, or is missing.
         self.stalled = False
+        self.missing = False
 
     def start(self) -> None:
+        if self.missing:
+            raise RuntimeError("No camera found. Check the ribbon cable")
         self._running = True
         self._next_at = time.monotonic()
 

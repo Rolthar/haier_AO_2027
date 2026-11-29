@@ -10,7 +10,7 @@ from photo_station.backoff import backoff_delay
 from photo_station.fake_cloud import FakeCloud
 from photo_station.uploader import Outcome
 
-from .conftest import FAR_FUTURE, shoot_and_use
+from .conftest import FAR_FUTURE, finish, shoot_and_use
 
 
 def test_no_delay_before_a_failure() -> None:
@@ -40,7 +40,7 @@ def test_uploader_waits_and_resets(
     monkeypatch.setattr("photo_station.backoff.random.random", lambda: 0.0)
     session = shoot_and_use(client)
     photo_id = session["take"]["photoId"]
-    client.post(f"/api/photos/{photo_id}/finish", json={"consent": True})
+    finish(client, photo_id)
     cloud.fail_next("register", 503, times=3)
     up = station.uploader
 

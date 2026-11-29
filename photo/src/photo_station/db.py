@@ -1,14 +1,14 @@
-"""The durable upload queue: SQLite in WAL mode with synchronous=FULL.
+"""The durable upload queue: SQLite in WAL mode with synchronous=FULL and secure_delete=ON.
 
 One row per photo that passed "Use this one". The row is inserted only after web.jpg is on disk
 (see `storage.durable_write`), so a row always points at a complete file unless the card fails.
 
 `state`:
-    held       waiting for the guest's details (number, consent tick) on the iPad
+    held       waiting for the guest's number and consent tick on the iPad
     pending    queued for upload
     uploading  the uploader is working on it (reset to pending at start-up)
     sent       the cloud confirmed `complete`
-    attention  needs a person: file missing, or the cloud rejected it
+    attention  needs a person: file missing, or the cloud refused it
 
 `step` (where the uploader resumes): register → put → complete → done.
 """
@@ -30,7 +30,7 @@ from .storage import PhotoFiles
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS photos (
     id TEXT PRIMARY KEY,
-    link_token TEXT NOT NULL UNIQUE,
+    link_token TEXT UNIQUE,
     captured_at TEXT NOT NULL,
     created_at REAL NOT NULL,
     adult_confirmed INTEGER NOT NULL,
@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS photos (
     last_error TEXT,
     next_attempt_at REAL NOT NULL DEFAULT 0,
     released_at REAL,
+    register_attempted_at REAL,
     registered_at REAL,
     confirmed_at REAL,
     cloud_photo TEXT,
@@ -57,8 +58,7 @@ CREATE TABLE IF NOT EXISTS photos (
     cloud_updated_at TEXT,
     status_checked_at REAL,
     original_deleted_at REAL,
-    purged_at REAL,
-    link_revoked_at REAL
+    purged_at REAL
 );
 CREATE INDEX IF NOT EXISTS photos_queue ON photos (state, next_attempt_at, released_at);
 CREATE INDEX IF NOT EXISTS photos_created ON photos (created_at);
@@ -66,6 +66,15 @@ CREATE TABLE IF NOT EXISTS device_commands (
     id TEXT PRIMARY KEY,
     type TEXT NOT NULL,
     received_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS pending_commands (
+    photo_id TEXT NOT NULL,
+    action TEXT NOT NULL,
+    idempotency_key TEXT NOT NULL,
+    phone_e164 TEXT,
+    issued_at TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    PRIMARY KEY (photo_id, action)
 );
 """
 
@@ -77,11 +86,17 @@ class NewPhoto:
     id: str
     link_token: str
     captured_at: str
-    adult_confirmed: bool
     minor_in_photo: bool
     frame_version: str
     sha256: str
     bytes: int
+
+
+@dataclass(frozen=True)
+class PendingCommand:
+    idempotency_key: str
+    issued_at: str
+    phone_e164: str | None
 
 
 @dataclass(frozen=True)
@@ -101,6 +116,8 @@ class Database:
         self._lock = threading.RLock()
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute("PRAGMA synchronous=FULL")
+        # Deleted phone numbers are overwritten on disk, not just unlinked from the b-tree.
+        self._conn.execute("PRAGMA secure_delete=ON")
         self._conn.execute("PRAGMA foreign_keys=ON")
         self._conn.executescript(SCHEMA)
 
@@ -118,10 +135,13 @@ class Database:
             self._conn.execute("BEGIN IMMEDIATE")
             try:
                 yield self._conn
+                self._conn.execute("COMMIT")
             except BaseException:
-                self._conn.execute("ROLLBACK")
+                # Also after a failed COMMIT (disk full, I/O error), so the connection is
+                # never left inside an open transaction.
+                if self._conn.in_transaction:
+                    self._conn.execute("ROLLBACK")
                 raise
-            self._conn.execute("COMMIT")
 
     def _one(self, sql: str, args: tuple[Any, ...] = ()) -> sqlite3.Row | None:
         with self._lock:
@@ -138,17 +158,17 @@ class Database:
     # --- Capture and the guest's details ------------------------------------------------------
 
     def insert_held(self, photo: NewPhoto, now: float | None = None) -> None:
-        """Call only after web.jpg is durably on disk."""
+        """Call only after web.jpg is durably on disk. Only adults give a number, so every
+        photo is recorded with `adult_confirmed`."""
         self._exec(
             """INSERT INTO photos (id, link_token, captured_at, created_at, adult_confirmed,
                    minor_in_photo, frame_version, sha256, bytes, state)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'held')""",
+               VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, 'held')""",
             (
                 photo.id,
                 photo.link_token,
                 photo.captured_at,
                 time.time() if now is None else now,
-                int(photo.adult_confirmed),
                 int(photo.minor_in_photo),
                 photo.frame_version,
                 photo.sha256,
@@ -157,13 +177,9 @@ class Database:
         )
 
     def release(
-        self,
-        photo_id: str,
-        phone_e164: str | None,
-        consent_version: str,
-        now: float | None = None,
+        self, photo_id: str, phone_e164: str, consent_version: str, now: float | None = None
     ) -> bool:
-        """The guest pressed Done: queue the photo for upload. False unless it was held."""
+        """The guest pressed Send: queue the photo for upload. False unless it was held."""
         now = time.time() if now is None else now
         return (
             self._exec(
@@ -176,7 +192,9 @@ class Database:
         )
 
     def delete_row(self, photo_id: str) -> None:
-        self._exec("DELETE FROM photos WHERE id=?", (photo_id,))
+        with self._tx() as conn:
+            conn.execute("DELETE FROM pending_commands WHERE photo_id=?", (photo_id,))
+            conn.execute("DELETE FROM photos WHERE id=?", (photo_id,))
 
     def expired_held(self, older_than: float) -> list[str]:
         rows = self._all(
@@ -187,37 +205,26 @@ class Database:
     def get(self, photo_id: str) -> sqlite3.Row | None:
         return self._one("SELECT * FROM photos WHERE id=?", (photo_id,))
 
-    def token_known(self, link_token: str) -> bool:
-        return (
-            self._one(
-                "SELECT 1 FROM photos WHERE link_token=? AND purged_at IS NULL"
-                " AND link_revoked_at IS NULL",
-                (link_token,),
-            )
-            is not None
-        )
+    def known_ids(self) -> set[str]:
+        return {r["id"] for r in self._all("SELECT id FROM photos")}
 
-    def set_phone_if_unsent(self, photo_id: str, phone_e164: str) -> bool:
-        """Changes the number of a photo the cloud has not seen yet. False if it may have."""
+    def set_phone_if_never_registered(self, photo_id: str, phone_e164: str) -> bool:
+        """Changes the number on the Pi only if no register call was ever attempted, so the
+        cloud cannot have the old number. False otherwise (relay through the cloud)."""
         return (
             self._exec(
                 """UPDATE photos SET phone_e164=? WHERE id=? AND state IN ('held', 'pending')
-                   AND registered_at IS NULL""",
+                   AND register_attempted_at IS NULL AND purged_at IS NULL""",
                 (phone_e164, photo_id),
             )
             == 1
         )
 
-    def revoke_link(self, photo_id: str) -> None:
-        """Fix number made the cloud revoke the token the Pi made; the QR code stops working.
-        The cloud mints the replacement link and sends it by SMS; the Pi never learns it."""
-        self._exec(
-            "UPDATE photos SET link_revoked_at=? WHERE id=? AND link_revoked_at IS NULL",
-            (time.time(), photo_id),
-        )
-
     def set_phone(self, photo_id: str, phone_e164: str) -> None:
-        self._exec("UPDATE photos SET phone_e164=? WHERE id=?", (phone_e164, photo_id))
+        self._exec(
+            "UPDATE photos SET phone_e164=? WHERE id=? AND purged_at IS NULL",
+            (phone_e164, photo_id),
+        )
 
     # --- Uploader ----------------------------------------------------------------------------
 
@@ -237,6 +244,14 @@ class Database:
 
     def mark_uploading(self, photo_id: str) -> None:
         self._exec("UPDATE photos SET state='uploading' WHERE id=?", (photo_id,))
+
+    def mark_register_attempted(self, photo_id: str) -> None:
+        """Committed before the first register request leaves the Pi."""
+        self._exec(
+            """UPDATE photos SET register_attempted_at=COALESCE(register_attempted_at, ?)
+               WHERE id=?""",
+            (time.time(), photo_id),
+        )
 
     def set_step(
         self,
@@ -277,13 +292,47 @@ class Database:
             (error[:500], photo_id),
         )
 
-    def requeue(self, photo_id: str) -> None:
-        """Start the three steps again, e.g. when the cloud says it has never seen the photo."""
+    def requeue_attention(self, photo_id: str) -> bool:
+        """The docent's Retry: start the three steps again for a photo the cloud never
+        confirmed. Never for one it did confirm, so a photo deleted in the cloud stays deleted."""
+        return (
+            self._exec(
+                """UPDATE photos SET state='pending', step='register', upload_url=NULL,
+                       upload_expires_at=NULL, next_attempt_at=?, last_error=NULL
+                   WHERE id=? AND state='attention' AND confirmed_at IS NULL
+                   AND purged_at IS NULL AND phone_e164 IS NOT NULL""",
+                (time.time(), photo_id),
+            )
+            == 1
+        )
+
+    # --- Fix number and resend: one idempotency key per intent -------------------------------
+
+    def pending_command(
+        self, photo_id: str, action: str, phone_e164: str | None, new_key: str, issued_at: str
+    ) -> PendingCommand:
+        """The key to use for this intent. A retry of the same intent (same action, same number)
+        reuses the stored key until the cloud gives a definite answer; a different number is a
+        new intent with a new key."""
+        with self._tx() as conn:
+            row = conn.execute(
+                "SELECT * FROM pending_commands WHERE photo_id=? AND action=?",
+                (photo_id, action),
+            ).fetchone()
+            if row is not None and row["phone_e164"] == phone_e164:
+                return PendingCommand(row["idempotency_key"], row["issued_at"], phone_e164)
+            conn.execute(
+                """INSERT OR REPLACE INTO pending_commands
+                   (photo_id, action, idempotency_key, phone_e164, issued_at, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                (photo_id, action, new_key, phone_e164, issued_at, time.time()),
+            )
+            return PendingCommand(new_key, issued_at, phone_e164)
+
+    def clear_pending_command(self, photo_id: str, action: str, key: str) -> None:
         self._exec(
-            """UPDATE photos SET state='pending', step='register', upload_url=NULL,
-                   upload_expires_at=NULL, confirmed_at=NULL, next_attempt_at=?
-               WHERE id=? AND purged_at IS NULL""",
-            (time.time(), photo_id),
+            "DELETE FROM pending_commands WHERE photo_id=? AND action=? AND idempotency_key=?",
+            (photo_id, action, key),
         )
 
     # --- Cloud status ------------------------------------------------------------------------
@@ -307,12 +356,12 @@ class Database:
 
     def set_cloud_status(self, status: PhotoStatus, now: float | None = None) -> None:
         with self._tx() as conn:
-            self._write_status(conn, status, now or time.time())
+            self._write_status(conn, status, time.time() if now is None else now)
 
     def ids_to_refresh(self, since: float, limit: int = 100) -> list[str]:
         rows = self._all(
             """SELECT id FROM photos WHERE state='sent' AND created_at >= ?
-               ORDER BY created_at DESC LIMIT ?""",
+               AND purged_at IS NULL ORDER BY created_at DESC LIMIT ?""",
             (since, limit),
         )
         return [r["id"] for r in rows]
@@ -338,7 +387,9 @@ class Database:
         return row["n"], max(0, int(now - row["oldest"]))
 
     def attention_count(self) -> int:
-        row = self._one("SELECT COUNT(*) AS n FROM photos WHERE state='attention'")
+        row = self._one(
+            "SELECT COUNT(*) AS n FROM photos WHERE state='attention' AND purged_at IS NULL"
+        )
         return row["n"] if row else 0
 
     def last_capture_at(self) -> str | None:
@@ -355,14 +406,30 @@ class Database:
         )
         return [r["id"] for r in rows]
 
-    def mark_purged(self, photo_id: str, now: float | None = None) -> None:
-        now = time.time() if now is None else now
-        self._exec(
-            """UPDATE photos SET phone_e164=NULL, upload_url=NULL, purged_at=?,
-                   original_deleted_at=COALESCE(original_deleted_at, ?)
-               WHERE id=?""",
-            (now, now, photo_id),
+    def unconfirmed_before(self, created_before: float) -> list[str]:
+        """Photos the cloud never confirmed (stuck, refused, or never finished), created
+        before the cutoff. Their number and files are not kept indefinitely."""
+        rows = self._all(
+            """SELECT id FROM photos WHERE confirmed_at IS NULL AND purged_at IS NULL
+               AND state != 'uploading' AND created_at < ?""",
+            (created_before,),
         )
+        return [r["id"] for r in rows]
+
+    def mark_purged(
+        self, photo_id: str, now: float | None = None, error: str | None = None
+    ) -> None:
+        now = time.time() if now is None else now
+        with self._tx() as conn:
+            conn.execute(
+                """UPDATE photos SET phone_e164=NULL, link_token=NULL, upload_url=NULL,
+                       purged_at=?, original_deleted_at=COALESCE(original_deleted_at, ?),
+                       state=CASE WHEN state='sent' THEN 'sent' ELSE 'attention' END,
+                       last_error=COALESCE(?, last_error)
+                   WHERE id=?""",
+                (now, now, error, photo_id),
+            )
+            conn.execute("DELETE FROM pending_commands WHERE photo_id=?", (photo_id,))
 
     def originals_before(self, created_before: float) -> list[str]:
         rows = self._all(
@@ -407,9 +474,7 @@ class Database:
                     (MISSING_FILE_ERROR, photo_id),
                 )
             known = {r["id"] for r in conn.execute("SELECT id FROM photos").fetchall()}
-        orphans = [d for d in files.list_ids() if d not in known]
-        for photo_id in orphans:
-            files.delete_all(photo_id)
+        orphans = files.remove_orphans(known)
         for photo_id in known:
             stray = files.dir(photo_id)
             if stray.is_dir():

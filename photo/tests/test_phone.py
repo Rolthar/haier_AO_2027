@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 from photo_station.phone import PhoneOk, format_phone, mask_phone, parse_phone
 
-from .conftest import shoot_and_use
+from .conftest import finish, shoot_and_use
 
 
 @pytest.mark.parametrize(
@@ -65,25 +65,41 @@ def test_check_endpoint(client: TestClient) -> None:
 def test_finish_stores_e164(client: TestClient) -> None:
     session = shoot_and_use(client)
     photo_id = session["take"]["photoId"]
-    r = client.post(
-        f"/api/photos/{photo_id}/finish", json={"consent": True, "phone": "0412 345 678"}
+    finish(client, photo_id, "0412 345 678")
+    station = client.app.state.station  # type: ignore[attr-defined]
+    assert station.db.get(photo_id)["phone_e164"] == "+61412345678"
+
+
+def post_finish(client: TestClient, photo_id: str, **body: object) -> int:
+    fields = {"phone": "0412345678", "numberConfirmed": True, "consent": True} | body
+    return client.post(f"/api/photos/{photo_id}/finish", json=fields).status_code
+
+
+def test_a_number_is_required(client: TestClient) -> None:
+    photo_id = shoot_and_use(client)["take"]["photoId"]
+    assert post_finish(client, photo_id, phone="") == 422
+    missing = client.post(
+        f"/api/photos/{photo_id}/finish", json={"numberConfirmed": True, "consent": True}
     )
-    assert r.status_code == 200
-    assert client.app.state.station.db.get(photo_id)["phone_e164"] == "+61412345678"  # type: ignore[attr-defined]
+    assert missing.status_code == 422
+    assert post_finish(client, photo_id, phone="03 9123 4567") == 422  # landline
 
 
-def test_minor_cannot_give_a_number(client: TestClient) -> None:
-    session = shoot_and_use(client, adult=False)
-    assert session["minorInPhoto"] is True
-    photo_id = session["take"]["photoId"]
-    r = client.post(f"/api/photos/{photo_id}/finish", json={"consent": True, "phone": "0412345678"})
-    assert r.status_code == 422
-    # QR only is fine.
-    r = client.post(f"/api/photos/{photo_id}/finish", json={"consent": True})
-    assert r.status_code == 200 and r.json()["sms"] is False
+def test_read_back_must_be_confirmed(client: TestClient) -> None:
+    photo_id = shoot_and_use(client)["take"]["photoId"]
+    assert post_finish(client, photo_id, numberConfirmed=False) == 422
+    assert post_finish(client, photo_id) == 200
 
 
 def test_consent_is_required(client: TestClient) -> None:
-    session = shoot_and_use(client)
-    r = client.post(f"/api/photos/{session['take']['photoId']}/finish", json={"consent": False})
-    assert r.status_code == 422
+    photo_id = shoot_and_use(client)["take"]["photoId"]
+    assert post_finish(client, photo_id, consent=False) == 422
+
+
+def test_child_in_photo_uses_the_responsible_adults_number(client: TestClient) -> None:
+    session = shoot_and_use(client, minor=True)
+    assert session["minorInPhoto"] is True
+    photo_id = session["take"]["photoId"]
+    finish(client, photo_id)
+    row = client.app.state.station.db.get(photo_id)  # type: ignore[attr-defined]
+    assert row["adult_confirmed"] == 1 and row["minor_in_photo"] == 1

@@ -4,7 +4,7 @@
 
 It keeps everything in memory, behaves like the real contract (shared/src/device-api.ts),
 including idempotent register, complete and commands, and serves a bare download page at
-/p/{token} so the iPad's QR code can be tried with a phone on the same network. When the
+/p/{token} for trying the download link from a browser. When the
 shared JSON Schemas are present (and `jsonschema` is installed) every request and response is
 checked against them. Tests inject failures with `FakeCloud.fail_next`.
 """

@@ -1,11 +1,14 @@
 """The shoot flow for the photo iPad, one guest at a time:
 
     age question → ready → countdown (on the Pi's clock) → capturing → review
-        → retake (back to ready) or use → details (QR, optional number, consent) → done
+        → retake (back to ready) or use → saving → details (number, read-back, consent) → sent
+
+Photos go by SMS only, so a mobile number is required, and only an adult gives one: the guest,
+or the adult responsible for a child in the photo. Every session is therefore an adult's.
 
 State changes are pushed to the iPad over SSE as a full snapshot, so a reloaded page catches up.
 Takes that are not used never touch the disk. "Use this one" writes the framed web copy
-durably and inserts a held queue row; "Done" releases it to the uploader.
+durably and inserts a held queue row; "Send" releases it to the uploader.
 """
 
 from __future__ import annotations
@@ -13,6 +16,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -26,13 +30,14 @@ from .ids import new_link_token, new_uuid
 from .imaging import EncodedPhoto, Framer, encode_jpeg
 from .models import iso, utcnow
 from .phone import PhoneOk, parse_phone
+from .signals import Signal
 from .storage import PhotoFiles
 
 log = logging.getLogger(__name__)
 
 
 class FlowError(Exception):
-    """A request that does not fit the current state. Shown to the ambassador."""
+    """A request that does not fit the current state. Shown to the docent."""
 
     def __init__(self, message: str, status: int = 409) -> None:
         super().__init__(message)
@@ -48,34 +53,19 @@ class Take:
     web: EncodedPhoto
 
 
+#: Phases in which a guest's photo would be lost by starting a new session.
+IN_PROGRESS = ("countdown", "capturing", "review", "saving", "details")
+
+
 @dataclass
 class Session:
     id: str
-    adult: bool
     minor_in_photo: bool
     phase: str = "ready"
     count: int | None = None
     error: str | None = None
     take: Take | None = None
     touched_at: float = field(default_factory=time.monotonic)
-
-
-class Broadcaster:
-    """A sequence number and a condition, so SSE handlers can wait for the next change."""
-
-    def __init__(self) -> None:
-        self._cond = threading.Condition()
-        self.seq = 0
-
-    def bump(self) -> None:
-        with self._cond:
-            self.seq += 1
-            self._cond.notify_all()
-
-    def wait(self, after: int, timeout: float) -> int:
-        with self._cond:
-            self._cond.wait_for(lambda: self.seq > after, timeout)
-            return self.seq
 
 
 class ShootFlow:
@@ -86,7 +76,8 @@ class ShootFlow:
         framer: Framer,
         db: Database,
         files: PhotoFiles,
-        on_queued: Any = None,
+        on_queued: Callable[[], None] | None = None,
+        camera_ok: Callable[[], bool] | None = None,
     ) -> None:
         self.settings = settings
         self.camera = camera
@@ -94,20 +85,17 @@ class ShootFlow:
         self.db = db
         self.files = files
         self.on_queued = on_queued or (lambda: None)
-        self.events = Broadcaster()
+        self.camera_ok = camera_ok or (lambda: True)
+        self.events = Signal()
         self._lock = threading.RLock()
+        #: Guards photo files against a concurrent discard. Never held while taking `_lock`.
+        self._files_lock = threading.Lock()
         self.session: Session | None = None
         self.paused_message: str | None = None
         self.paused = False
         self.reload_seq = 0
 
     # --- Snapshot ----------------------------------------------------------------------------
-
-    def qr_url(self, token: str) -> str:
-        return f"/api/qr/{token}.svg"
-
-    def download_url(self, token: str) -> str:
-        return f"{self.settings.public_photo_base_url}/p/{token}"
 
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
@@ -117,7 +105,6 @@ class ShootFlow:
                 take = s.take
                 session = {
                     "id": s.id,
-                    "adult": s.adult,
                     "minorInPhoto": s.minor_in_photo,
                     "phase": s.phase,
                     "count": s.count,
@@ -129,13 +116,6 @@ class ShootFlow:
                         "previewUrl": f"/api/photos/{take.photo_id}/web.jpg",
                         "width": take.web.width,
                         "height": take.web.height,
-                    },
-                    "link": None
-                    if take is None or s.phase != "details"
-                    else {
-                        "linkToken": take.link_token,
-                        "qrUrl": self.qr_url(take.link_token),
-                        "downloadUrl": self.download_url(take.link_token),
                     },
                 }
             return {
@@ -174,22 +154,26 @@ class ShootFlow:
 
     # --- Flow --------------------------------------------------------------------------------
 
-    def start(self, adult: bool, minor_in_photo: bool) -> dict[str, Any]:
-        """Starts a new guest. Anything left from the previous guest is dropped."""
+    def start(self, minor_in_photo: bool, discard_current: bool = False) -> dict[str, Any]:
+        """Starts a new guest. Refused while another guest's photo is in progress, unless the
+        iPad confirmed discarding it (`discard_current`)."""
         with self._lock:
             if self.paused:
                 raise FlowError(self.paused_message or "The photo booth is paused.", 503)
+            s = self.session
+            if s is not None and s.phase in IN_PROGRESS and not discard_current:
+                raise FlowError(
+                    "Another guest's photo is in progress. Finish it, or confirm to delete it.",
+                    409,
+                )
             self._drop_session()
-            self.session = Session(
-                id=new_uuid(),
-                adult=adult,
-                # A guest under 18 is in their own photo.
-                minor_in_photo=minor_in_photo or not adult,
-            )
+            self.session = Session(id=new_uuid(), minor_in_photo=minor_in_photo)
             self._changed()
             return self.snapshot()
 
     def shoot(self, session_id: str) -> None:
+        if not self.camera_ok():
+            raise FlowError("The camera isn't working. Check the booth status page.", 503)
         with self._lock:
             s = self._require(session_id, "ready", "error")
             s.phase, s.count, s.error, s.take = (
@@ -244,27 +228,46 @@ class ShootFlow:
             self._changed()
 
     def use(self, session_id: str) -> dict[str, Any]:
-        """Saves the framed web copy durably and queues it as held. The QR code works from now."""
+        """Saves the framed web copy durably and queues it as held, waiting for the number.
+
+        The phase becomes "saving" under the flow lock, then the fsyncs run without it, so the
+        SSE stream and the status tab are never blocked by the SD card."""
         with self._lock:
             s = self._require(session_id, "review")
             take = s.take
             assert take is not None
-            self.files.write_web(take.photo_id, take.web.jpeg)
-            self.db.insert_held(
-                NewPhoto(
-                    id=take.photo_id,
-                    link_token=take.link_token,
-                    captured_at=iso(take.captured_at),
-                    adult_confirmed=s.adult,
-                    minor_in_photo=s.minor_in_photo,
-                    frame_version=self.framer.version,
-                    sha256=take.web.sha256,
-                    bytes=take.web.bytes,
-                )
-            )
-            s.phase = "details"
+            s.phase = "saving"
             original, take.original = take.original, None
             self._changed()
+        try:
+            with self._files_lock:
+                self.files.write_web(take.photo_id, take.web.jpeg)
+                self.db.insert_held(
+                    NewPhoto(
+                        id=take.photo_id,
+                        link_token=take.link_token,
+                        captured_at=iso(take.captured_at),
+                        minor_in_photo=s.minor_in_photo,
+                        frame_version=self.framer.version,
+                        sha256=take.web.sha256,
+                        bytes=take.web.bytes,
+                    )
+                )
+        except BaseException:
+            with self._lock:
+                if self.session is s:
+                    s.phase, take.original = "review", original
+                    self._changed()
+            raise
+        with self._lock:
+            still_ours = self.session is s
+            if still_ours:
+                s.phase = "details"
+                self._changed()
+        if not still_ours:
+            # The session was discarded while the file was being written.
+            self._delete_held(take.photo_id)
+            raise FlowError("This guest's session has ended. Start again.", 404)
         if original is not None:
             threading.Thread(
                 target=self._save_original,
@@ -275,11 +278,14 @@ class ShootFlow:
         return self.snapshot()
 
     def _save_original(self, photo_id: str, image: Image.Image) -> None:
-        """The full-resolution original stays on the Pi only, until close of day."""
+        """The full-resolution original stays on the Pi only, until close of day. The check and
+        the write happen under the files lock, so a discard can't leave an orphan behind."""
         try:
             data = encode_jpeg(image, self.settings.original_quality)
-            if self.db.get(photo_id) is not None:
-                self.files.write_original(photo_id, data)
+            with self._files_lock:
+                row = self.db.get(photo_id)
+                if row is not None and row["purged_at"] is None:
+                    self.files.write_original(photo_id, data)
         except Exception:
             log.exception("Could not save the original of %s", photo_id)
 
@@ -297,21 +303,20 @@ class ShootFlow:
         return result
 
     def finish(
-        self, photo_id: str, phone: str | None, country: str | None, consent: bool
+        self, photo_id: str, phone: str, country: str | None, confirmed: bool, consent: bool
     ) -> dict[str, Any]:
-        """Done: the consent tick is required; a number is optional and adults only."""
+        """Send: the number is required, must have been read back and confirmed, and the
+        consent box ticked."""
         row = self.db.get(photo_id)
         if row is None or row["state"] != "held":
-            raise FlowError("This photo is already finished or was discarded.", 409)
+            raise FlowError("This photo is already sent or was deleted.", 409)
+        result = self.check_phone(phone, country)
+        if not confirmed:
+            raise FlowError("Read the number back to the guest and confirm it first.", 422)
         if not consent:
             raise FlowError("Tick the consent box first.", 422)
-        phone_e164: str | None = None
-        if phone and phone.strip():
-            if not row["adult_confirmed"]:
-                raise FlowError("Only an adult can give a number. Use the QR code.", 422)
-            phone_e164 = self.check_phone(phone, country).e164
-        if not self.db.release(photo_id, phone_e164, self.settings.consent_version):
-            raise FlowError("This photo is already finished.", 409)
+        if not self.db.release(photo_id, result.e164, self.settings.consent_version):
+            raise FlowError("This photo is already sent.", 409)
         self.on_queued()
         with self._lock:
             s = self.session
@@ -319,7 +324,7 @@ class ShootFlow:
                 # The guest is done: nothing about them stays in memory or on the iPad.
                 self.session = None
                 self._changed()
-        return {"photoId": photo_id, "sms": phone_e164 is not None}
+        return {"photoId": photo_id}
 
     def discard(self, session_id: str) -> None:
         """Ends the session. A photo that was used but never finished is deleted."""
@@ -335,11 +340,12 @@ class ShootFlow:
             self._delete_held(s.take.photo_id)
 
     def _delete_held(self, photo_id: str) -> None:
-        row = self.db.get(photo_id)
-        if row is not None and row["state"] == "held":
-            self.db.delete_row(photo_id)
-            self.files.delete_all(photo_id)
-            log.info("Discarded unfinished photo %s", photo_id)
+        with self._files_lock:
+            row = self.db.get(photo_id)
+            if row is not None and row["state"] == "held":
+                self.db.delete_row(photo_id)
+                self.files.delete_all(photo_id)
+                log.info("Deleted unfinished photo %s", photo_id)
 
     def expire(self, now_wall: float | None = None) -> None:
         """Drops a stalled session, and photos used but never finished within the timeout."""
@@ -347,7 +353,7 @@ class ShootFlow:
             s = self.session
             if (
                 s is not None
-                and s.phase not in ("countdown", "capturing", "details")
+                and s.phase not in ("countdown", "capturing", "saving", "details")
                 and time.monotonic() - s.touched_at > self.settings.session_idle_s
             ):
                 self.session = None
@@ -360,6 +366,11 @@ class ShootFlow:
                     self.session = None
                     self._changed()
             self._delete_held(photo_id)
+
+    def remove_orphans(self, min_age_s: float = 60.0) -> list[str]:
+        """Periodic clean-up of photo folders with no queue row."""
+        with self._files_lock:
+            return self.files.remove_orphans(self.db.known_ids(), min_age_s)
 
     def take_jpeg(self, photo_id: str) -> bytes | None:
         """The framed web copy of the current guest's photo, for the review screen."""

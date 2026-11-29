@@ -10,7 +10,7 @@ from photo_station.app import Station
 from photo_station.calibration import Calibration, load_calibration, lock_exposure, save_calibration
 from photo_station.retention import Retention, last_close_of_day
 
-from .conftest import FAR_FUTURE, shoot_and_use, wait_for
+from .conftest import FAR_FUTURE, finish, shoot_and_use, wait_for
 
 MEL = ZoneInfo("Australia/Melbourne")
 
@@ -18,7 +18,7 @@ MEL = ZoneInfo("Australia/Melbourne")
 def send_photo(client: TestClient, station: Station) -> str:
     session = shoot_and_use(client)
     photo_id = session["take"]["photoId"]
-    client.post(f"/api/photos/{photo_id}/finish", json={"consent": True, "phone": "0412345678"})
+    finish(client, photo_id)
     wait_for(lambda: station.files.original(photo_id).is_file())
     station.uploader.run_once(now=FAR_FUTURE)
     return photo_id
@@ -38,21 +38,29 @@ def test_purges_24_hours_after_cloud_confirms(client: TestClient, station: Stati
     assert row["phone_e164"] is None
     assert row["purged_at"] is not None
     assert not station.files.dir(photo_id).exists()
-    # Purged rows no longer serve their QR code.
-    token = row["link_token"]
-    assert client.get(f"/api/qr/{token}.svg").status_code == 404
+    assert row["link_token"] is None  # the download token is cleared too
     # A second sweep finds nothing.
     assert retention.run_once(now=confirmed + 48 * 3600) == (0, 0)
 
 
-def test_unsent_photos_are_kept(client: TestClient, station: Station) -> None:
+def test_unconfirmed_photos_are_purged_after_72_hours(client: TestClient, station: Station) -> None:
     session = shoot_and_use(client)
     photo_id = session["take"]["photoId"]
-    client.post(f"/api/photos/{photo_id}/finish", json={"consent": True, "phone": "0412345678"})
-    retention = Retention(station.db, station.files, 24, time(23, 0), "Australia/Melbourne")
-    retention.run_once(now=FAR_FUTURE)
+    finish(client, photo_id)  # queued, never uploaded (5G down for days)
+    created = station.db.get(photo_id)["created_at"]
+    retention = Retention(station.db, station.files, 24, time(23, 0), "Australia/Melbourne", 72)
+
+    retention.run_once(now=created + 71 * 3600)
     assert station.files.web(photo_id).is_file()
     assert station.db.get(photo_id)["phone_e164"] == "+61412345678"
+
+    assert retention.run_once(now=created + 73 * 3600)[0] == 1
+    row = station.db.get(photo_id)
+    assert row["phone_e164"] is None and row["link_token"] is None
+    assert row["state"] == "attention" and row["purged_at"] is not None
+    assert not station.files.dir(photo_id).exists()
+    # Nothing is left to upload.
+    assert station.uploader.run_once(now=FAR_FUTURE).value == "idle"
 
 
 def test_original_deleted_at_close_of_day(client: TestClient, station: Station) -> None:

@@ -42,15 +42,23 @@ class CloudError(Exception):
         status: int | None = None,
         code: str | None = None,
         retryable: bool,
+        not_sent: bool = False,
     ) -> None:
         super().__init__(message)
         self.status = status
         self.code = code
         self.retryable = retryable
+        #: True only when the request certainly never reached the cloud (connection refused,
+        #: DNS failure, connect timeout). A read timeout may have been processed.
+        self.not_sent = not_sent
 
     @property
     def offline(self) -> bool:
         return self.status is None
+
+    @property
+    def auth_rejected(self) -> bool:
+        return self.status in (401, 403)
 
 
 class Connectivity:
@@ -62,10 +70,24 @@ class Connectivity:
         self.last_ok_at: float | None = None
         self.last_failure_at: float | None = None
         self.last_error: str | None = None
+        self.auth_rejected_at: float | None = None
 
     def ok(self) -> None:
         with self._lock:
             self.last_ok_at = time.time()
+
+    def answered(self, status: int) -> None:
+        """The cloud answered. 401 or 403 means this Pi's device token was rejected."""
+        with self._lock:
+            self.last_ok_at = time.time()
+            if status in (401, 403):
+                self.auth_rejected_at = self.last_ok_at
+            elif status < 400:
+                self.auth_rejected_at = None
+
+    def token_rejected(self) -> bool:
+        with self._lock:
+            return self.auth_rejected_at is not None
 
     def failed(self, error: str) -> None:
         with self._lock:
@@ -120,8 +142,15 @@ class CloudClient:
         except httpx.HTTPError as exc:
             message = f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
             self.connectivity.failed(message)
-            raise CloudError(f"Cloud unreachable ({message})", retryable=True) from exc
-        self.connectivity.ok()
+            raise CloudError(
+                f"Cloud unreachable ({message})",
+                retryable=True,
+                not_sent=isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout)),
+            ) from exc
+        if auth:
+            self.connectivity.answered(response.status_code)
+        else:
+            self.connectivity.ok()
         return response
 
     def _api(

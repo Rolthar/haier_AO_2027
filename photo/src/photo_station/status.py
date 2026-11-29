@@ -45,26 +45,35 @@ def photo_item(row: sqlite3.Row) -> dict[str, Any]:
     masked = row["cloud_phone_masked"] or (
         mask_phone(row["phone_e164"]) if row["phone_e164"] else None
     )
+    purged = row["purged_at"] is not None
     return {
         "photoId": row["id"],
         "capturedAt": row["captured_at"],
         "phoneMasked": masked,
-        "hasPhone": masked is not None,
-        "adult": bool(row["adult_confirmed"]),
         "state": state,
         "label": LABELS[state],
         "linkActive": None if row["cloud_link_active"] is None else bool(row["cloud_link_active"]),
-        # After Fix number the QR code shown at capture no longer works; the SMS has the new link.
-        "qrRevoked": row["link_revoked_at"] is not None,
         "error": row["last_error"] if state in ("attention", "saved", "uploading") else None,
-        # Resend and fix number go through the cloud, so only once the cloud has the photo.
-        "canResend": state in ("sent", "sms_sent", "delivered", "sms_failed")
-        and masked is not None,
-        "canFixNumber": bool(row["adult_confirmed"]) and state not in ("deleted", "attention"),
+        # Resend goes through the cloud, so only once the cloud has the photo.
+        "canResend": state in ("sent", "sms_sent", "delivered", "sms_failed") and not purged,
+        "canFixNumber": state not in ("deleted", "attention") and not purged,
+        # Retry only a photo the cloud never confirmed: one it confirmed and then lost was
+        # deleted there, and must not be uploaded again.
+        "canRetry": state == "attention"
+        and row["confirmed_at"] is None
+        and not purged
+        and row["phone_e164"] is not None,
     }
 
 
-def banner(online: bool, waiting: int, attention: int) -> dict[str, Any] | None:
+TOKEN_REJECTED = "The cloud rejected this booth's device token. Photos are kept. Call Rootech."
+
+
+def banner(
+    online: bool, waiting: int, attention: int, token_rejected: bool = False
+) -> dict[str, Any] | None:
+    if token_rejected:
+        return {"level": "error", "text": TOKEN_REJECTED}
     if not online:
         text = (
             f"5G offline, {waiting} photo{'s' if waiting != 1 else ''} waiting. "

@@ -14,14 +14,13 @@ from photo_station.fake_cloud import FakeCloud
 from photo_station.storage import PhotoFiles
 from photo_station.uploader import Outcome, Uploader
 
-from .conftest import FAR_FUTURE, FlakyClient, shoot_and_use, wait_for
+from .conftest import FAR_FUTURE, FlakyClient, finish, shoot_and_use, wait_for
 
 
-def queue_photo(client: TestClient, phone: str | None = "0412 345 678") -> str:
+def queue_photo(client: TestClient, phone: str = "0412 345 678") -> str:
     session = shoot_and_use(client)
     photo_id = session["take"]["photoId"]
-    r = client.post(f"/api/photos/{photo_id}/finish", json={"consent": True, "phone": phone})
-    assert r.status_code == 200, r.text
+    finish(client, photo_id, phone)
     return photo_id
 
 
@@ -127,11 +126,11 @@ def test_auth_failure_is_retried(client: TestClient, station: Station, cloud: Fa
 
 def test_uploads_in_order(client: TestClient, station: Station, cloud: FakeCloud) -> None:
     first = queue_photo(client)
-    second = queue_photo(client, phone=None)
+    second = queue_photo(client, phone="+64 21 123 4567")
     drain(station.uploader)
     assert list(cloud.photos) == [first, second]
-    assert "phoneE164" not in cloud.photos[second].body
-    assert cloud.sms_sent[second] == 0
+    assert cloud.photos[second].body["phoneE164"] == "+64211234567"
+    assert cloud.sms_sent[second] == 1
 
 
 def restart(station: Station, settings_dir: Path, http: FlakyClient) -> tuple[Database, Uploader]:
@@ -189,16 +188,54 @@ def test_resumes_after_restart_before_put(
     assert cloud.calls == {"register": 1, "put": 1, "complete": 1}
 
 
-def test_cloud_that_forgot_the_photo_gets_it_again(
+def test_photo_deleted_in_the_cloud_is_not_uploaded_again(
     client: TestClient, station: Station, cloud: FakeCloud
 ) -> None:
     photo_id = queue_photo(client)
     drain(station.uploader)
-    del cloud.photos[photo_id]  # e.g. a database restore in the cloud
+    del cloud.photos[photo_id]  # the guest deleted it, or cloud retention removed it
     station.sync.refresh_status()
-    assert station.db.get(photo_id)["state"] == "pending"
+    row = station.db.get(photo_id)
+    assert row["state"] == "attention"
+    assert "no longer has" in row["last_error"]
+    assert drain(station.uploader) == []
+    assert photo_id not in cloud.photos
+    # And the docent can't retry it either.
+    assert client.post(f"/api/photos/{photo_id}/retry").status_code == 409
+    item = client.get("/api/photos/recent").json()["photos"][0]
+    assert item["canRetry"] is False
+
+
+def test_404_at_register_is_retried(client: TestClient, station: Station, cloud: FakeCloud) -> None:
+    photo_id = queue_photo(client)
+    cloud.fail_next("register", 404)
+    assert drain(station.uploader) == [Outcome.RETRY, Outcome.SENT]
+    assert station.db.get(photo_id)["state"] == "sent"
+
+
+def test_retry_requeues_an_attention_photo(
+    client: TestClient, station: Station, cloud: FakeCloud
+) -> None:
+    photo_id = queue_photo(client)
+    cloud.fail_next("register", 400)
+    assert drain(station.uploader) == [Outcome.ATTENTION]
+    item = client.get("/api/photos/recent").json()["photos"][0]
+    assert item["state"] == "attention" and item["canRetry"] is True
+    r = client.post(f"/api/photos/{photo_id}/retry")
+    assert r.status_code == 200, r.text
     assert drain(station.uploader) == [Outcome.SENT]
-    assert photo_id in cloud.photos
+    assert cloud.sms_sent[photo_id] == 1
+
+
+def test_register_attempt_is_recorded_before_the_request(
+    client: TestClient, station: Station, http: FlakyClient
+) -> None:
+    """Even if register never got an answer, the Pi must assume the cloud has the number."""
+    photo_id = queue_photo(client)
+    http.network_down = True
+    assert station.uploader.run_once(now=FAR_FUTURE) is Outcome.RETRY
+    row = station.db.get(photo_id)
+    assert row["register_attempted_at"] is not None and row["registered_at"] is None
 
 
 def test_status_refresh_updates_sms_state(
