@@ -1,0 +1,84 @@
+# Rally station
+
+The Rally station server for the Haier Performance Lab: the shared station server
+(`@haier/station-server`) with Rally's default settings, packaged as a Windows service for the
+mini PC. Unity, on the same PC, polls the station's local game API; the docent drives it from
+the ambassador iPad page.
+
+| Folder | What |
+|---|---|
+| `src/` | the station app: `settings.ts` (Rally defaults), `app.ts`, `main.ts`, and `rules.ts` (a TypeScript copy of the Unity step and difficulty rules) |
+| `mock/` | a mock Unity game (Node) that uses the game API and plays simulated rallies |
+| `scripts/package.ts` | the esbuild package for Windows |
+| `service/rally-station.xml` | the WinSW service config |
+| `test/` | Vitest tests; `test/vectors/rules.json` is shared with the C# tests |
+| `unity/` | C# for Neon Badger's Unity project, see [`unity/README.md`](unity/README.md) |
+| `ops/windows/` | kiosk hardening, the Unity watchdog and the runbook, see [`ops/windows/README.md`](ops/windows/README.md) |
+
+## Demo on Linux or a Mac (no Unity)
+
+```sh
+pnpm install
+pnpm --filter @haier/rally demo        # builds the iPad page, starts the station and a mock game
+```
+
+Open <http://localhost:8080/> (the ambassador page), enter a name and press Play. The mock game
+picks the session up, plays a simulated rally (the player tires after 20 to 40 s) and posts the
+result; the page shows the rank and the leaderboard. Settings are at `/#/settings`.
+
+To run the mock game on its own, against a station already running:
+
+```sh
+pnpm --filter @haier/rally start                        # terminal 1
+pnpm --filter @haier/rally mock-unity --speed 4         # terminal 2: c = crash, q = quit
+```
+
+`--pending data/pending.json` keeps unsaved results in a file, like Unity does.
+
+The game API routes (`/game/session`, `/start`, `/result`) come from the station server. Until
+that change is merged, the demo serves the ambassador page but the mock game only polls and
+backs off.
+
+## Settings
+
+`src/settings.ts`. Every number is live-editable on the iPad settings page:
+
+| Setting | Default | |
+|---|---|---|
+| `startRequiredHz` | 2.5 | required steps per second at the start |
+| `rampHzPerS` | 0.125 | rise per second: 5 at 20 s, 7.5 at 40 s |
+| `staminaMs` | 1500 | time allowed under the required rate |
+| `maxDurationMs` | 90 000 | hard cap |
+| `panelLockoutMs` | 60 | same-panel bounce lockout |
+| `rateWindowMs` | 2000 | sliding window for the step rate |
+| `countdownMs`, `resultMs`, `leaderboardMs` | 3000, 6000, 10 000 | screen times |
+
+## Package for the mini PC
+
+```sh
+pnpm --filter @haier/rally package                     # or: ... package --node-exe /path/node.exe
+```
+
+This writes `rally/dist/rally-station/`: `server.mjs` (the whole server in one file, about 3 MB),
+`ui/`, `node_modules/better-sqlite3` (its only native module, with the prebuilt Windows x64
+binary), `rally-station.xml` and `VERSION`. Add `node.exe` (Node.js 22+, Windows x64 zip) and
+WinSW v2.12.0 as `rally-station.exe`
+([WinSW-x64.exe](https://github.com/winsw/winsw/releases/tag/v2.12.0)); neither is committed.
+Install it as in [`ops/windows/README.md`](ops/windows/README.md).
+
+The server reads `PORT`, `HOST`, `DATA_DIR`, `CLOUD_URL`, `DEVICE_TOKEN`, `LOG_LEVEL` and
+`RALLY_UI_DIR` from the environment.
+
+## Tests
+
+```sh
+pnpm --filter @haier/rally test
+cd rally/unity/Tests/Rootech.Rally.Tests && dotnet test     # the C#, with the .NET 8 SDK
+```
+
+- `rules.test.ts`: step counting and difficulty, against `test/vectors/rules.json`.
+- `mock-unity.test.ts`: the mock game against a fake game API: a full game, a result retried
+  until 200, 409 handling, a result kept through a station outage and a Unity restart, and
+  backoff while the station is down.
+- `station.test.ts`: the same against the real station server, with an ambassador on `/ws`.
+  **Skipped** until the station server's game API is merged (the test file probes for it).
