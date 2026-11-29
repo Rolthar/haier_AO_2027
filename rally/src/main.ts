@@ -7,8 +7,17 @@
  *
  * `--mock-unity` also runs the mock Unity game in this process, for a demo with no Unity.
  */
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { MockUnity } from "../mock/mock-unity.ts";
 import { createRallyStation } from "./app.ts";
+
+// The package writes VERSION next to server.mjs; it is the app version unless APP_VERSION is set.
+const versionFile = join(dirname(fileURLToPath(import.meta.url)), "VERSION");
+if (!process.env.APP_VERSION && existsSync(versionFile)) {
+  process.env.APP_VERSION = readFileSync(versionFile, "utf8").trim();
+}
 
 const { station } = await createRallyStation();
 const address = await station.listen();

@@ -1,0 +1,60 @@
+<!--
+  WinSW service config for the Rally station server (WinSW v2.12.0).
+
+  The service folder (C:\HaierStation\rally\current) holds:
+    rally-station.exe   WinSW-x64.exe from https://github.com/winsw/winsw/releases/tag/v2.12.0,
+                        renamed so it picks up this file by name. Not committed.
+    rally-station.xml   this file
+    node.exe            portable Node.js 22 or later (Windows x64 zip from nodejs.org). Not committed.
+    server.mjs, ui\, node_modules\, VERSION   from the rally "package" script
+
+  Install (elevated PowerShell, in that folder):  .\rally-station.exe install
+  Then:  .\rally-station.exe start | stop | restart | status | uninstall
+
+  The service runs as LocalSystem in session 0, so it cannot start Unity; the kiosk user's
+  logon task (ops\windows\watchdog.ps1) does that.
+-->
+<service>
+  <id>rally-station</id>
+  <name>Haier Rally station</name>
+  <description>Haier Performance Lab - Rally station server (leaderboard, ambassador iPad page, game API for Unity) on port 8080.</description>
+
+  <executable>%BASE%\node.exe</executable>
+  <arguments>"%BASE%\server.mjs"</arguments>
+  <workingdirectory>%BASE%</workingdirectory>
+
+  <env name="NODE_ENV" value="production" />
+  <env name="PORT" value="8080" />
+  <env name="HOST" value="0.0.0.0" />
+  <!-- The database, its nightly backups and nothing else. Survives a build roll-back. -->
+  <env name="DATA_DIR" value="C:\ProgramData\HaierStation\rally" />
+  <env name="LOG_LEVEL" value="info" />
+  <!--
+    The cloud heartbeat is off without CLOUD_URL. Set CLOUD_URL and DEVICE_TOKEN as machine
+    environment variables (System Properties > Environment Variables), not here, so the token is
+    never in the package:
+      [Environment]::SetEnvironmentVariable("CLOUD_URL", "https://...", "Machine")
+      [Environment]::SetEnvironmentVariable("DEVICE_TOKEN", "...", "Machine")
+    The service inherits machine variables after a restart.
+  -->
+
+  <startmode>Automatic</startmode>
+  <delayedAutoStart>false</delayedAutoStart>
+  <depend>Tcpip</depend>
+
+  <!-- Restart at once, then after 1 s, then every 5 s; reset the count after an hour up. -->
+  <onfailure action="restart" delay="0 sec" />
+  <onfailure action="restart" delay="1 sec" />
+  <onfailure action="restart" delay="5 sec" />
+  <resetfailure>1 hour</resetfailure>
+
+  <!-- Ctrl+C first, so the server closes SQLite cleanly; kill after 10 s. -->
+  <stoptimeout>10 sec</stoptimeout>
+  <stopparentprocessfirst>true</stopparentprocessfirst>
+
+  <logpath>C:\ProgramData\HaierStation\rally\logs</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>8</keepFiles>
+  </log>
+</service>
