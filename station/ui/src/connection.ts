@@ -2,10 +2,13 @@
  * The station WebSocket client, without React. It learns the station id from `/health`, sends
  * `hello`, keeps the latest welcome, snapshot and settings, answers pings, and reconnects:
  *
- * - with backoff (0.5 s doubling to 5 s) after the socket closes;
+ * - with backoff (0.5 s doubling to 5 s) after the socket closes, or if it has not opened
+ *   within 5 s (the `/health` check before it times out after 3 s);
  * - when nothing has arrived for `LINK_DEAD_AFTER_MS`;
  * - straight away when the page becomes visible again after being hidden (iPad Safari freezes
  *   background pages and their sockets), so the page always resyncs from a fresh snapshot.
+ *
+ * It also re-reads `/health` every 30 s for `clockSynced`.
  */
 
 import type { StationId } from "@haier/shared/common";
@@ -22,7 +25,6 @@ import {
 } from "@haier/shared/station-protocol";
 
 export type Snapshot = Omit<ServerMessageOf<"station.snapshot">, "v" | "id" | "type">;
-export type GameState = ServerMessageOf<"game.state">;
 
 export interface StationError {
   code: ServerMessageOf<"error">["code"];
@@ -36,7 +38,8 @@ export interface StationView {
   station: StationId | null;
   snapshot: Snapshot | null;
   settings: { version: number; settings: StationSettings } | null;
-  gameState: GameState | null;
+  /** From `/health`: false until the station's clock has synced since boot; null if unknown. */
+  clockSynced: boolean | null;
   lastError: StationError | null;
   /** When the link last went down, or null while connected. */
   downSince: number | null;
@@ -48,7 +51,7 @@ type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K>
 export type ClientCommand = DistributiveOmit<ClientMessage, "v" | "id">;
 
 export interface ConnectionOptions {
-  role: Exclude<ClientRole, "game">;
+  role: ClientRole;
   build?: string;
   /** Defaults to the page's own origin. */
   baseUrl?: string;
@@ -57,6 +60,14 @@ export interface ConnectionOptions {
 const MIN_BACKOFF_MS = 500;
 const MAX_BACKOFF_MS = 5_000;
 const RESYNC_AFTER_HIDDEN_MS = 2_000;
+const HEALTH_TIMEOUT_MS = 3_000;
+const OPEN_TIMEOUT_MS = 5_000;
+const HEALTH_EVERY_MS = 30_000;
+
+interface Health {
+  station: StationId;
+  clockSynced?: boolean | null;
+}
 
 export class StationConnection {
   private view: StationView = {
@@ -64,7 +75,7 @@ export class StationConnection {
     station: null,
     snapshot: null,
     settings: null,
-    gameState: null,
+    clockSynced: null,
     lastError: null,
     downSince: Date.now(),
   };
@@ -73,6 +84,7 @@ export class StationConnection {
   private backoff = MIN_BACKOFF_MS;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
+  private healthTimer: ReturnType<typeof setInterval> | null = null;
   private lastSeen = 0;
   private hiddenAt: number | null = null;
   private running = false;
@@ -96,6 +108,7 @@ export class StationConnection {
     this.running = true;
     document.addEventListener("visibilitychange", this.onVisibility);
     this.pingTimer = setInterval(() => this.checkLink(), PING_INTERVAL_MS);
+    this.healthTimer = setInterval(() => void this.fetchHealth().catch(() => {}), HEALTH_EVERY_MS);
     void this.connect();
   }
 
@@ -103,6 +116,7 @@ export class StationConnection {
     this.running = false;
     document.removeEventListener("visibilitychange", this.onVisibility);
     if (this.pingTimer) clearInterval(this.pingTimer);
+    if (this.healthTimer) clearInterval(this.healthTimer);
     if (this.retryTimer) clearTimeout(this.retryTimer);
     this.socket?.close();
     this.socket = null;
@@ -139,14 +153,24 @@ export class StationConnection {
     });
   }
 
+  private async fetchHealth(): Promise<Health> {
+    const res = await fetch(`${this.baseUrl}/health`, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS),
+    });
+    const health = (await res.json()) as Health;
+    const clockSynced = health.clockSynced ?? null;
+    if (clockSynced !== this.view.clockSynced) this.update({ clockSynced });
+    return health;
+  }
+
   private async connect(): Promise<void> {
     if (!this.running) return;
     if (this.retryTimer) clearTimeout(this.retryTimer);
     this.retryTimer = null;
     let station: StationId;
     try {
-      const res = await fetch(`${this.baseUrl}/health`, { cache: "no-store" });
-      station = ((await res.json()) as { station: StationId }).station;
+      station = (await this.fetchHealth()).station;
     } catch {
       this.scheduleRetry();
       return;
@@ -155,7 +179,17 @@ export class StationConnection {
 
     const socket = new WebSocket(`${this.baseUrl.replace(/^http/, "ws")}/ws`);
     this.socket = socket;
+    // A socket that hangs while connecting (Wi-Fi roaming, a sleeping station) is dropped.
+    const openTimer = setTimeout(() => {
+      if (socket === this.socket && socket.readyState === WebSocket.CONNECTING) {
+        this.socket = null;
+        socket.close();
+        this.setStatus("closed");
+        this.scheduleRetry();
+      }
+    }, OPEN_TIMEOUT_MS);
     socket.onopen = () => {
+      clearTimeout(openTimer);
       this.lastSeen = Date.now();
       socket.send(
         JSON.stringify(
@@ -202,9 +236,6 @@ export class StationConnection {
       }
       case "settings.update":
         this.update({ settings: { version: m.settingsVersion, settings: m.settings } });
-        break;
-      case "game.state":
-        this.update({ gameState: m });
         break;
       case "error":
         this.update({

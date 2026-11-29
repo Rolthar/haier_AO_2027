@@ -63,6 +63,12 @@ input {
   border-radius: 12px;
 }
 
+.hpl-banner--warn {
+  position: static;
+  background: var(--hpl-gold);
+  color: #111;
+}
+
 .hpl-header {
   display: flex;
   align-items: center;
