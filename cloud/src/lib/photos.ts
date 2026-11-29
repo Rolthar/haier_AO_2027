@@ -191,7 +191,7 @@ export async function registerPhoto(
       action: "photo.register",
       targetType: "photo",
       targetId: photoId,
-      detail: { hasPhone: phone !== null, minorInPhoto: req.minorInPhoto },
+      detail: { minorInPhoto: req.minorInPhoto },
     });
   }
 
@@ -231,7 +231,12 @@ export async function completePhoto(
   const data = await ctx.storage.getObject(photo.storage_path);
   if (!data) throw new AppError("conflict", "The file has not been uploaded");
   if (data.byteLength !== photo.bytes || sha256Hex(data) !== photo.sha256) {
-    throw new AppError("conflict", "The uploaded file does not match its size or hash");
+    // Uploads don't overwrite (upsert: false), so remove the bad file to let the Pi upload again.
+    await ctx.storage.deleteObject(photo.storage_path);
+    throw new AppError(
+      "conflict",
+      "The uploaded file does not match its size or hash; upload it again",
+    );
   }
 
   const now = ctx.now();
@@ -291,9 +296,9 @@ export interface CommandResult {
 }
 
 /**
- * Fix number and Resend. The cloud is the only writer of messages. Fix number revokes the old
- * link, makes a new one and queues a new SMS; before upload it only swaps the number and token,
- * and "complete" sends to the new number.
+ * Fix number and Resend. The cloud is the only writer of messages. Both revoke the live link,
+ * make a new one and queue a new SMS; before upload, Fix number only swaps the number and token
+ * (the Pi's token is recorded as revoked), and "complete" sends to the new number.
  */
 export async function applyPhotoCommand(
   ctx: AppContext,
@@ -327,7 +332,7 @@ export async function applyPhotoCommand(
     if (cmd.type === "fix_number") {
       messageId = await fixNumber(tx, ctx, photo, cmd.phoneE164, key, who.actor, now);
     } else {
-      messageId = await resend(tx, photo, key, who.actor, now);
+      messageId = await resend(tx, ctx, photo, key, who.actor, now);
     }
     await tx`
       insert into photo_commands (idempotency_key, photo_id, type, actor, issued_at, applied_at,
@@ -365,10 +370,9 @@ async function fixNumber(
   now: Date,
 ): Promise<string | null> {
   // The command carries adultConfirmed: true (only adults give a number), so record that.
-  const token = newLinkToken();
-  const tokenHash = hashToken(token);
-
   if (photo.status === "registered") {
+    const token = newLinkToken();
+    const tokenHash = hashToken(token);
     // No link exists yet. Record the old token as a revoked link so it shows as replaced, and
     // let "complete" create the new link and send to the new number.
     await tx`
@@ -386,12 +390,33 @@ async function fixNumber(
     return null;
   }
 
+  return rotateLink(tx, ctx, photo, phone, "fix_number", key, actor, now);
+}
+
+/**
+ * Revokes the photo's live link, cancels any queued SMS, makes a new link and queues an SMS with
+ * it. Used by Fix number and Resend: message bodies (which hold the token) are cleared once
+ * sent, so a resend can't reuse the old text and gets a fresh link instead. The old link stops
+ * working; the newest SMS always has the live one.
+ */
+async function rotateLink(
+  tx: Db,
+  ctx: AppContext,
+  photo: PhotoRow,
+  phone: string,
+  reason: "fix_number" | "resend",
+  key: string,
+  actor: string,
+  now: Date,
+): Promise<string | null> {
+  const token = newLinkToken();
+  const tokenHash = hashToken(token);
   await tx`
-    update download_links set revoked_at = ${now}, revoke_reason = 'fix_number'
+    update download_links set revoked_at = ${now}, revoke_reason = ${reason}
     where photo_id = ${photo.id} and revoked_at is null
   `;
   await tx`
-    update messages set status = 'cancelled', updated_at = ${now}
+    update messages set status = 'cancelled', body = null, updated_at = ${now}
     where photo_id = ${photo.id} and status = 'queued'
   `;
   const [link] = await tx<{ id: string }[]>`
@@ -410,6 +435,7 @@ async function fixNumber(
 
 async function resend(
   tx: Db,
+  ctx: AppContext,
   photo: PhotoRow,
   key: string,
   actor: string,
@@ -418,22 +444,10 @@ async function resend(
   if (!photo.phone_e164) throw new AppError("conflict", "No phone number was given for this photo");
   // Before upload there is nothing to resend yet; "complete" sends the SMS.
   if (photo.status === "registered") return null;
-  const [link] = await tx<{ id: string }[]>`
-    select id from download_links
-    where photo_id = ${photo.id} and revoked_at is null and expires_at > ${now}
-  `;
-  if (!link) throw new AppError("conflict", "The photo's link is no longer active");
-  const [previous] = await tx<{ body: string }[]>`
-    select body from messages
-    where photo_id = ${photo.id} and link_id = ${link.id} and body is not null
-    order by seq desc limit 1
-  `;
-  if (!previous) throw new AppError("conflict", "No message to resend; use Fix number");
-  await tx`
-    update messages set status = 'cancelled', updated_at = ${now}
-    where photo_id = ${photo.id} and status = 'queued'
-  `;
-  return insertMessage(tx, photo.id, link.id, photo.phone_e164, previous.body, key, actor, now);
+  if (photo.delete_after.getTime() <= now.getTime()) {
+    throw new AppError("conflict", "The photo's link has expired");
+  }
+  return rotateLink(tx, ctx, photo, photo.phone_e164, "resend", key, actor, now);
 }
 
 async function insertMessage(
@@ -486,7 +500,7 @@ export async function requestPhotoRemoval(
       where photo_id = ${photoId} and revoked_at is null
     `;
     await tx`
-      update messages set status = 'cancelled', updated_at = ${now}
+      update messages set status = 'cancelled', body = null, updated_at = ${now}
       where photo_id = ${photoId} and status = 'queued'
     `;
     await tx`

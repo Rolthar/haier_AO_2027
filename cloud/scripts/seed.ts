@@ -42,7 +42,8 @@ const consents = [
     activation: "tennis",
     purpose: "marketing",
     version: "tennis-marketing-2027-01",
-    body: "I am 18 or over and I would like to receive news and offers from Haier by email.",
+    // Shown on the bench iPad as the marketing opt-in label (TENNIS_CONSENT_VERSION).
+    body: "Yes, Haier Australia can email me news and offers. Unsubscribe anytime.",
   },
 ];
 

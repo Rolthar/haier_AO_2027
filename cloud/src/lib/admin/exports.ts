@@ -18,7 +18,7 @@ import {
 } from "./roles.ts";
 
 export const EXPORT_LINK_TTL_S = 5 * 60;
-export const EXPORT_DATASETS: ExportDataset[] = ["leads", "counts", "sms"];
+export const EXPORT_DATASETS: ExportDataset[] = ["leads", "prize_draw", "counts", "sms"];
 
 export function isExportDataset(value: unknown): value is ExportDataset {
   return typeof value === "string" && (EXPORT_DATASETS as string[]).includes(value);
@@ -99,7 +99,9 @@ export async function buildDataset(
 ): Promise<{ header: string[]; rows: CsvValue[][] }> {
   switch (dataset) {
     case "leads":
-      return leadsDataset(db);
+      return leadsDataset(db, "marketing");
+    case "prize_draw":
+      return leadsDataset(db, "prize_draw");
     case "counts":
       return countsDataset(db);
     case "sms":
@@ -108,10 +110,11 @@ export async function buildDataset(
 }
 
 /**
- * Adult leads with the consent text and version they agreed to: marketing opt-ins, plus
- * prize-draw entries (flagged), which Haier needs to run the draw.
+ * Adult leads with the consent text and version they agreed to. `marketing`: opted in to
+ * marketing (the client's dataset). `prize_draw`: every prize-draw entry (admin only).
  */
-async function leadsDataset(db: Db) {
+async function leadsDataset(db: Db, list: "marketing" | "prize_draw") {
+  const filter = list === "marketing" ? db`e.consent_marketing` : db`e.prize_draw_entry`;
   const rows = await db<
     {
       id: string;
@@ -133,8 +136,7 @@ async function leadsDataset(db: Db) {
     from entries e
     join devices d on d.id = e.device_id
     left join consent_texts c on c.id = e.consent_text_id
-    where (e.consent_marketing or e.prize_draw_entry) and e.adult_confirmed
-      and e.deleted_at is null
+    where ${filter} and e.adult_confirmed and e.deleted_at is null
     order by e.created_at_device
   `;
   return {

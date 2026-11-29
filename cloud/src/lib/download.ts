@@ -1,11 +1,13 @@
 /**
- * The download page's view of a token. A well-formed token the cloud doesn't know yet (the photo
- * is still queued on the booth) is "pending", not "not found".
+ * The download page's view of a token. The SMS goes out only after the upload, so a guest
+ * normally lands on a ready photo. A token the cloud has never seen is "not found"; one that is
+ * registered but not uploaded yet is "pending" (the page refreshes itself for 10 minutes).
  */
 import { LinkTokenSchema } from "@haier/shared";
 import type { AppContext } from "./context.ts";
 import { hashToken } from "./crypto.ts";
 import { AppError } from "./errors.ts";
+import { logError } from "./log.ts";
 import { purgePhoto, type RemoveReason, requestPhotoRemoval } from "./photos.ts";
 
 export type DownloadView =
@@ -72,11 +74,7 @@ export async function resolveDownloadToken(ctx: AppContext, token: string): Prom
       ? { state: "deleted" }
       : { state: "pending" };
   }
-  // Unknown: probably still on the booth waiting for 5G. After the retention date, nothing
-  // new can arrive.
-  const cutoff = ctx.config.photoExpiresAt;
-  if (cutoff && cutoff.getTime() <= now.getTime()) return { state: "expired" };
-  return { state: "pending" };
+  return { state: "not_found" };
 }
 
 export async function recordOpen(ctx: AppContext, linkId: string): Promise<void> {
@@ -115,6 +113,6 @@ export async function purgeInBackground(ctx: AppContext, photoId: string): Promi
   try {
     await purgePhoto(ctx, photoId);
   } catch (error) {
-    console.error("Photo purge failed; the cleanup cron will retry", error);
+    logError("Photo purge failed; the cleanup cron will retry", error);
   }
 }

@@ -18,7 +18,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: "Haier Performance Lab",
     description: "Your photo from the Haier Performance Lab",
-    images: [{ url: "/opengraph-image", width: 1200, height: 630 }],
+    // The image is the generic (site)/opengraph-image.tsx, never the guest's photo.
   },
 };
 
@@ -31,17 +31,30 @@ function longDate(date: Date): string {
   }).format(date);
 }
 
-function Message({ view }: { view: Exclude<DownloadView, { state: "ready" }> }) {
+/** The pending page refreshes every 30 s, 20 times (10 minutes), then stops. */
+const REFRESH_EVERY_S = 30;
+const REFRESH_MAX = 20;
+
+function Message({
+  view,
+  refreshes,
+}: {
+  view: Exclude<DownloadView, { state: "ready" }>;
+  refreshes: number;
+}) {
   switch (view.state) {
     case "pending":
       return (
         <div className="card">
-          <meta httpEquiv="refresh" content="30" />
+          {refreshes < REFRESH_MAX && (
+            <meta httpEquiv="refresh" content={`${REFRESH_EVERY_S};url=?r=${refreshes + 1}`} />
+          )}
           <h1>Uploading, check back in a minute</h1>
-          <p>
-            Your photo is on its way from the booth. This page checks again by itself every 30
-            seconds.
-          </p>
+          {refreshes < REFRESH_MAX ? (
+            <p>Your photo is on its way from the booth. This page checks again by itself.</p>
+          ) : (
+            <p>Your photo is still on its way. Please open the link from your SMS again later.</p>
+          )}
         </div>
       );
     case "expired":
@@ -75,8 +88,16 @@ function Message({ view }: { view: Exclude<DownloadView, { state: "ready" }> }) 
   }
 }
 
-export default async function DownloadPage({ params }: { params: Promise<{ token: string }> }) {
+export default async function DownloadPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ token: string }>;
+  searchParams: Promise<{ r?: string }>;
+}) {
   const { token } = await params;
+  const { r } = await searchParams;
+  const refreshes = Math.min(REFRESH_MAX, Math.max(0, Number.parseInt(r ?? "0", 10) || 0));
   const ctx = getAppContext();
   const view = await resolveDownloadToken(ctx, token);
 
@@ -107,7 +128,7 @@ export default async function DownloadPage({ params }: { params: Promise<{ token
       </>
     );
   } else {
-    body = <Message view={view} />;
+    body = <Message view={view} refreshes={refreshes} />;
   }
 
   return (

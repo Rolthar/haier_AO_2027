@@ -121,12 +121,13 @@ describe("complete", () => {
     expect(links).toHaveLength(1);
     expect(links[0]?.token_hash).toBe(hashToken(req.linkToken));
 
-    const toThis = () => ctx.sms.sent.filter((m) => m.reference === completed.dispatch[0]).length;
+    const toThis = () =>
+      ctx.sms.sent.filter((m) => m.reference.startsWith(`${completed.dispatch[0]}.`)).length;
     await dispatchMessages(ctx, completed.dispatch);
     await dispatchMessages(ctx, completed.dispatch);
     await sweepOutbox(ctx);
     expect(toThis()).toBe(1);
-    const sent = ctx.sms.sent.find((m) => m.reference === completed.dispatch[0]);
+    const sent = ctx.sms.sent.find((m) => m.reference.startsWith(`${completed.dispatch[0]}.`));
     expect(sent?.to).toBe("+61412345678");
     expect(sent?.body).toBe(
       `Haier: Your Haier Performance Lab photo is ready. Download it by 28 Feb: https://p.haierlab.com.au/${req.linkToken}`,
@@ -258,11 +259,15 @@ describe("fix number", () => {
 });
 
 describe("resend", () => {
-  it("sends the same link again, once per idempotency key", async () => {
+  it("sends a fresh link (the old one stops), once per idempotency key", async () => {
     const device = await makeDevice(db.sql, "photo");
-    const { req, completed } = await uploadPhoto(ctx, device);
+    const { req, completed } = await uploadPhoto(ctx, device, { phoneE164: "+61400222333" });
     await dispatchMessages(ctx, completed.dispatch);
-    const firstBody = ctx.sms.sent.at(-1)?.body;
+    const firstBody = ctx.sms.sent.at(-1)?.body ?? "";
+    // The sent body (with its token) is not kept.
+    const [stored] =
+      await db.sql`select body from messages where id = ${completed.dispatch[0] ?? ""}`;
+    expect(stored?.body).toBeNull();
     const cmd = {
       type: "resend" as const,
       idempotencyKey: uuid(),
@@ -272,7 +277,11 @@ describe("resend", () => {
     const result = await applyPhotoCommand(ctx, who, req.photoId, cmd);
     expect(result.dispatch).toHaveLength(1);
     await dispatchMessages(ctx, result.dispatch);
-    expect(ctx.sms.sent.at(-1)?.body).toBe(firstBody);
+    const secondBody = ctx.sms.sent.at(-1)?.body ?? "";
+    expect(ctx.sms.sent.at(-1)?.to).toBe("+61400222333");
+    expect(secondBody).not.toBe(firstBody);
+    expect((await resolveDownloadToken(ctx, tokenFromBody(firstBody))).state).toBe("revoked");
+    expect((await resolveDownloadToken(ctx, tokenFromBody(secondBody))).state).toBe("ready");
     const again = await applyPhotoCommand(ctx, who, req.photoId, cmd);
     expect(again.response.result).toBe("duplicate");
     expect(await countMessages(req.photoId)).toBe(2);

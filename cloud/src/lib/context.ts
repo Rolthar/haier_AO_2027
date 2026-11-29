@@ -2,8 +2,9 @@
  * Everything a request handler needs: config, database, storage, SMS and the clock. Tests build
  * their own with `createContext` and fakes; the app uses one shared context per process.
  */
-import { type AppConfig, loadConfig } from "./config.ts";
+import { type AppConfig, loadConfig, productionConfigProblems } from "./config.ts";
 import { createSql, type Sql } from "./db.ts";
+import { AppError } from "./errors.ts";
 import { ClickSendProvider } from "./sms/clicksend.ts";
 import { FakeSmsProvider } from "./sms/fake.ts";
 import type { SmsProvider } from "./sms/types.ts";
@@ -41,7 +42,7 @@ export function createSmsProvider(
   if (config.smsProvider === "clicksend") {
     console.warn("SMS_PROVIDER=clicksend is ignored outside production; using the fake provider");
   }
-  return new FakeSmsProvider({ log: !env.VITEST });
+  return new FakeSmsProvider({ log: !env.VITEST && config.nodeEnv === "development" });
 }
 
 export function createStorage(config: AppConfig, now: () => Date): PhotoStorage {
@@ -66,8 +67,17 @@ export function createStorage(config: AppConfig, now: () => Date): PhotoStorage 
   });
 }
 
+/** Throws a clear error when production would run on the fake SMS provider or local storage. */
+export function assertProductionReady(config: AppConfig): void {
+  const problems = productionConfigProblems(config);
+  if (problems.length > 0) {
+    throw new AppError("internal", `Server misconfigured: ${problems.join("; ")}`);
+  }
+}
+
 export function createContext(overrides: Partial<AppContext> = {}): AppContext {
   const config = overrides.config ?? loadConfig();
+  assertProductionReady(config);
   const now = overrides.now ?? (() => new Date());
   let sql = overrides.sql;
   if (!sql) {

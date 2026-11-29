@@ -34,7 +34,9 @@ export class SupabasePhotoStorage implements PhotoStorage {
   }
 
   async createSignedUploadUrl(path: string): Promise<SignedUpload> {
-    const { data, error } = await this.bucket.createSignedUploadUrl(path, { upsert: true });
+    // No overwrite: a repeat upload of a file that is already there fails with "exists", which
+    // the Pi treats as done; "complete" re-checks the hash and deletes a bad file.
+    const { data, error } = await this.bucket.createSignedUploadUrl(path, { upsert: false });
     if (error) throw new Error(`Storage: could not create upload URL: ${error.message}`);
     return {
       signedUrl: data.signedUrl,

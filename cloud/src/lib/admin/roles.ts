@@ -29,11 +29,12 @@ export function actorOf(session: AdminSession): string {
   return `admin:${session.email}`;
 }
 
-export type ExportDataset = "leads" | "counts" | "sms";
+export type ExportDataset = "leads" | "prize_draw" | "counts" | "sms";
 
 /** Who may export each dataset. */
 export const EXPORT_MIN_ROLE: Record<ExportDataset, AdminRole> = {
   leads: "client",
+  prize_draw: "admin",
   counts: "client",
   sms: "ops",
 };

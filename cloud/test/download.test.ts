@@ -33,8 +33,8 @@ describe("download page token states", () => {
     expect(await resolveDownloadToken(ctx, "ab$defghijklmnop")).toEqual({ state: "not_found" });
   });
 
-  it("pending for a well-formed token the cloud has not seen yet (still queued on the booth)", async () => {
-    expect(await resolveDownloadToken(ctx, randomToken())).toEqual({ state: "pending" });
+  it("not_found for a well-formed token the cloud has never seen", async () => {
+    expect(await resolveDownloadToken(ctx, randomToken())).toEqual({ state: "not_found" });
   });
 
   it("pending while registered but not uploaded", async () => {
@@ -104,8 +104,6 @@ describe("download page token states", () => {
     const { req, registered } = await uploadPhoto(ctx, device);
     ctx.clock.set("2027-03-01T00:00:00.000Z");
     expect(await resolveDownloadToken(ctx, req.linkToken)).toEqual({ state: "expired" });
-    // Unknown tokens after the retention date can never arrive any more.
-    expect(await resolveDownloadToken(ctx, randomToken())).toEqual({ state: "expired" });
     const result = await runCleanup(ctx);
     expect(result.photosPurged).toBeGreaterThan(0);
     expect(await ctx.storage.getObject(registered.upload?.path ?? "")).toBeNull();

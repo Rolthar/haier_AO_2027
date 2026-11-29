@@ -13,7 +13,10 @@ export interface SignedReadOptions {
 /** Private object storage for the framed photos. */
 export interface PhotoStorage {
   readonly name: "local" | "supabase";
-  /** A URL the Photo Pi uploads the file to with a single PUT. */
+  /**
+   * A URL the Photo Pi uploads the file to with a single PUT. It never overwrites: uploading to
+   * a path that already has a file fails with 409 ("exists"), which the Pi treats as done.
+   */
   createSignedUploadUrl(path: string): Promise<SignedUpload>;
   /** A short-lived URL that reads the file. */
   createSignedReadUrl(path: string, ttlS: number, options?: SignedReadOptions): Promise<string>;

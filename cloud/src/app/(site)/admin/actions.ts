@@ -9,7 +9,15 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { createExportLink, isExportDataset } from "@/lib/admin/exports.ts";
-import { disableAdminUser, findAdminRole, upsertAdminUser } from "@/lib/admin/queries.ts";
+import {
+  deleteEntry,
+  disableAdminUser,
+  findAdminRole,
+  type PhotoQueueRow,
+  parsePhotoSearch,
+  searchPhotoQueue,
+  upsertAdminUser,
+} from "@/lib/admin/queries.ts";
 import { actorOf, isAdminRole } from "@/lib/admin/roles.ts";
 import { createSupabaseServerClient, requireAdminOrThrow } from "@/lib/admin/session.ts";
 import { audit } from "@/lib/audit.ts";
@@ -23,6 +31,7 @@ import {
 } from "@/lib/devices.ts";
 import { purgeInBackground } from "@/lib/download.ts";
 import { AppError } from "@/lib/errors.ts";
+import { logError } from "@/lib/log.ts";
 import { applyPhotoCommand, newIdempotencyKey, requestPhotoRemoval } from "@/lib/photos.ts";
 import { dispatchInBackground } from "@/lib/sms/outbox.ts";
 
@@ -36,7 +45,7 @@ export interface ActionState {
 
 function fail(error: unknown): ActionState {
   if (error instanceof AppError) return { ok: false, message: error.message };
-  console.error(error);
+  logError("Admin action failed", error);
   return { ok: false, message: "Something went wrong" };
 }
 
@@ -67,7 +76,7 @@ export async function sendMagicLink(_prev: ActionState, form: FormData): Promise
       },
     });
     if (error) {
-      console.error("Magic link failed", error.message);
+      logError("Magic link failed", error);
       return { ok: false, message: "Could not send the link. Try again in a minute." };
     }
     await audit(ctx.sql, { actor: `admin:${email}`, action: "admin.login_link" });
@@ -121,6 +130,33 @@ export async function fixPhotoNumber(_prev: ActionState, form: FormData): Promis
   }
 }
 
+export interface PhotoSearchState {
+  ok: boolean;
+  message: string | null;
+  rows: PhotoQueueRow[] | null;
+}
+
+/** Search by full number or last 3 digits. Audited; results masked. */
+export async function searchPhotosAction(
+  _prev: PhotoSearchState,
+  form: FormData,
+): Promise<PhotoSearchState> {
+  try {
+    const session = await requireAdminOrThrow("ops");
+    const search = parsePhotoSearch(text(form, "q"));
+    if (!search) {
+      return { ok: false, message: "Enter a full mobile number or the last 3 digits", rows: null };
+    }
+    return {
+      ok: true,
+      message: null,
+      rows: await searchPhotoQueue(getAppContext(), session, search),
+    };
+  } catch (error) {
+    return { ...fail(error), rows: null };
+  }
+}
+
 export async function deletePhoto(form: FormData): Promise<void> {
   const session = await requireAdminOrThrow("admin");
   const ctx = getAppContext();
@@ -128,6 +164,15 @@ export async function deletePhoto(form: FormData): Promise<void> {
   await requestPhotoRemoval(ctx, photoId, "admin", actorOf(session));
   after(() => purgeInBackground(ctx, photoId));
   revalidatePath("/admin/photos");
+}
+
+// ---- Leads (admin) ---------------------------------------------------------------------------
+
+/** Deletes a tennis entry on the guest's request, keeping a tombstone. */
+export async function deleteEntryAction(form: FormData): Promise<void> {
+  const session = await requireAdminOrThrow("admin");
+  await deleteEntry(getAppContext(), session, text(form, "entryId"));
+  revalidatePath("/admin/leads");
 }
 
 // ---- Devices (admin) -------------------------------------------------------------------------

@@ -36,8 +36,20 @@ export interface AppConfig {
   smsDailyCap: number;
   smsPerNumberDaily: number;
   smsAllowedCountries: string[];
+  /** Backlog sends (retries, paused) only go out between these hours, recipient's local time. */
+  smsWindowStartHour: number;
+  smsWindowEndHour: number;
+  /** Ops phone for alerts (daily cap reached, ClickSend auth failure). At most one an hour. */
+  opsAlertPhone: string | undefined;
 
   cronSecret: string | undefined;
+
+  tennisGameUrl: string | undefined;
+  tennisConsentVersion: string;
+  tennisConsentNotice: string | undefined;
+  tennisConsentFullText: string | undefined;
+  tennisPrizeDraw: boolean;
+  tennisPrizeDrawLabel: string | undefined;
 
   adminDevBypass: boolean;
   adminDevEmail: string;
@@ -78,9 +90,6 @@ export function loadConfig(env: Env = process.env): AppConfig {
     throw new Error("SMS_PROVIDER must be fake or clicksend");
   }
   const localStorageSecret = blankToUndefined(env.LOCAL_STORAGE_SECRET);
-  if (storageDriver === "local" && !localStorageSecret && nodeEnv === "production") {
-    throw new Error("LOCAL_STORAGE_SECRET is required for local storage in production");
-  }
 
   return {
     nodeEnv,
@@ -112,7 +121,19 @@ export function loadConfig(env: Env = process.env): AppConfig {
       .map((c) => c.trim().toUpperCase())
       .filter((c) => c.length > 0),
 
+    smsWindowStartHour: intVar(env, "SMS_SEND_WINDOW_START_HOUR", 8),
+    smsWindowEndHour: intVar(env, "SMS_SEND_WINDOW_END_HOUR", 21),
+    opsAlertPhone: blankToUndefined(env.OPS_ALERT_PHONE),
+
     cronSecret: blankToUndefined(env.CRON_SECRET),
+
+    tennisGameUrl: blankToUndefined(env.TENNIS_GAME_URL),
+    tennisConsentVersion: env.TENNIS_CONSENT_VERSION ?? "tennis-marketing-2027-01",
+    tennisConsentNotice: blankToUndefined(env.TENNIS_CONSENT_NOTICE),
+    // A literal "\n" in the env value is a line break (env files can't hold real ones unquoted).
+    tennisConsentFullText: blankToUndefined(env.TENNIS_CONSENT_FULL_TEXT)?.replace(/\\n/g, "\n"),
+    tennisPrizeDraw: env.TENNIS_PRIZE_DRAW === "1",
+    tennisPrizeDrawLabel: blankToUndefined(env.TENNIS_PRIZE_DRAW_LABEL),
 
     adminDevBypass: env.ADMIN_DEV_BYPASS === "1",
     adminDevEmail: (env.ADMIN_DEV_EMAIL ?? "dev-admin@localhost").toLowerCase(),
@@ -137,4 +158,25 @@ export function adminDevBypassActive(config: AppConfig): boolean {
   return (
     config.nodeEnv === "development" && config.adminDevBypass && !supabaseAuthConfigured(config)
   );
+}
+
+/**
+ * What is wrong with a production config, or an empty list. Production must send real SMS
+ * through ClickSend and keep photos in Supabase Storage: the fakes would silently drop guests'
+ * photos and messages.
+ */
+export function productionConfigProblems(config: AppConfig): string[] {
+  if (config.nodeEnv !== "production") return [];
+  const problems: string[] = [];
+  if (!config.databaseUrl) problems.push("DATABASE_URL is not set");
+  if (config.smsProvider !== "clicksend") problems.push("SMS_PROVIDER must be clicksend");
+  if (!config.clicksendUsername || !config.clicksendApiKey || !config.clicksendFrom) {
+    problems.push("CLICKSEND_USERNAME, CLICKSEND_API_KEY and CLICKSEND_FROM are required");
+  }
+  if (config.storageDriver !== "supabase") problems.push("STORAGE_DRIVER must be supabase");
+  if (!config.supabaseUrl || !config.supabaseServiceRoleKey) {
+    problems.push("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required");
+  }
+  if (!config.cronSecret) problems.push("CRON_SECRET is required");
+  return problems;
 }

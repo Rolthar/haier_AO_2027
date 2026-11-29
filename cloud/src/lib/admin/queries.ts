@@ -1,5 +1,5 @@
 /** Read models for the admin screens. Phone numbers only ever leave here masked. */
-import { maskPhone } from "@haier/shared";
+import { maskPhone, parsePhone } from "@haier/shared";
 import { audit } from "../audit.ts";
 import type { AppContext } from "../context.ts";
 import { isUniqueViolation } from "../db.ts";
@@ -103,8 +103,46 @@ export interface PhotoQueueRow {
 }
 
 /** The photo queue for ops: newest first, with the latest message's state. */
-export async function listPhotoQueue(ctx: AppContext, limit = 200): Promise<PhotoQueueRow[]> {
+/** A photo search: the full number (exact E.164 match) or its last 3 digits. */
+export type PhotoSearch = { phoneE164: string } | { last3: string };
+
+/**
+ * Parses what ops typed: three digits search the last 3; anything else must parse as a mobile
+ * number. Returns null when it is neither.
+ */
+export function parsePhotoSearch(input: string): PhotoSearch | null {
+  const trimmed = input.trim();
+  if (/^\d{3}$/.test(trimmed)) return { last3: trimmed };
+  const parsed = parsePhone(trimmed);
+  return parsed.ok ? { phoneE164: parsed.e164 } : null;
+}
+
+/** Searches photos by number. Results are masked; the search is audited (without the number). */
+export async function searchPhotoQueue(
+  ctx: AppContext,
+  session: AdminSession,
+  search: PhotoSearch,
+): Promise<PhotoQueueRow[]> {
+  const rows = await listPhotoQueue(ctx, 200, search);
+  await audit(ctx.sql, {
+    actor: actorOf(session),
+    action: "photo.search",
+    detail: { by: "phoneE164" in search ? "full_number" : "last_3_digits", results: rows.length },
+  });
+  return rows;
+}
+
+export async function listPhotoQueue(
+  ctx: AppContext,
+  limit = 200,
+  search?: PhotoSearch,
+): Promise<PhotoQueueRow[]> {
   const now = ctx.now();
+  const where = !search
+    ? ctx.sql``
+    : "phoneE164" in search
+      ? ctx.sql`where p.phone_e164 = ${search.phoneE164}`
+      : ctx.sql`where right(p.phone_e164, 3) = ${search.last3}`;
   const rows = await ctx.sql<
     {
       id: string;
@@ -134,6 +172,7 @@ export async function listPhotoQueue(ctx: AppContext, limit = 200): Promise<Phot
       where photo_id = p.id and status <> 'cancelled'
       order by seq desc limit 1
     ) m on true
+    ${where}
     order by p.registered_at desc
     limit ${limit}
   `;
@@ -168,7 +207,18 @@ export interface LeadRow {
 }
 
 /** Adult leads: marketing opt-ins and prize-draw entries. */
-export async function listLeads(ctx: AppContext, limit = 500): Promise<LeadRow[]> {
+export type LeadList = "marketing" | "prize_draw";
+
+/**
+ * `marketing`: adults who opted in to marketing (client and up). `prize_draw`: prize-draw
+ * entries, whether or not they opted in (admin only).
+ */
+export async function listLeads(
+  ctx: AppContext,
+  list: LeadList = "marketing",
+  limit = 500,
+): Promise<LeadRow[]> {
+  const filter = list === "marketing" ? ctx.sql`e.consent_marketing` : ctx.sql`e.prize_draw_entry`;
   const rows = await ctx.sql<
     {
       id: string;
@@ -186,8 +236,7 @@ export async function listLeads(ctx: AppContext, limit = 500): Promise<LeadRow[]
     select e.id, e.created_at_device, e.first_name, e.email, e.postcode, e.appliance,
       e.consent_version, e.consent_marketing, e.prize_draw_entry, d.slug
     from entries e join devices d on d.id = e.device_id
-    where (e.consent_marketing or e.prize_draw_entry) and e.adult_confirmed
-      and e.deleted_at is null
+    where ${filter} and e.adult_confirmed and e.deleted_at is null
     order by e.created_at_device desc
     limit ${limit}
   `;
@@ -203,6 +252,30 @@ export async function listLeads(ctx: AppContext, limit = 500): Promise<LeadRow[]
     prizeDraw: r.prize_draw_entry,
     device: r.slug,
   }));
+}
+
+/**
+ * Deletes a tennis entry on request: clears the personal fields and keeps a tombstone, so the
+ * iPad's outbox can never bring it back. Audited.
+ */
+export async function deleteEntry(
+  ctx: AppContext,
+  session: AdminSession,
+  entryId: string,
+): Promise<void> {
+  const rows = await ctx.sql`
+    update entries set first_name = null, email = null, postcode = null, appliance = null,
+      deleted_at = coalesce(deleted_at, ${ctx.now()})
+    where id = ${entryId}
+    returning id
+  `;
+  if (rows.length === 0) throw new AppError("not_found", "No such entry");
+  await audit(ctx.sql, {
+    actor: actorOf(session),
+    action: "entry.delete",
+    targetType: "entry",
+    targetId: entryId,
+  });
 }
 
 export type Health = "green" | "amber" | "red";

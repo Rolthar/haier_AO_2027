@@ -4,7 +4,7 @@
  */
 import { PHOTO_MAX_BYTES } from "@haier/shared";
 import { getAppContext } from "@/lib/context.ts";
-import { LocalPhotoStorage } from "@/lib/storage/local.ts";
+import type { LocalPhotoStorage } from "@/lib/storage/local.ts";
 
 export const dynamic = "force-dynamic";
 
@@ -12,8 +12,10 @@ type Params = { params: Promise<{ op: string; path: string[] }> };
 
 async function resolve(request: Request, params: Params["params"], op: "upload" | "read") {
   const { op: routeOp, path } = await params;
-  const storage = getAppContext().storage;
-  if (routeOp !== op || !(storage instanceof LocalPhotoStorage)) return null;
+  // Check by name, not instanceof: the shared context may come from another route's bundle.
+  const shared = getAppContext().storage;
+  if (routeOp !== op || shared.name !== "local") return null;
+  const storage = shared as LocalPhotoStorage;
   const objectPath = path.join("/");
   const url = new URL(request.url);
   const ok = storage.verify(
@@ -31,6 +33,13 @@ export async function PUT(request: Request, { params }: Params) {
   const data = new Uint8Array(await request.arrayBuffer());
   if (data.byteLength === 0 || data.byteLength > PHOTO_MAX_BYTES) {
     return new Response("Bad size", { status: 400 });
+  }
+  // Like Supabase with upsert: false, an existing file is never overwritten.
+  if (await target.storage.getObject(target.objectPath)) {
+    return Response.json(
+      { error: "Duplicate", message: "The resource already exists" },
+      { status: 409 },
+    );
   }
   await target.storage.putObject(target.objectPath, data);
   return Response.json({ Key: target.objectPath });
