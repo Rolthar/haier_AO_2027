@@ -25,6 +25,5 @@
     "type",
     "id",
     "replyTo"
-  ],
-  "additionalProperties": false
+  ]
 }

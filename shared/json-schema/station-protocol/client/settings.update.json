@@ -75,8 +75,7 @@
             "pauseMinMs",
             "pauseMaxMs",
             "calibrationOffsetMs"
-          ],
-          "additionalProperties": false
+          ]
         },
         {
           "type": "object",
@@ -142,8 +141,7 @@
             "rampHzPerS",
             "staminaMs",
             "maxDurationMs"
-          ],
-          "additionalProperties": false
+          ]
         }
       ]
     }
@@ -153,6 +151,5 @@
     "type",
     "id",
     "settings"
-  ],
-  "additionalProperties": false
+  ]
 }

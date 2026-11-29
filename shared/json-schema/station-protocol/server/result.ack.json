@@ -50,6 +50,5 @@
     "sessionId",
     "rank",
     "entryId"
-  ],
-  "additionalProperties": false
+  ]
 }

@@ -35,6 +35,5 @@
     "id",
     "sessionId",
     "reason"
-  ],
-  "additionalProperties": false
+  ]
 }

@@ -16,6 +16,5 @@
   "required": [
     "sha256",
     "bytes"
-  ],
-  "additionalProperties": false
+  ]
 }

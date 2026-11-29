@@ -42,6 +42,29 @@ describe("rankEntries", () => {
     expect(ranked.map((e) => e.entryId)).toEqual(["x", "y"]);
   });
 
+  it("sorts NaN scores and invalid dates last, deterministically", () => {
+    const messy = [
+      { entryId: "nan", score: Number.NaN, playedAt: "2027-01-20T01:00:00Z" },
+      { entryId: "bad-date", score: 5, playedAt: "not a date" },
+      { entryId: "ok-late", score: 5, playedAt: "2027-01-20T03:00:00Z" },
+      { entryId: "best", score: 1, playedAt: "2027-01-20T04:00:00Z" },
+      { entryId: "nan-bad", score: Number.NaN, playedAt: "nope" },
+    ];
+    for (const direction of ["lower_better", "higher_better"] as const) {
+      const forward = rankEntries(messy, direction).map((e) => e.entryId);
+      const backward = rankEntries([...messy].reverse(), direction).map((e) => e.entryId);
+      expect(forward).toEqual(backward);
+      expect(forward.slice(-2)).toEqual(["nan", "nan-bad"]);
+    }
+    expect(rankEntries(messy, "lower_better").map((e) => e.entryId)).toEqual([
+      "best",
+      "ok-late",
+      "bad-date",
+      "nan",
+      "nan-bad",
+    ]);
+  });
+
   it("knows each station's direction", () => {
     expect(STATION_SCORE_DIRECTION).toEqual({ precision: "lower_better", rally: "higher_better" });
   });

@@ -138,26 +138,34 @@ export const Sha256HexSchema = z.string().regex(/^[0-9a-f]{64}$/, "Expected lowe
 export const PHOTO_MAX_BYTES = 15_000_000;
 export const PhotoBytesSchema = z.number().int().positive().max(PHOTO_MAX_BYTES);
 
-/** POST /api/v1/device/photos. Safe to repeat: the cloud inserts the photo only if it is new. */
-export const PhotoRegisterRequestSchema = z
-  .object({
-    photoId: UuidSchema,
-    linkToken: LinkTokenSchema,
-    capturedAt: IsoDateTimeSchema,
-    /** Absent for QR-only guests. */
-    phoneE164: E164Schema.optional(),
-    /** The answer to "Are you 18 or over?". */
+const PhotoRegisterBaseSchema = z.object({
+  photoId: UuidSchema,
+  linkToken: LinkTokenSchema,
+  capturedAt: IsoDateTimeSchema,
+  minorInPhoto: z.boolean(),
+  consentVersion: ConsentVersionSchema,
+  sha256: Sha256HexSchema,
+  bytes: PhotoBytesSchema,
+  frameVersion: z.string().min(1).max(64),
+});
+
+/**
+ * POST /api/v1/device/photos. Safe to repeat: the cloud inserts the photo only if it is new.
+ *
+ * Two shapes, so the rule survives into JSON Schema:
+ * - SMS: `phoneE164` is present and `adultConfirmed` must be `true` (only adults give a number).
+ * - QR only: `phoneE164` must be absent; `adultConfirmed` is the answer to "Are you 18 or over?".
+ */
+export const PhotoRegisterRequestSchema = z.union([
+  PhotoRegisterBaseSchema.extend({
+    phoneE164: E164Schema,
+    adultConfirmed: z.literal(true),
+  }),
+  PhotoRegisterBaseSchema.extend({
+    phoneE164: z.never().optional(),
     adultConfirmed: z.boolean(),
-    minorInPhoto: z.boolean(),
-    consentVersion: ConsentVersionSchema,
-    sha256: Sha256HexSchema,
-    bytes: PhotoBytesSchema,
-    frameVersion: z.string().min(1).max(64),
-  })
-  .refine((r) => r.phoneE164 === undefined || r.adultConfirmed, {
-    message: "A phone number can only be given by an adult",
-    path: ["phoneE164"],
-  });
+  }),
+]);
 export type PhotoRegisterRequest = z.infer<typeof PhotoRegisterRequestSchema>;
 
 /** Cloud state of the photo file. `deleted` covers "Delete my photo" and retention. */
@@ -211,7 +219,11 @@ export type PhotoCompleteResponse = z.infer<typeof PhotoCompleteResponseSchema>;
 
 /**
  * POST /api/v1/device/photos/{photoId}/commands. The cloud is the only writer of messages; the Pi
- * relays the ambassador's Fix number and Resend. Fix number revokes the old link.
+ * relays the ambassador's Fix number and Resend.
+ *
+ * `fix_number` revokes the old download link (including the token the Pi made, so the QR code
+ * stops working) and the cloud mints the replacement link token itself; the Pi never learns it.
+ * Only an adult can give a number, so the command must carry `adultConfirmed: true`.
  */
 export const PhotoCommandRequestSchema = z.discriminatedUnion("type", [
   z.object({
@@ -219,6 +231,7 @@ export const PhotoCommandRequestSchema = z.discriminatedUnion("type", [
     idempotencyKey: UuidSchema,
     issuedAt: IsoDateTimeSchema,
     phoneE164: E164Schema,
+    adultConfirmed: z.literal(true),
   }),
   z.object({
     type: z.literal("resend"),
@@ -260,10 +273,10 @@ export type PhotoStatusResponse = z.infer<typeof PhotoStatusResponseSchema>;
 // ---------------------------------------------------------------------------------------------
 // Tennis entries: POST /api/v1/device/entries, from the bench iPads' outbox
 
-/** Only adults give details, so every entry has `adultConfirmed: true`. */
-export const TennisEntrySchema = z.object({
+const TennisEntryBaseSchema = z.object({
   id: UuidSchema,
   createdAt: IsoDateTimeSchema,
+  /** Only adults give details, so every entry has `adultConfirmed: true`. */
   adultConfirmed: z.literal(true),
   firstName: z.string().trim().min(1).max(50),
   email: z.email().max(254),
@@ -277,21 +290,62 @@ export const TennisEntrySchema = z.object({
     .string()
     .regex(/^[a-z0-9_-]{1,32}$/)
     .optional(),
-  consentMarketing: z.boolean(),
   consentVersion: ConsentVersionSchema,
 });
+
+/**
+ * One tennis lead. An entry is stored only with a marketing opt-in or as a prize-draw entry, so
+ * at least one of `consentMarketing: true` and `prizeDrawEntry: true` is required. An entry with
+ * neither is never sent. `prizeDrawEntry` may be left out, meaning false.
+ */
+export const TennisEntrySchema = z.union([
+  TennisEntryBaseSchema.extend({
+    consentMarketing: z.literal(true),
+    prizeDrawEntry: z.boolean().optional(),
+  }),
+  TennisEntryBaseSchema.extend({
+    consentMarketing: z.boolean(),
+    prizeDrawEntry: z.literal(true),
+  }),
+]);
 export type TennisEntry = z.infer<typeof TennisEntrySchema>;
 
 export const ENTRIES_MAX_BATCH = 50;
 
+/**
+ * POST /api/v1/device/entries. The iPad validates each entry with this before queueing it.
+ *
+ * The cloud answers 200 with a result per entry (`stored` and `rejected`) whenever the batch
+ * envelope is valid, so one bad entry never blocks the outbox. It parses the body with
+ * `EntriesBatchEnvelopeSchema`, then each entry with `TennisEntrySchema`. A 4xx means the whole
+ * request was unusable (bad token, bad envelope); the iPad keeps the batch and logs it.
+ */
 export const EntriesBatchRequestSchema = z.object({
   entries: z.array(TennisEntrySchema).min(1).max(ENTRIES_MAX_BATCH),
 });
 export type EntriesBatchRequest = z.infer<typeof EntriesBatchRequestSchema>;
 
+/** The cloud's first pass: just enough to report on each entry by id. */
+export const EntriesBatchEnvelopeSchema = z.object({
+  entries: z
+    .array(z.looseObject({ id: UuidSchema }))
+    .min(1)
+    .max(ENTRIES_MAX_BATCH),
+});
+export type EntriesBatchEnvelope = z.infer<typeof EntriesBatchEnvelopeSchema>;
+
+/**
+ * Why an entry was refused. `invalid`: it fails `TennisEntrySchema`. `conflict`: the id is already
+ * stored with different content. The iPad drops rejected entries from its outbox.
+ */
+export const EntryRejectionCodeSchema = z.enum(["invalid", "conflict"]);
+export type EntryRejectionCode = z.infer<typeof EntryRejectionCodeSchema>;
+
 export const EntriesBatchResponseSchema = z.object({
   /** Every ID now stored, new or already seen. The iPad removes these from its outbox. */
   stored: z.array(UuidSchema),
+  /** Entries the cloud will never accept. The iPad removes these too. */
+  rejected: z.array(z.object({ id: UuidSchema, code: EntryRejectionCodeSchema })),
 });
 export type EntriesBatchResponse = z.infer<typeof EntriesBatchResponseSchema>;
 

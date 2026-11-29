@@ -74,6 +74,5 @@
     "elapsedMs",
     "rate",
     "required"
-  ],
-  "additionalProperties": false
+  ]
 }

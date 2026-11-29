@@ -38,8 +38,7 @@
               "minimum": 0,
               "maximum": 9007199254740991
             }
-          },
-          "additionalProperties": false
+          }
         }
       },
       "required": [
@@ -48,8 +47,7 @@
         "type",
         "sessionId",
         "payload"
-      ],
-      "additionalProperties": false
+      ]
     },
     {
       "type": "object",
@@ -104,8 +102,7 @@
           "required": [
             "score",
             "durationMs"
-          ],
-          "additionalProperties": false
+          ]
         }
       },
       "required": [
@@ -114,8 +111,7 @@
         "type",
         "sessionId",
         "payload"
-      ],
-      "additionalProperties": false
+      ]
     },
     {
       "type": "object",
@@ -160,8 +156,7 @@
           },
           "required": [
             "code"
-          ],
-          "additionalProperties": false
+          ]
         }
       },
       "required": [
@@ -170,8 +165,7 @@
         "type",
         "sessionId",
         "payload"
-      ],
-      "additionalProperties": false
+      ]
     }
   ]
 }

@@ -20,6 +20,5 @@
     "v",
     "type",
     "id"
-  ],
-  "additionalProperties": false
+  ]
 }

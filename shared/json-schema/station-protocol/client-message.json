@@ -100,8 +100,7 @@
               "peakRate",
               "endedBy",
               "flags"
-            ],
-            "additionalProperties": false
+            ]
           }
         }
       },
@@ -113,8 +112,7 @@
         "station",
         "build",
         "protocol"
-      ],
-      "additionalProperties": false
+      ]
     },
     {
       "type": "object",
@@ -141,8 +139,7 @@
         "type",
         "id",
         "displayName"
-      ],
-      "additionalProperties": false
+      ]
     },
     {
       "type": "object",
@@ -169,8 +166,7 @@
         "type",
         "id",
         "sessionId"
-      ],
-      "additionalProperties": false
+      ]
     },
     {
       "type": "object",
@@ -197,8 +193,7 @@
         "type",
         "id",
         "sessionId"
-      ],
-      "additionalProperties": false
+      ]
     },
     {
       "type": "object",
@@ -220,8 +215,7 @@
         "v",
         "type",
         "id"
-      ],
-      "additionalProperties": false
+      ]
     },
     {
       "type": "object",
@@ -298,8 +292,7 @@
                 "pauseMinMs",
                 "pauseMaxMs",
                 "calibrationOffsetMs"
-              ],
-              "additionalProperties": false
+              ]
             },
             {
               "type": "object",
@@ -365,8 +358,7 @@
                 "rampHzPerS",
                 "staminaMs",
                 "maxDurationMs"
-              ],
-              "additionalProperties": false
+              ]
             }
           ]
         }
@@ -376,8 +368,7 @@
         "type",
         "id",
         "settings"
-      ],
-      "additionalProperties": false
+      ]
     },
     {
       "type": "object",
@@ -453,8 +444,7 @@
         "elapsedMs",
         "rate",
         "required"
-      ],
-      "additionalProperties": false
+      ]
     },
     {
       "type": "object",
@@ -516,8 +506,7 @@
         "peakRate",
         "endedBy",
         "flags"
-      ],
-      "additionalProperties": false
+      ]
     },
     {
       "type": "object",
@@ -552,8 +541,7 @@
         "id",
         "padConnected",
         "fps"
-      ],
-      "additionalProperties": false
+      ]
     },
     {
       "type": "object",
@@ -575,8 +563,7 @@
         "v",
         "type",
         "id"
-      ],
-      "additionalProperties": false
+      ]
     },
     {
       "type": "object",
@@ -603,8 +590,7 @@
         "type",
         "id",
         "replyTo"
-      ],
-      "additionalProperties": false
+      ]
     }
   ]
 }

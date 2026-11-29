@@ -26,16 +26,28 @@ function timeOf(value: string | Date): number {
   return typeof value === "string" ? Date.parse(value) : value.getTime();
 }
 
-/** Sort comparator: negative when `a` ranks above `b`. */
+/** Orders two values, valid (finite) ones first and invalid ones last, equal if both invalid. */
+function compareValid(a: number, b: number, lowerFirst: boolean): number {
+  const aOk = Number.isFinite(a);
+  const bOk = Number.isFinite(b);
+  if (aOk !== bOk) return aOk ? -1 : 1;
+  if (!aOk || a === b) return 0;
+  return lowerFirst ? a - b : b - a;
+}
+
+/**
+ * Sort comparator: negative when `a` ranks above `b`. It is total, so sorting is deterministic:
+ * a score that is not a finite number (NaN, Infinity) ranks after every valid score, and an
+ * invalid date ranks after every valid date within the same score.
+ */
 export function compareEntries(
   a: RankableEntry,
   b: RankableEntry,
   direction: ScoreDirection,
 ): number {
-  if (a.score !== b.score) {
-    return direction === "lower_better" ? a.score - b.score : b.score - a.score;
-  }
-  const byTime = timeOf(a.playedAt) - timeOf(b.playedAt);
+  const byScore = compareValid(a.score, b.score, direction === "lower_better");
+  if (byScore !== 0) return byScore;
+  const byTime = compareValid(timeOf(a.playedAt), timeOf(b.playedAt), true);
   if (byTime !== 0) return byTime;
   const idA = a.entryId ?? "";
   const idB = b.entryId ?? "";
