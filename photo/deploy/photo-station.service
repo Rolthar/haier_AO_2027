@@ -11,8 +11,9 @@ After=local-fs.target time-sync.target
 StartLimitIntervalSec=0
 
 [Service]
-# READY=1 is sent once the camera is streaming. WATCHDOG=1 is sent every 15 s only while camera
-# frames keep arriving, so a hung camera or a lost ribbon cable restarts the service.
+# READY=1 is sent at start-up, with or without a camera: a missing camera is reported on
+# /status and retried in-process, so uploads keep going. WATCHDOG=1 is sent every 15 s while the
+# camera loop keeps running, so a camera driver that hangs restarts the service.
 Type=notify
 NotifyAccess=main
 WatchdogSec=30
