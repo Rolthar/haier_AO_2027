@@ -138,41 +138,33 @@ export const Sha256HexSchema = z.string().regex(/^[0-9a-f]{64}$/, "Expected lowe
 export const PHOTO_MAX_BYTES = 15_000_000;
 export const PhotoBytesSchema = z.number().int().positive().max(PHOTO_MAX_BYTES);
 
-const PhotoRegisterBaseSchema = z.object({
+/**
+ * POST /api/v1/device/photos. Safe to repeat: the cloud inserts the photo only if it is new.
+ *
+ * Photos are delivered by SMS only, so every photo has a number, and only an adult gives one:
+ * the guest, or the responsible adult when a child is in the photo (`minorInPhoto`).
+ */
+export const PhotoRegisterRequestSchema = z.object({
   photoId: UuidSchema,
+  /** Made by the Pi at capture time; the cloud stores it hashed as the first download link. */
   linkToken: LinkTokenSchema,
   capturedAt: IsoDateTimeSchema,
+  phoneE164: E164Schema,
+  /** The answer to "Are you 18 or over?", which must be yes. */
+  adultConfirmed: z.literal(true),
   minorInPhoto: z.boolean(),
   consentVersion: ConsentVersionSchema,
   sha256: Sha256HexSchema,
   bytes: PhotoBytesSchema,
   frameVersion: z.string().min(1).max(64),
 });
-
-/**
- * POST /api/v1/device/photos. Safe to repeat: the cloud inserts the photo only if it is new.
- *
- * Two shapes, so the rule survives into JSON Schema:
- * - SMS: `phoneE164` is present and `adultConfirmed` must be `true` (only adults give a number).
- * - QR only: `phoneE164` must be absent; `adultConfirmed` is the answer to "Are you 18 or over?".
- */
-export const PhotoRegisterRequestSchema = z.union([
-  PhotoRegisterBaseSchema.extend({
-    phoneE164: E164Schema,
-    adultConfirmed: z.literal(true),
-  }),
-  PhotoRegisterBaseSchema.extend({
-    phoneE164: z.never().optional(),
-    adultConfirmed: z.boolean(),
-  }),
-]);
 export type PhotoRegisterRequest = z.infer<typeof PhotoRegisterRequestSchema>;
 
 /** Cloud state of the photo file. `deleted` covers "Delete my photo" and retention. */
 export const PhotoStateSchema = z.enum(["registered", "uploaded", "deleted"]);
 export type PhotoState = z.infer<typeof PhotoStateSchema>;
 
-/** Cloud state of the photo's SMS. `none` means no number was given. */
+/** Cloud state of the photo's SMS. `none` means not queued yet (the photo is not uploaded). */
 export const SmsStateSchema = z.enum(["none", "queued", "sent", "delivered", "failed"]);
 export type SmsState = z.infer<typeof SmsStateSchema>;
 
@@ -221,8 +213,8 @@ export type PhotoCompleteResponse = z.infer<typeof PhotoCompleteResponseSchema>;
  * POST /api/v1/device/photos/{photoId}/commands. The cloud is the only writer of messages; the Pi
  * relays the ambassador's Fix number and Resend.
  *
- * `fix_number` revokes the old download link (including the token the Pi made, so the QR code
- * stops working) and the cloud mints the replacement link token itself; the Pi never learns it.
+ * `fix_number` revokes the old download link (including the token the Pi made) and the cloud
+ * mints the replacement link token itself; the Pi never learns it.
  * Only an adult can give a number, so the command must carry `adultConfirmed: true`.
  */
 export const PhotoCommandRequestSchema = z.discriminatedUnion("type", [
