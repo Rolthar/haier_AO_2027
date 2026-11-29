@@ -1,14 +1,13 @@
 /**
- * WebSocket protocol between a station server (Precision Pi, Rally mini PC) and its clients:
- * the ambassador iPad, the TV page (Precision) and Unity (Rally, `ws://127.0.0.1:8080/game`).
+ * WebSocket protocol between a station server (Precision Pi, Rally mini PC) and its ambassador
+ * and display clients (`ws://<station>:8080/ws`). The game itself (Precision's game process,
+ * Rally's Unity) does not use it: it polls the HTTP game API in `game-api.ts`.
  *
  * Every message is JSON: `{ "v": 1, "type": "…", "id": "<uuid>", …fields }`.
  *
  * - Every client sends `hello` on connect. The server answers `welcome`, then sends a full
  *   `station.snapshot` to every client on connect and on every change.
- * - The server owns who is playing and the leaderboard. Unity owns what happened in a rally.
- * - Unity keeps an unacknowledged `game.result` and resends it (also inside `hello`) until it gets
- *   `result.ack`. The server treats results as idempotent by `sessionId`.
+ * - The server owns who is playing and the leaderboard.
  * - Either side sends `ping` every 2 s and answers `pong`; a link is dead after 6 s of silence.
  * - Receivers ignore message types they do not know (`parseMessage` reports `unknown_type`) and
  *   fields they do not know, so new types and optional fields can be added within v1. The JSON
@@ -59,20 +58,32 @@ export type LeaderboardEntry = z.infer<typeof LeaderboardEntrySchema>;
 export const SessionSchema = z.object({
   sessionId: UuidSchema,
   player: PlayerSchema,
-  /** True when started from the button or pad without the iPad ("Guest"). */
-  walkUp: z.boolean(),
   settingsVersion: z.number().int().nonnegative(),
   startedAt: IsoDateTimeSchema.nullable(),
 });
 export type Session = z.infer<typeof SessionSchema>;
 
-export const ResultOutcomeSchema = z.enum(["scored", "too_early", "missed", "aborted"]);
+/**
+ * How a session ended. `scored` (Precision), `too_slow` and `cap` (Rally: how the rally ended)
+ * carry a score; `too_early` and `missed` (Precision) do not; `aborted` is the docent's Abort.
+ */
+export const ResultOutcomeSchema = z.enum([
+  "scored",
+  "too_slow",
+  "cap",
+  "too_early",
+  "missed",
+  "aborted",
+]);
+export type ResultOutcome = z.infer<typeof ResultOutcomeSchema>;
+/** Outcomes that carry a score and go on the leaderboard. */
+export const SCORING_OUTCOMES: readonly ResultOutcome[] = ["scored", "too_slow", "cap"];
 
 export const LastResultSchema = z.object({
   sessionId: UuidSchema,
   displayName: DisplayNameSchema,
   outcome: ResultOutcomeSchema,
-  /** Null unless `outcome` is `scored`. */
+  /** Null unless the outcome carries a score (`SCORING_OUTCOMES`). */
   score: z.number().nonnegative().nullable(),
   /** Rank on today's board, or null if it did not score. */
   rank: z.number().int().positive().nullable(),
@@ -85,6 +96,11 @@ const timingSettings = {
   countdownMs: z.number().int().min(0).max(10_000),
   resultMs: z.number().int().min(0).max(60_000),
   leaderboardMs: z.number().int().min(0).max(120_000),
+  /**
+   * First leaderboard day (`YYYY-MM-DD`, as `todayKey`) of the event board. Results from earlier
+   * days, such as rehearsals, are left off it. Absent or null: every result counts.
+   */
+  eventStartDate: z.iso.date().nullable().optional(),
 };
 
 /**
@@ -135,28 +151,8 @@ export const StationSettingsSchema = z.discriminatedUnion("station", [
 ]);
 export type StationSettings = z.infer<typeof StationSettingsSchema>;
 
-export const ClientRoleSchema = z.enum(["ambassador", "display", "game"]);
+export const ClientRoleSchema = z.enum(["ambassador", "display"]);
 export type ClientRole = z.infer<typeof ClientRoleSchema>;
-
-export const GamePhaseSchema = z.enum([
-  "attract",
-  "ready",
-  "countdown",
-  "playing",
-  "result",
-  "leaderboard",
-]);
-
-/** Rally result, as Unity reports it. The server uses `durationMs` as the score. */
-export const GameResultFieldsSchema = z.object({
-  sessionId: UuidSchema,
-  durationMs: z.number().int().nonnegative(),
-  steps: z.number().int().nonnegative(),
-  peakRate: z.number().nonnegative(),
-  endedBy: z.enum(["too_slow", "cap", "abort"]),
-  flags: z.array(z.string().max(64)).max(20),
-});
-export type GameResultFields = z.infer<typeof GameResultFieldsSchema>;
 
 // ---------------------------------------------------------------------------------------------
 // Envelope
@@ -187,10 +183,6 @@ export const HelloMessageSchema = message("hello", {
   station: StationIdSchema,
   build: z.string().min(1).max(64),
   protocol: z.literal(STATION_PROTOCOL_VERSION),
-  /** Unity: the session it was playing when it last disconnected, if any. */
-  activeSessionId: UuidSchema.nullable().optional(),
-  /** Unity: results not yet acknowledged with `result.ack`. */
-  pendingResults: z.array(GameResultFieldsSchema).max(20).optional(),
 });
 
 /** Ambassador: set the next player. The server checks the name and replies `error` if refused. */
@@ -199,30 +191,11 @@ export const PlayerSetMessageSchema = message("player.set", { displayName: z.str
 export const GamePlayMessageSchema = message("game.play", { sessionId: UuidSchema });
 /** Ambassador: abort the current session. */
 export const GameAbortMessageSchema = message("game.abort", { sessionId: UuidSchema });
-/** Ambassador: queue the last player again (after an abort or a Unity restart). */
+/** Ambassador: queue the last player again (after an abort or a game restart). */
 export const GameReplayMessageSchema = message("game.replay", {});
 /** Ambassador settings page: replace the station settings. */
 export const SettingsSetMessageSchema = message("settings.update", {
   settings: StationSettingsSchema,
-});
-
-/** Unity: live state, 2 to 4 times a second while playing. Relayed to the ambassador iPads. */
-export const GameStateMessageSchema = message("game.state", {
-  phase: GamePhaseSchema,
-  sessionId: UuidSchema.nullable(),
-  elapsedMs: z.number().int().nonnegative(),
-  /** Current step rate, steps per second. */
-  rate: z.number().nonnegative().nullable(),
-  /** Required step rate, steps per second. */
-  required: z.number().nonnegative().nullable(),
-});
-/** Unity: a finished rally. Resent until `result.ack`. */
-export const GameResultMessageSchema = message("game.result", GameResultFieldsSchema.shape);
-/** Unity: health of the pad and the game. */
-export const DeviceStatusMessageSchema = message("device.status", {
-  padConnected: z.boolean(),
-  fps: z.number().nonnegative(),
-  display: z.string().max(64).optional(),
 });
 
 export const ClientMessageSchema = z.discriminatedUnion("type", [
@@ -232,9 +205,6 @@ export const ClientMessageSchema = z.discriminatedUnion("type", [
   GameAbortMessageSchema,
   GameReplayMessageSchema,
   SettingsSetMessageSchema,
-  GameStateMessageSchema,
-  GameResultMessageSchema,
-  DeviceStatusMessageSchema,
   PingMessageSchema,
   PongMessageSchema,
 ]);
@@ -267,35 +237,14 @@ export const StationSnapshotMessageSchema = message("station.snapshot", {
   }),
   settingsVersion: z.number().int().nonnegative(),
   health: z.object({
-    /** Unity (Rally) or the TV page (Precision) is connected. */
+    /** The game (Unity, or Precision's game process) polled the game API in the last 3 s. */
     gameConnected: z.boolean(),
-    /** The pad (Rally) or the Plasma and button (Precision); null if unknown. */
+    /** The pad (Rally) or the LED controller and button (Precision); null if unknown. */
     inputConnected: z.boolean().nullable(),
     cloudReachable: z.boolean(),
   }),
 });
 
-/** Unity shows "Next up". */
-export const SessionReadyMessageSchema = message("session.ready", {
-  sessionId: UuidSchema,
-  player: PlayerSchema,
-  settingsVersion: z.number().int().nonnegative(),
-});
-/** The ambassador pressed Play. Unity starts the countdown. */
-export const SessionStartMessageSchema = message("session.start", { sessionId: UuidSchema });
-export const SessionAbortMessageSchema = message("session.abort", {
-  sessionId: UuidSchema,
-  reason: z.enum(["ambassador", "interrupted", "timeout", "error"]),
-});
-export const ResultAckMessageSchema = message("result.ack", {
-  sessionId: UuidSchema,
-  rank: z.number().int().positive().nullable(),
-  entryId: UuidSchema.nullable(),
-});
-export const LeaderboardUpdateMessageSchema = message("leaderboard.update", {
-  entries: z.array(LeaderboardEntrySchema).max(LEADERBOARD_SIZE),
-  highlightEntryId: UuidSchema.nullable(),
-});
 /** The full settings, sent after any change. */
 export const SettingsBroadcastMessageSchema = message("settings.update", {
   settingsVersion: z.number().int().nonnegative(),
@@ -311,13 +260,7 @@ export const ErrorMessageSchema = message("error", {
 export const ServerMessageSchema = z.discriminatedUnion("type", [
   WelcomeMessageSchema,
   StationSnapshotMessageSchema,
-  SessionReadyMessageSchema,
-  SessionStartMessageSchema,
-  SessionAbortMessageSchema,
-  ResultAckMessageSchema,
-  LeaderboardUpdateMessageSchema,
   SettingsBroadcastMessageSchema,
-  GameStateMessageSchema,
   ErrorMessageSchema,
   PingMessageSchema,
   PongMessageSchema,
@@ -328,27 +271,6 @@ export type ClientMessageType = ClientMessage["type"];
 export type ServerMessageType = ServerMessage["type"];
 export type ClientMessageOf<T extends ClientMessageType> = Extract<ClientMessage, { type: T }>;
 export type ServerMessageOf<T extends ServerMessageType> = Extract<ServerMessage, { type: T }>;
-
-/** Message types Unity sends and receives (the Rally contract in docs/PLAN.md). */
-export const UNITY_SENDS = [
-  "hello",
-  "game.state",
-  "game.result",
-  "device.status",
-  "ping",
-  "pong",
-] as const;
-export const UNITY_RECEIVES = [
-  "welcome",
-  "session.ready",
-  "session.start",
-  "session.abort",
-  "leaderboard.update",
-  "settings.update",
-  "result.ack",
-  "ping",
-  "pong",
-] as const;
 
 // ---------------------------------------------------------------------------------------------
 // Parsing
@@ -429,22 +351,13 @@ export const stationMessageSchemas = {
     "game.abort": GameAbortMessageSchema,
     "game.replay": GameReplayMessageSchema,
     "settings.update": SettingsSetMessageSchema,
-    "game.state": GameStateMessageSchema,
-    "game.result": GameResultMessageSchema,
-    "device.status": DeviceStatusMessageSchema,
     ping: PingMessageSchema,
     pong: PongMessageSchema,
   },
   server: {
     welcome: WelcomeMessageSchema,
     "station.snapshot": StationSnapshotMessageSchema,
-    "session.ready": SessionReadyMessageSchema,
-    "session.start": SessionStartMessageSchema,
-    "session.abort": SessionAbortMessageSchema,
-    "result.ack": ResultAckMessageSchema,
-    "leaderboard.update": LeaderboardUpdateMessageSchema,
     "settings.update": SettingsBroadcastMessageSchema,
-    "game.state": GameStateMessageSchema,
     error: ErrorMessageSchema,
     ping: PingMessageSchema,
     pong: PongMessageSchema,

@@ -44,11 +44,24 @@ describe("parseMessage", () => {
       parseMessage(
         {
           v: 1,
-          type: "session.ready",
+          type: "welcome",
           id: newUuid(),
-          sessionId,
-          player: { displayName },
+          station: "rally",
           settingsVersion: 1,
+          settings: {
+            station: "rally",
+            countdownMs: 3000,
+            resultMs: 6000,
+            leaderboardMs: 10000,
+            panelLockoutMs: 60,
+            rateWindowMs: 2000,
+            startRequiredHz: 2,
+            rampHzPerS: 0.05,
+            staminaMs: 1500,
+            maxDurationMs: 90000,
+          },
+          leaderboard: [],
+          session: { sessionId, player: { displayName }, settingsVersion: 1, startedAt: null },
         },
         "server",
       ).ok;
@@ -69,8 +82,8 @@ describe("parseMessage", () => {
 
   it("checks the direction", () => {
     const id = newUuid();
-    expect(parseMessage({ v: 1, type: "session.start", id, sessionId }, "server").ok).toBe(true);
-    expect(parseMessage({ v: 1, type: "session.start", id, sessionId }, "client").ok).toBe(false);
+    expect(parseMessage({ v: 1, type: "game.play", id, sessionId }, "client").ok).toBe(true);
+    expect(parseMessage({ v: 1, type: "game.play", id, sessionId }, "server").ok).toBe(false);
   });
 
   it("tells ambassador settings.update from the server broadcast", () => {
@@ -92,9 +105,11 @@ describe("parseMessage", () => {
 
 describe("makeMessage", () => {
   it("adds v and an id", () => {
-    const message = makeMessage<ServerMessageOf<"session.start">>({
-      type: "session.start",
-      sessionId,
+    const message = makeMessage<ServerMessageOf<"error">>({
+      type: "error",
+      replyTo: sessionId,
+      code: "stale_session",
+      message: "That player is no longer queued.",
     });
     expect(message.v).toBe(1);
     expect(parseMessage(message, "server").ok).toBe(true);
@@ -115,5 +130,27 @@ describe("settings", () => {
       calibrationOffsetMs: 2,
     });
     expect(result.success).toBe(false);
+  });
+
+  it("accepts an optional event start date, and rejects a malformed one", () => {
+    const base = {
+      station: "precision",
+      countdownMs: 3000,
+      resultMs: 5000,
+      leaderboardMs: 10000,
+      speedMps: 3,
+      zoneMm: 150,
+      pauseMinMs: 600,
+      pauseMaxMs: 1800,
+      calibrationOffsetMs: 2,
+    };
+    expect(StationSettingsSchema.safeParse(base).success).toBe(true);
+    expect(StationSettingsSchema.safeParse({ ...base, eventStartDate: null }).success).toBe(true);
+    expect(StationSettingsSchema.safeParse({ ...base, eventStartDate: "2027-01-12" }).success).toBe(
+      true,
+    );
+    expect(StationSettingsSchema.safeParse({ ...base, eventStartDate: "12/01/2027" }).success).toBe(
+      false,
+    );
   });
 });

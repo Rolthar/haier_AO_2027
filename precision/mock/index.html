@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Precision mock panel</title>
+    <style>
+      body {
+        margin: 0;
+        font-family: system-ui, sans-serif;
+        background: #111;
+        color: #eee;
+        display: flex;
+        gap: 32px;
+        padding: 24px;
+        min-height: 100vh;
+        box-sizing: border-box;
+      }
+      .col {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+      #press {
+        width: 220px;
+        height: 220px;
+        border-radius: 50%;
+        border: 10px solid #700;
+        background: #e31d2b;
+        color: #fff;
+        font-size: 28px;
+        font-weight: 800;
+        cursor: pointer;
+        user-select: none;
+        touch-action: none;
+      }
+      #press:active {
+        background: #a0101b;
+      }
+      canvas {
+        background: #000;
+        border: 1px solid #333;
+      }
+      #log {
+        font-family: ui-monospace, monospace;
+        font-size: 13px;
+        white-space: pre;
+        max-height: 60vh;
+        overflow: auto;
+        color: #9c9;
+      }
+      a {
+        color: #9bd;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="col">
+      <canvas id="strip" width="24" height="576" title="Simulated strip, 2 px per LED"></canvas>
+    </div>
+    <div class="col">
+      <h1>Precision mock panel</h1>
+      <p>
+        Open the <a id="amb" href="http://localhost:8080/" target="_blank">ambassador page</a> (station server, port
+        8080) and the <a href="/" target="_blank">TV page</a>. The strip on the left simulates the
+        LEDs from the commands the server sends (browser timing, so expect a few ms of error).
+      </p>
+      <button id="press" type="button">PRESS</button>
+      <p>Keyboard: space.</p>
+      <div id="log"></div>
+    </div>
+    <script>
+      // Same geometry as src/judge.ts and firmware/logic.py.
+      const LEDS = 288;
+      const PITCH_MM = 1000 / 144;
+      const RUN_MM = (LEDS - 1) * PITCH_MM;
+      const canvas = document.getElementById("strip");
+      const g = canvas.getContext("2d");
+      const logEl = document.getElementById("log");
+      let mode = { type: "attract", since: performance.now() };
+      let zoneMm = 150;
+
+      function log(text) {
+        logEl.textContent = `${new Date().toLocaleTimeString()} ${text}\n${logEl.textContent}`;
+      }
+
+      function led(i, color) {
+        // LED 0 is at the bottom of the strip.
+        g.fillStyle = color;
+        g.fillRect(0, (LEDS - 1 - i) * 2, canvas.width, 2);
+      }
+
+      function draw(now) {
+        g.fillStyle = "#000";
+        g.fillRect(0, 0, canvas.width, canvas.height);
+        const zoneLeds = Math.min(LEDS, Math.max(1, Math.ceil((zoneMm * 144) / 1000)));
+        const t = now - mode.since;
+        if (mode.type === "attract") {
+          const head = Math.floor((t / 8) % (LEDS * 2));
+          const pos = head < LEDS ? head : LEDS * 2 - head - 1;
+          for (let k = 0; k < 12; k++) led(pos - k, `rgba(40,120,255,${1 - k / 12})`);
+        } else {
+          for (let i = 0; i < zoneLeds; i++) led(i, "#600");
+        }
+        if (mode.type === "launch") {
+          const pos = RUN_MM - (mode.speed * t) / 1000;
+          const i = Math.round(pos / PITCH_MM);
+          for (let k = 0; k < 4; k++) if (i + k >= 0 && i + k < LEDS) led(i + k, k ? "#888" : "#fff");
+        }
+        if (mode.type === "result" && Math.floor(t / 200) % 2 === 0 && t < 1200) {
+          const color = mode.ms < 0 ? "#f00" : mode.ms <= 10 ? "#fc0" : mode.ms <= 50 ? "#0f0" : "#f60";
+          for (let i = 0; i < zoneLeds; i++) led(i, color);
+        }
+        requestAnimationFrame(draw);
+      }
+      requestAnimationFrame(draw);
+
+      document.getElementById("amb").href = `${location.protocol}//${location.hostname}:8080/`;
+
+      function apply(line) {
+        const [cmd, a, b] = line.split(" ");
+        log(line);
+        const since = performance.now();
+        if (cmd === "LAUNCH") {
+          zoneMm = Number(b);
+          mode = { type: "launch", speed: Number(a), since };
+        } else if (cmd === "ATTRACT") mode = { type: Number(a) ? "attract" : "idle", since };
+        else if (cmd === "RESULT") mode = { type: "result", ms: Number(a), since };
+        else if (cmd === "IDLE") mode = { type: "idle", since };
+      }
+
+      // Poll the LED commands the game has sent (no WebSocket or SSE anywhere).
+      let next = null;
+      async function pollPlasma() {
+        try {
+          const res = await fetch(`/mock/plasma${next === null ? "" : `?after=${next}`}`);
+          const body = await res.json();
+          if (next !== null) for (const line of body.lines) apply(line);
+          next = body.next;
+        } catch {}
+        setTimeout(pollPlasma, 30);
+      }
+      pollPlasma();
+
+      const button = document.getElementById("press");
+      const post = (path) => fetch(`/mock/button/${path}`, { method: "POST" });
+      button.addEventListener("pointerdown", (e) => {
+        button.setPointerCapture(e.pointerId);
+        post("down");
+      });
+      button.addEventListener("pointerup", () => post("up"));
+      button.addEventListener("pointercancel", () => post("up"));
+      let spaceDown = false;
+      addEventListener("keydown", (e) => {
+        if (e.code === "Space" && !spaceDown) {
+          spaceDown = true;
+          e.preventDefault();
+          post("down");
+        }
+      });
+      addEventListener("keyup", (e) => {
+        if (e.code === "Space") {
+          spaceDown = false;
+          post("up");
+        }
+      });
+    </script>
+  </body>
+</html>

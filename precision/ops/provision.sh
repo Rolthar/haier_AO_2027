@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+# Provisions a Raspberry Pi 5 running Raspberry Pi OS Trixie (64-bit, desktop) as the Precision
+# station. Idempotent: safe to run again after a change. Run as root from this folder:
+#
+#   sudo ./provision.sh
+#
+# It installs packages and Node, creates the `haier` user and /data/precision, installs the udev
+# rule, the station and game services and the kiosk, sets auto-login, no screen blanking, the
+# saved portrait rotation (kanshi), clock-sync waiting and no Wi-Fi power saving. It does not
+# deploy the app (see README.md) or set the device token.
+set -euo pipefail
+
+NODE_VERSION="v24.22.3"
+APP_USER="haier"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+
+if [[ $EUID -ne 0 ]]; then
+  echo "Run as root: sudo $0" >&2
+  exit 1
+fi
+
+echo "== Packages"
+apt-get update
+apt-get install -y --no-install-recommends gpiod chromium curl kanshi rsync sqlite3 xz-utils
+
+echo "== Node ${NODE_VERSION}"
+if [[ "$(/opt/node/bin/node --version 2>/dev/null || true)" != "${NODE_VERSION}" ]]; then
+  tmp="$(mktemp -d)"
+  curl -fsSL "https://nodejs.org/dist/${NODE_VERSION}/node-${NODE_VERSION}-linux-arm64.tar.xz" \
+    -o "${tmp}/node.tar.xz"
+  rm -rf /opt/node
+  mkdir -p /opt/node
+  tar -xJf "${tmp}/node.tar.xz" -C /opt/node --strip-components=1
+  rm -rf "${tmp}"
+fi
+ln -sf /opt/node/bin/node /usr/local/bin/node
+ln -sf /opt/node/bin/npm /usr/local/bin/npm
+ln -sf /opt/node/bin/npx /usr/local/bin/npx
+ln -sf /opt/node/bin/corepack /usr/local/bin/corepack
+corepack enable --install-directory /usr/local/bin pnpm
+
+echo "== User ${APP_USER}"
+if ! id "${APP_USER}" >/dev/null 2>&1; then
+  adduser --disabled-password --gecos "Haier station" "${APP_USER}"
+fi
+usermod -aG gpio,dialout,video,render "${APP_USER}"
+mkdir -p /data/precision /opt/precision/releases /etc/haier
+chown -R "${APP_USER}:${APP_USER}" /data/precision /opt/precision
+touch /etc/haier/precision.env /etc/haier/precision-game.env
+chmod 600 /etc/haier/precision.env /etc/haier/precision-game.env
+
+echo "== udev rule for /dev/plasma"
+install -m 644 "${HERE}/99-plasma.rules" /etc/udev/rules.d/99-plasma.rules
+udevadm control --reload-rules
+udevadm trigger --subsystem-match=tty
+
+echo "== Station server and game services"
+install -m 644 "${HERE}/precision-station.service" /etc/systemd/system/precision-station.service
+install -m 644 "${HERE}/precision-game.service" /etc/systemd/system/precision-game.service
+systemctl daemon-reload
+systemctl enable precision-station.service precision-game.service
+
+echo "== Clock sync"
+# time-sync.target now waits for a real NTP sync. The station does not wait for it (it must run
+# with no internet); it shows clockSynced: false on /health and the iPad until the sync.
+systemctl enable systemd-timesyncd.service systemd-time-wait-sync.service
+
+echo "== Kiosk (user service, started from the labwc autostart)"
+home="$(getent passwd "${APP_USER}" | cut -d: -f6)"
+install -d -o "${APP_USER}" -g "${APP_USER}" "${home}/.config/systemd/user" "${home}/.config/labwc"
+install -m 644 -o "${APP_USER}" -g "${APP_USER}" "${HERE}/precision-kiosk.service" \
+  "${home}/.config/systemd/user/precision-kiosk.service"
+cat >"${home}/.config/labwc/autostart" <<'EOF'
+# Apply the saved display layout (portrait rotation) from ~/.config/kanshi/config.
+kanshi &
+# Precision kiosk: hand the Wayland session to systemd, then start the kiosk service.
+systemctl --user import-environment WAYLAND_DISPLAY XDG_RUNTIME_DIR XDG_SESSION_TYPE
+systemctl --user restart precision-kiosk.service &
+EOF
+chown "${APP_USER}:${APP_USER}" "${home}/.config/labwc/autostart"
+loginctl enable-linger "${APP_USER}"
+
+echo "== Desktop auto-login, no blanking"
+raspi-config nonint do_boot_behaviour B4
+raspi-config nonint do_blanking 1
+# Auto-login as the app user rather than the first user.
+if [[ -f /etc/lightdm/lightdm.conf ]]; then
+  sed -i "s/^#\?autologin-user=.*/autologin-user=${APP_USER}/" /etc/lightdm/lightdm.conf
+fi
+
+echo "== Wi-Fi power saving off"
+mkdir -p /etc/NetworkManager/conf.d
+cat >/etc/NetworkManager/conf.d/90-wifi-powersave-off.conf <<'EOF'
+[connection]
+wifi.powersave = 2
+EOF
+
+echo "== Volatile journal (spares the SD card)"
+mkdir -p /etc/systemd/journald.conf.d
+cat >/etc/systemd/journald.conf.d/90-volatile.conf <<'EOF'
+[Journal]
+Storage=volatile
+RuntimeMaxUse=64M
+EOF
+
+echo "Done. Deploy the app (README.md), set /etc/haier/precision.env, then reboot."

@@ -1,0 +1,6 @@
+# /etc/udev/rules.d/99-plasma.rules
+# The Plasma 2350 LED controller (Raspberry Pi vendor ID, the only RP2 device on the Precision Pi)
+# appears as /dev/plasma, so the spare board works on swap with no config change.
+SUBSYSTEM=="tty", ATTRS{idVendor}=="2e8a", SYMLINK+="plasma", MODE="0660", GROUP="dialout"
+# Keep USB autosuspend off for it.
+ACTION=="add", SUBSYSTEM=="usb", ATTR{idVendor}=="2e8a", TEST=="power/control", ATTR{power/control}="on"
