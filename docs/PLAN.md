@@ -35,7 +35,7 @@ The software architecture for the Haier Performance Lab (Australian Open 2027): 
 | Repo | One monorepo. pnpm workspaces (no Turborepo), TypeScript strict, Biome, Vitest, GitHub Actions |
 | Cloud | One Next.js 16 app on Vercel (Sydney, `syd1`), Supabase Postgres and Storage (Sydney, `ap-southeast-2`) |
 | Photo queue | A plain Postgres outbox table. Sent straight away after upload, and swept by a per-minute Vercel cron. No separate queue service |
-| SMS | ClickSend, with the sender ID "Haier" registered with ACMA. A dedicated ClickSend number is the fallback |
+| SMS | ClickSend, sent from Rootech's existing dedicated ClickSend number. No alphanumeric sender ID, so no ACMA registration |
 | Photo delivery | SMS link to a branded download page, **plus a QR code on the iPad** so the guest can scan it straight away. Email is cut |
 | Game stations | One shared station server: Node 24 LTS, Fastify, WebSocket, `better-sqlite3`, zod. It runs on the Precision Pi and, as a Windows service, on the Rally mini PC |
 | Ambassador and TV pages | One React + Vite front end, served by each station. Precision's TV is a web page; Rally's TV is Unity |
@@ -395,8 +395,10 @@ Staff reset is five taps in the top-right corner.
 
 **SMS (ClickSend).**
 
-- Register the sender ID "Haier" with ACMA through ClickSend. It must be done under Haier Australia's ABN and confirmed by Haier on ACMA Assist. Since 1 July 2026, unregistered names show as "Unverified".
-- Keep a dedicated ClickSend number ready as the fallback.
+- Sent from the **dedicated ClickSend number** already held. The ACMA SMS Sender ID Register applies to alphanumeric sender names, not to numbers, so there is no registration step.
+- Because the sender is a number, not a name, the message must start with "Haier:" so recipients know who it is from (the Spam Act also requires the sender to be identified). Save the number with a contact card on the download page, so guests can recognise it.
+- Guests can reply to a number. Set ClickSend to forward inbound replies to the ops inbox, and send an automatic reply such as "This number isn't monitored. For help, visit <privacy link>". Treat "STOP" as a request to send nothing more to that number.
+- A virtual AU number also delivers more reliably to international numbers than an alphanumeric name, which some countries rewrite or block.
 - Delivery receipts arrive on a webhook and are shown in admin.
 - Sending limits are enforced in the sweeper: at most 3 SMS per number per day, a daily total cap that pauses sending and alerts ops, and AU and NZ plus a short list of countries only.
 - ClickSend auto top-up is off.
@@ -483,7 +485,7 @@ One policy for all four activations. Haier's legal team signs it off; this is no
 - **Bump-in tests:**
   - 5G signal survey inside the closed container on both SIMs.
   - A power pull of the whole booth.
-  - SMS to Telstra, Optus and Vodafone handsets with the registered sender ID.
+  - SMS from the ClickSend number to Telstra, Optus and Vodafone handsets, checking the link isn't flagged as spam.
   - A 2-hour SIMs-out test with 50 photos.
   - A rehearsal where ambassadors handle injected faults using the runbook.
 
@@ -493,11 +495,11 @@ About 18 working days before Christmas plus 5 in January, so roughly 70 develope
 
 | Week | Build | Must land from others |
 |---|---|---|
-| W1, 30 Nov to 4 Dec | Repo and shared schemas, Vercel and Supabase projects, station server on a laptop with a keyboard "button", **Unity grey-box with keyboard input**, wrapper form plus mock game, photo capture on any Pi | **Parts ordered Monday** (strip and Plasma first; both are online-only). **ACMA sender ID started.** Domain registered. Contracts sent to Neon Badger. Mini PC spec questions answered |
+| W1, 30 Nov to 4 Dec | Repo and shared schemas, Vercel and Supabase projects, station server on a laptop with a keyboard "button", **Unity grey-box with keyboard input**, wrapper form plus mock game, photo capture on any Pi | **Parts ordered Monday** (strip and Plasma first; both are online-only). Domain registered. Contracts sent to Neon Badger. Mini PC spec questions answered |
 | W2, 7 to 11 Dec | Strip test and MicroPython `LAUNCH`; photo end to end (Pi → cloud → SMS on a test sender); outbox and download page; **pad on the bench talking to Unity** | **Mini PC and pad at Rootech by 7 Dec.** Neon Badger tennis staging URL |
 | **Milestone 1, Fri 11 Dec** | Every activation works end to end on the bench, unpolished. Firmware time-box decision | Consent wording from Haier |
 | W3, 14 to 18 Dec | Admin and export, Precision tuning with real people, Rally difficulty curve, Windows hardening, wrapper against Neon Badger's first build | **Neon Badger Rally art drop 1** |
-| **Milestone 2, Fri 18 Dec** | **Feature freeze.** Anything unfinished moves to after the event | ACMA sender ID done, or the fallback number goes live |
+| **Milestone 2, Fri 18 Dec** | **Feature freeze.** Anything unfinished moves to after the event | SMS from the ClickSend number tested on all three networks |
 | W4, 21 to 23 Dec | Power-pull, SIMs-out and kiosk soak tests; router tested in a metal box; golden SD images | |
 | 24 Dec to 3 Jan | All stations left running on the bench as a 10-day soak test, watched over Tailscale | Neon Badger final art |
 | W5, 4 to 8 Jan | **Integrate final Rally art**, 100-game tennis soak, fix soak findings. **Code freeze Fri 8 Jan**, read-only root on, SD cards cloned | **Neon Badger final Rally and tennis builds by 6 Jan** |
@@ -537,7 +539,7 @@ There is no slack, so the feature freeze is firm.
 
 ## Actions this week
 
-1. **ACMA sender ID "Haier":** ask Haier who can complete ACMA Assist for Haier Australia's ABN, and whether "Haier" is already registered. Set up the fallback ClickSend number in parallel.
+1. **ClickSend:** set up the delivery-receipt webhook and the inbound-reply forwarding on the existing number, turn off auto top-up, and send test messages to Telstra, Optus and Vodafone phones.
 2. **Order parts on Monday**, including the [hardware additions](#changes-to-the-agreed-design). The strip and Plasma come first: both are online-only and their spares matter most.
 3. **Register the download domain** and point it at Vercel.
 4. **Neon Badger:**
@@ -560,7 +562,6 @@ There is no slack, so the feature freeze is firm.
 
 | By | Who | Decision |
 |---|---|---|
-| 3 Dec | Haier | Who completes the ACMA sender ID registration |
 | 5 Dec | Haier | Download domain |
 | 10 Dec | Haier legal | Sign off the [age and consent policy](#age-consent-and-data-policy), including "photos never used for marketing" |
 | 10 Dec | Haier | Is there a prize draw on the tennis bench? Marketing by email only? |
@@ -572,7 +573,7 @@ There is no slack, so the feature freeze is firm.
 
 | Risk | Mitigation |
 |---|---|
-| ACMA sender ID not approved in time (corporate sign-off over Christmas) | Start now. Fallback number ready by 18 Dec |
+| Carriers filtering SMS with links from a number as spam | Factual wording, "Haier:" prefix, a branded established domain (register it now), tests on all three networks. The QR code is a second route |
 | Rally is the critical path: Unity, Neon Badger art and the mini PC all have to land | Grey-box with keyboard this week; hardware by 7 Dec; firm art dates |
 | No spare dance pad (8 to 12 working days to replace from Europe) | Walk-up mode doesn't help here. Protect the cable; ask L-TEK for a spare controller board |
 | 5G in a steel container | External antennas, two carriers, early signal test, venue line asked about; photos queue safely and QR codes still work |
