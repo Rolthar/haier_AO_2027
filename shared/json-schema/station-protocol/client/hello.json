@@ -98,8 +98,7 @@
           "peakRate",
           "endedBy",
           "flags"
-        ],
-        "additionalProperties": false
+        ]
       }
     }
   },
@@ -111,6 +110,5 @@
     "station",
     "build",
     "protocol"
-  ],
-  "additionalProperties": false
+  ]
 }

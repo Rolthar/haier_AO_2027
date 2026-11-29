@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { E164Schema, IsoDateTimeSchema, UuidSchema } from "../src/common.ts";
+import { E164Schema, IsoDateTimeSchema, newUuid, UuidSchema } from "../src/common.ts";
 import {
+  EntriesBatchEnvelopeSchema,
   EntriesBatchRequestSchema,
+  EntriesBatchResponseSchema,
   HeartbeatRequestSchema,
   LinkTokenSchema,
   PhotoCommandRequestSchema,
@@ -18,9 +20,28 @@ const fixture = (name: string) => {
 
 describe("common rules", () => {
   it("accepts UUID v4 and v7 in either case", () => {
-    expect(UuidSchema.safeParse(crypto.randomUUID()).success).toBe(true);
+    expect(UuidSchema.safeParse(newUuid()).success).toBe(true);
     expect(UuidSchema.safeParse("019ad3c2-7b1e-7c3a-9f2e-3b5d8a1c4e60").success).toBe(true);
     expect(UuidSchema.safeParse("019AD3C2-7B1E-7C3A-9F2E-3B5D8A1C4E60").success).toBe(true);
+  });
+
+  it("parses UUIDs to lowercase so case variants are one key", () => {
+    expect(UuidSchema.parse("019AD3C2-7B1E-7C3A-9F2E-3B5D8A1C4E60")).toBe(
+      "019ad3c2-7b1e-7c3a-9f2e-3b5d8a1c4e60",
+    );
+  });
+
+  it("makes v4 UUIDs, also without crypto.randomUUID (plain HTTP pages)", () => {
+    expect(UuidSchema.safeParse(newUuid()).success).toBe(true);
+    const original = crypto.randomUUID;
+    try {
+      Object.defineProperty(crypto, "randomUUID", { value: undefined, configurable: true });
+      const id = newUuid();
+      expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+      expect(newUuid()).not.toBe(id);
+    } finally {
+      Object.defineProperty(crypto, "randomUUID", { value: original, configurable: true });
+    }
   });
 
   it("rejects other UUID versions and junk", () => {
@@ -73,7 +94,17 @@ describe("photo register", () => {
   it("refuses a phone number without the adult confirmation", () => {
     const result = PhotoRegisterRequestSchema.safeParse({ ...valid, adultConfirmed: false });
     expect(result.success).toBe(false);
-    expect(result.error?.issues[0]?.path).toEqual(["phoneE164"]);
+  });
+
+  it("lets a QR-only guest answer no to the age question", () => {
+    const { phoneE164: _, ...qrOnly } = valid;
+    const result = PhotoRegisterRequestSchema.safeParse({ ...qrOnly, adultConfirmed: false });
+    expect(result.success).toBe(true);
+  });
+
+  it("ignores unknown fields", () => {
+    const result = PhotoRegisterRequestSchema.safeParse({ ...valid, futureField: 1 });
+    expect(result.success).toBe(true);
   });
 
   it("requires a lowercase hex sha256 and a sane size", () => {
@@ -91,6 +122,15 @@ describe("photo commands", () => {
     expect(PhotoCommandRequestSchema.safeParse(body).success).toBe(false);
   });
 
+  it("requires the adult confirmation for fix_number", () => {
+    const body = fixture("photo-command-request--fix-number");
+    expect(PhotoCommandRequestSchema.safeParse({ ...body, adultConfirmed: false }).success).toBe(
+      false,
+    );
+    const { adultConfirmed: _, ...missing } = body;
+    expect(PhotoCommandRequestSchema.safeParse(missing).success).toBe(false);
+  });
+
   it("requires a number for fix_number", () => {
     const { phoneE164: _, ...body } = fixture("photo-command-request--fix-number");
     expect(PhotoCommandRequestSchema.safeParse(body).success).toBe(false);
@@ -99,7 +139,7 @@ describe("photo commands", () => {
 
 describe("photo status ids", () => {
   it("parses a comma separated list", () => {
-    const ids = [crypto.randomUUID(), crypto.randomUUID()];
+    const ids = [newUuid(), newUuid()];
     const result = parsePhotoStatusIds(` ${ids[0]}, ${ids[1]},`);
     expect(result.data).toEqual(ids);
   });
@@ -108,7 +148,7 @@ describe("photo status ids", () => {
     expect(parsePhotoStatusIds("").success).toBe(false);
     expect(parsePhotoStatusIds(null).success).toBe(false);
     expect(parsePhotoStatusIds("abc").success).toBe(false);
-    const many = Array.from({ length: 101 }, () => crypto.randomUUID()).join(",");
+    const many = Array.from({ length: 101 }, () => newUuid()).join(",");
     expect(parsePhotoStatusIds(many).success).toBe(false);
   });
 });
@@ -122,6 +162,36 @@ describe("tennis entries", () => {
       entries: [{ ...entry, adultConfirmed: false }],
     });
     expect(result.success).toBe(false);
+  });
+
+  it("needs a marketing opt-in or a prize-draw entry", () => {
+    const parse = (fields: Record<string, unknown>) =>
+      EntriesBatchRequestSchema.safeParse({ entries: [{ ...entry, ...fields }] }).success;
+    expect(parse({ consentMarketing: true })).toBe(true);
+    expect(parse({ consentMarketing: false, prizeDrawEntry: true })).toBe(true);
+    expect(parse({ consentMarketing: true, prizeDrawEntry: false })).toBe(true);
+    expect(parse({ consentMarketing: false })).toBe(false);
+    expect(parse({ consentMarketing: false, prizeDrawEntry: false })).toBe(false);
+  });
+
+  it("lets the cloud read ids from a batch with a bad entry", () => {
+    const badId = newUuid();
+    const bad = { ...entry, id: badId, email: "nope" };
+    expect(EntriesBatchRequestSchema.safeParse({ entries: [entry, bad] }).success).toBe(false);
+    const envelope = EntriesBatchEnvelopeSchema.parse({ entries: [entry, bad] });
+    expect(envelope.entries.map((e) => e.id)).toEqual([entry?.id, badId]);
+  });
+
+  it("reports rejected entries with a code", () => {
+    const id = newUuid();
+    expect(
+      EntriesBatchResponseSchema.safeParse({ stored: [], rejected: [{ id, code: "invalid" }] })
+        .success,
+    ).toBe(true);
+    expect(
+      EntriesBatchResponseSchema.safeParse({ stored: [], rejected: [{ id, code: "nope" }] })
+        .success,
+    ).toBe(false);
   });
 
   it("rejects an empty batch and a bad email", () => {

@@ -48,6 +48,5 @@
     "replyTo",
     "code",
     "message"
-  ],
-  "additionalProperties": false
+  ]
 }

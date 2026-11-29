@@ -27,6 +27,21 @@ describe("checkDisplayName", () => {
     "Annalise",
     "Bastian",
     "Hancock",
+    "Dick",
+    "Shitij",
+    "Shitika",
+    "Bích",
+    "Bich",
+    "Semen",
+    "Semenya",
+    "Rapee",
+    "Fuk",
+    "Fukuda",
+    "Dick Smith",
+    "Kas Hit",
+    "Tia Nus",
+    "Japan",
+    "Chloe",
   ])("accepts %s", (name) => {
     expect(checkDisplayName(name)).toEqual({ ok: true, name: normaliseDisplayName(name) });
   });
@@ -66,9 +81,33 @@ describe("checkDisplayName", () => {
     "w0g",
     "boong",
     "Abo",
+    "jap",
+    "gook",
+    "paki",
+    "spic",
+    "kunt",
+    "fcuk",
+    "phuck",
+    "hitler",
+    "nazi",
+    "hoe",
+    "mong",
+    "nonce",
+    "F u c k",
+    "F-u-c-k",
+    "\u017Fhit",
+    "Dickhead",
   ])("rejects %j as profanity", (name) => {
     const result = checkDisplayName(name);
     expect(result).toMatchObject({ ok: false, reason: "profanity" });
+  });
+
+  it("counts length in code points", () => {
+    expect(checkDisplayName("Zoë Nguyễn12").ok).toBe(true);
+  });
+
+  it("normalises the long s", () => {
+    expect(normaliseDisplayName("Ro\u017Fie")).toBe("Rosie");
   });
 
   it("allows exactly 12 characters", () => {

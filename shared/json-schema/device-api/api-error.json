@@ -25,12 +25,10 @@
       "required": [
         "code",
         "message"
-      ],
-      "additionalProperties": false
+      ]
     }
   },
   "required": [
     "error"
-  ],
-  "additionalProperties": false
+  ]
 }

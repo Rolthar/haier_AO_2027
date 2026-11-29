@@ -32,8 +32,14 @@
           },
           "displayName": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 12
+            "allOf": [
+              {
+                "pattern": "^[\\p{L}\\p{M}0-9 '-]{1,12}$"
+              },
+              {
+                "pattern": "[\\p{L}0-9]"
+              }
+            ]
           },
           "score": {
             "type": "number",
@@ -51,8 +57,7 @@
           "displayName",
           "score",
           "playedAt"
-        ],
-        "additionalProperties": false
+        ]
       }
     },
     "highlightEntryId": {
@@ -73,6 +78,5 @@
     "id",
     "entries",
     "highlightEntryId"
-  ],
-  "additionalProperties": false
+  ]
 }

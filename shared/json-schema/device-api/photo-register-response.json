@@ -50,8 +50,7 @@
         "phoneMasked",
         "linkActive",
         "updatedAt"
-      ],
-      "additionalProperties": false
+      ]
     },
     "upload": {
       "anyOf": [
@@ -81,8 +80,7 @@
             "token",
             "path",
             "expiresAt"
-          ],
-          "additionalProperties": false
+          ]
         },
         {
           "type": "null"
@@ -93,6 +91,5 @@
   "required": [
     "status",
     "upload"
-  ],
-  "additionalProperties": false
+  ]
 }

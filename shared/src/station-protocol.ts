@@ -10,10 +10,20 @@
  * - Unity keeps an unacknowledged `game.result` and resends it (also inside `hello`) until it gets
  *   `result.ack`. The server treats results as idempotent by `sessionId`.
  * - Either side sends `ping` every 2 s and answers `pong`; a link is dead after 6 s of silence.
- * - Receivers ignore message types they do not know, so new types can be added within v1.
+ * - Receivers ignore message types they do not know (`parseMessage` reports `unknown_type`) and
+ *   fields they do not know, so new types and optional fields can be added within v1. The JSON
+ *   Schema export allows extra properties for the same reason.
  */
 import { z } from "zod";
-import { IsoDateTimeSchema, StationIdSchema, UuidSchema } from "./common.ts";
+import {
+  DisplayNameSchema,
+  IsoDateTimeSchema,
+  newUuid,
+  StationIdSchema,
+  UuidSchema,
+} from "./common.ts";
+
+export { DisplayNameSchema };
 
 export const STATION_PROTOCOL_VERSION = 1;
 export const PING_INTERVAL_MS = 2_000;
@@ -32,9 +42,6 @@ export const StationStateSchema = z.enum([
   "leaderboard",
 ]);
 export type StationState = z.infer<typeof StationStateSchema>;
-
-/** A display name as it reaches the wire. Normalise and check it with `checkDisplayName` first. */
-export const DisplayNameSchema = z.string().min(1).max(12);
 
 export const PlayerSchema = z.object({ displayName: DisplayNameSchema });
 export type Player = z.infer<typeof PlayerSchema>;
@@ -80,6 +87,10 @@ const timingSettings = {
   leaderboardMs: z.number().int().min(0).max(120_000),
 };
 
+/**
+ * Precision settings. `pauseMinMs <= pauseMaxMs` is checked by zod only (on the station server
+ * and the settings page); JSON Schema cannot compare two fields, so it is not in the export.
+ */
 export const PrecisionSettingsSchema = z
   .object({
     station: z.literal("precision"),
@@ -344,9 +355,22 @@ export const UNITY_RECEIVES = [
 
 export type Direction = "client" | "server";
 
+/**
+ * Why a frame was refused. `unknown_type` means a well-formed object whose `type` this version
+ * does not know: receivers should ignore it silently (it may come from a newer peer).
+ */
+export type ParseFailure = "invalid_json" | "unknown_type" | "invalid";
+
 export type ParseResult<M> =
   | { ok: true; message: M }
-  | { ok: false; error: string; issues?: z.core.$ZodIssue[] };
+  | {
+      ok: false;
+      reason: ParseFailure;
+      error: string;
+      /** The `type` field, when the frame had one. */
+      type?: string;
+      issues?: z.core.$ZodIssue[];
+    };
 
 /**
  * Parses one WebSocket frame. `from` is the side that sent it: the server parses with
@@ -367,20 +391,33 @@ export function parseMessage(
     try {
       value = JSON.parse(data);
     } catch {
-      return { ok: false, error: "Not valid JSON" };
+      return { ok: false, reason: "invalid_json", error: "Not valid JSON" };
     }
+  }
+  const type =
+    typeof value === "object" && value !== null && "type" in value && typeof value.type === "string"
+      ? value.type
+      : undefined;
+  if (type !== undefined && !Object.hasOwn(stationMessageSchemas[from], type)) {
+    return { ok: false, reason: "unknown_type", error: `Unknown message type "${type}"`, type };
   }
   const schema = from === "client" ? ClientMessageSchema : ServerMessageSchema;
   const result = schema.safeParse(value);
   if (result.success) return { ok: true, message: result.data };
-  return { ok: false, error: z.prettifyError(result.error), issues: result.error.issues };
+  return {
+    ok: false,
+    reason: "invalid",
+    error: z.prettifyError(result.error),
+    ...(type === undefined ? {} : { type }),
+    issues: result.error.issues,
+  };
 }
 
 /** Builds a message with `v` and a fresh `id`. Pass an `id` to override it (tests). */
 export function makeMessage<M extends ClientMessage | ServerMessage>(
   body: Omit<M, "v" | "id"> & { id?: string },
 ): M {
-  return { v: STATION_PROTOCOL_VERSION, id: crypto.randomUUID(), ...body } as M;
+  return { v: STATION_PROTOCOL_VERSION, id: newUuid(), ...body } as M;
 }
 
 /** Message schemas by direction and type. Used for the JSON Schema export and the fixtures. */
