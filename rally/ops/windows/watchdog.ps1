@@ -10,9 +10,9 @@
   The loop, every 500 ms:
     - Unity is not running (exited or crashed): start it again, so it is back within 2 s.
     - Unity's window has not responded for HangSeconds: kill it (the next pass restarts it).
-    - The station's /health says the game has not been in touch for SilentSeconds while the
-      station is idle: kill it. Only checked while the station is idle, because the game makes
-      no requests during a rally and on its result screens. Skipped if the station is down.
+    - The station's /health says gameConnected = false (no /game request in the last 3 s) for
+      SilentSeconds (30) in a row while the station is idle: kill it. Only checked while the
+      station is idle, because the game makes no requests during a rally and on its result screens. Skipped if the station is down.
     - More than 5 restarts in 5 minutes: wait 10 s between restarts (and open FallbackUrl in
       Edge kiosk mode, if one is set), so a broken build does not spin the CPU.
 

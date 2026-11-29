@@ -28,18 +28,6 @@ namespace Rootech.Rally.Tests
         }
 
         [Fact]
-        public void ReadsLeaderboardEntriesAndKeepsDatesAsText()
-        {
-            var message = StationJson.Deserialize<JObject>(Fixture("station-protocol", "server", "leaderboard.update.json"));
-            var entries = StationJson.Deserialize<List<LeaderboardEntry>>(message["entries"].ToString());
-            Assert.NotEmpty(entries);
-            Assert.Equal(1, entries[0].Rank);
-            Assert.Equal("Sam", entries[0].DisplayName);
-            Assert.Equal(38250, entries[0].Score);
-            Assert.Equal("2027-01-20T02:01:00.000Z", entries[0].PlayedAt);
-        }
-
-        [Fact]
         public void ReadsASessionResponseAndIgnoresUnknownFields()
         {
             const string json = @"{""session"":{""id"":""019ad3c2-7b1e-7c3a-9f2e-3b5d8a1c4e60"",
@@ -52,43 +40,68 @@ namespace Rootech.Rally.Tests
             Assert.Null(StationJson.Deserialize<GameSessionResponse>(@"{""session"":null,""leaderboard"":[]}").Session);
         }
 
-        [Fact]
-        public void WritesTheResultBodyTheStationExpects()
+        private static string GameApiFixture(string name) => Fixture("game-api", name + ".json");
+
+        /// <summary>Every file in shared/fixtures/game-api, by its schema (the part before "--").</summary>
+        public static IEnumerable<object[]> GameApiFixtures() =>
+            Directory.GetFiles(Paths.Repo("shared", "fixtures", "game-api"), "*.json")
+                .Select(f => new object[] { Path.GetFileNameWithoutExtension(f) });
+
+        [Theory]
+        [MemberData(nameof(GameApiFixtures))]
+        public void ReadsEveryGameApiFixture(string name)
         {
-            var json = JObject.Parse(StationJson.Serialize(new GameResultRequest { Score = 38250, Outcome = RallyOutcome.Cap }));
-            Assert.Equal(38250, (double)json["score"]);
-            Assert.Equal("cap", (string)json["outcome"]);
-            Assert.Equal(2, json.Count);
+            var text = GameApiFixture(name);
+            var raw = StationJson.Deserialize<JObject>(text);
+            switch (name.Split(new[] { "--" }, System.StringSplitOptions.None)[0])
+            {
+                case "session-response":
+                    var session = StationJson.Deserialize<GameSessionResponse>(text);
+                    Assert.Equal(raw["leaderboard"].Count(), session.Leaderboard.Count);
+                    if (raw["session"].Type == JTokenType.Null) Assert.Null(session.Session);
+                    else
+                    {
+                        Assert.Equal((string)raw["session"]["id"], session.Session.Id);
+                        Assert.Equal((string)raw["session"]["player"]["displayName"], session.Session.Player.DisplayName);
+                        Assert.Equal((string)raw["session"]["settings"]["station"], session.Session.Settings.Station);
+                        Assert.Equal((int)raw["session"]["settings"]["countdownMs"], session.Session.Settings.CountdownMs);
+                    }
+                    Assert.Equal((string)raw["leaderboard"][0]["playedAt"], session.Leaderboard[0].PlayedAt);
+                    break;
+                case "start-response":
+                    Assert.True((bool)raw["ok"]);
+                    break;
+                case "result-request":
+                    var request = StationJson.Deserialize<GameResultRequest>(text);
+                    Assert.Equal((string)raw["outcome"], request.Outcome);
+                    Assert.Equal((double?)raw["score"], request.Score);
+                    break;
+                case "result-response":
+                    var response = StationJson.Deserialize<GameResultResponse>(text);
+                    Assert.Equal((int?)raw["rank"], response.Rank);
+                    Assert.Equal((string)raw["entryId"], response.EntryId);
+                    Assert.Equal(raw["leaderboard"].Count(), response.Leaderboard.Count);
+                    break;
+                case "error":
+                    var error = StationJson.Deserialize<GameError>(text);
+                    Assert.Equal((string)raw["reason"], error.Reason);
+                    Assert.False(string.IsNullOrEmpty(error.Message));
+                    break;
+                default:
+                    throw new Xunit.Sdk.XunitException("No C# type for fixture " + name);
+            }
         }
 
-        /// <summary>
-        /// The game API fixtures (shared/fixtures/game-api) arrive with the station server branch.
-        /// Until then there is nothing to read and this passes trivially.
-        /// </summary>
         [Fact]
-        public void ReadsEveryGameApiFixture()
+        public void TheRallyResultFixtureIsWhatTheGameSends()
         {
-            var dir = Paths.Repo("shared", "fixtures", "game-api");
-            if (!Directory.Exists(dir)) return;
-            foreach (var file in Directory.GetFiles(dir, "*.json"))
-            {
-                var text = File.ReadAllText(file);
-                var obj = JObject.Parse(text);
-                if (obj.ContainsKey("session"))
-                {
-                    var r = StationJson.Deserialize<GameSessionResponse>(text);
-                    Assert.NotNull(r.Leaderboard);
-                    if (r.Session != null) Assert.False(string.IsNullOrEmpty(r.Session.Id), file);
-                }
-                else if (obj.ContainsKey("rank"))
-                {
-                    Assert.NotNull(StationJson.Deserialize<GameResultResponse>(text).Leaderboard);
-                }
-                else if (obj.ContainsKey("score") && obj.ContainsKey("outcome"))
-                {
-                    Assert.False(string.IsNullOrEmpty(StationJson.Deserialize<GameResultRequest>(text).Outcome), file);
-                }
-            }
+            var expected = StationJson.Deserialize<JObject>(GameApiFixture("result-request--rally"));
+            var sent = StationJson.Deserialize<JObject>(StationJson.Serialize(
+                new GameResultRequest { Score = 38250, Outcome = RallyOutcome.TooSlow }));
+            Assert.Equal(expected.Properties().Select(p => p.Name).OrderBy(n => n),
+                sent.Properties().Select(p => p.Name).OrderBy(n => n));
+            Assert.Equal((string)expected["outcome"], (string)sent["outcome"]);
+            Assert.Equal((double)expected["score"], (double)sent["score"]);
         }
     }
 }

@@ -47,7 +47,11 @@ leaderboard; the game owns what happens in a rally. The game makes three local H
 | `POST /game/session/{id}/start` | once, for a new session | 200, or 409 if the docent aborted it |
 | `POST /game/session/{id}/result` with `{score, outcome}` | when the rally ends | `{rank, entryId, leaderboard}`, or 409 if the docent aborted it |
 
-`score` is how long the player lasted, in ms. `outcome` is `"too_slow"` or `"cap"`.
+`score` is how long the player lasted, in ms. `outcome` is `"too_slow"` or `"cap"`; both carry a score.
+`GET /game/session` returns a session only once the docent has pressed Play, and keeps returning
+it while it is playing; the poller starts each session once and ignores the repeats. The shapes
+are defined in `shared/src/game-api.ts`, with JSON Schema in `shared/json-schema/game-api/` and
+sample messages in `shared/fixtures/game-api/` (the C# tests read every one).
 
 `StationPoller` does all of this on a background task, so a slow or missing station never
 blocks a frame. Requests time out after 2 s. When the station is down it retries after 0.5, 1, 2,

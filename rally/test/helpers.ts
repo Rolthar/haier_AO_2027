@@ -7,9 +7,9 @@ import {
   type ServerMessageOf,
   type ServerMessageType,
 } from "@haier/shared";
-import type { StationConfig } from "@haier/station-server";
+import type { Station, StationConfig } from "@haier/station-server";
 import pino from "pino";
-import { createRallyStation, type RallyStation } from "../src/app.ts";
+import { createRallyStation } from "../src/app.ts";
 import { DEFAULT_SETTINGS } from "../src/settings.ts";
 
 export const silentLog = pino({ level: "silent" });
@@ -18,7 +18,7 @@ export const silentLog = pino({ level: "silent" });
 export const testSettings: RallySettings = { ...DEFAULT_SETTINGS, resultMs: 50, leaderboardMs: 50 };
 
 export async function startRally(config: Partial<StationConfig> = {}): Promise<{
-  rally: RallyStation;
+  rally: Station;
   http: string;
   ws: string;
   port: number;
@@ -29,7 +29,7 @@ export async function startRally(config: Partial<StationConfig> = {}): Promise<{
     defaultSettings: testSettings,
     uiDir: null,
   });
-  const http = await rally.station.listen();
+  const http = await rally.listen();
   return { rally, http, ws: http.replace(/^http/, "ws"), port: Number(new URL(http).port) };
 }
 

@@ -1,10 +1,11 @@
-// The station's game API, as Unity sees it. Matches the JSON in @haier/shared (game-api) and the
-// station protocol's RallySettings and LeaderboardEntry schemas. Unknown fields are ignored, so
-// the station can add optional fields without breaking the game.
+// The station's game API, as Unity sees it. Matches shared/src/game-api.ts and its JSON Schema
+// (shared/json-schema/game-api) and fixtures (shared/fixtures/game-api). Unknown fields are
+// ignored, so the station can add optional fields without breaking the game.
 //
-//   GET  /game/session               -> GameSessionResponse
-//   POST /game/session/{id}/start    -> 200, or 409 if the session was aborted
-//   POST /game/session/{id}/result   GameResultRequest -> GameResultResponse, or 409 if aborted
+//   GET  /game/session               -> GameSessionResponse (a session only after the docent presses
+//                                       Play, and for as long as it is playing)
+//   POST /game/session/{id}/start    -> 200 {ok: true}, also on a repeat; 409 GameError if aborted
+//   POST /game/session/{id}/result   GameResultRequest -> GameResultResponse; 409 GameError if aborted
 using System.Collections.Generic;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Serialization;
@@ -18,6 +19,8 @@ namespace Rootech.Rally
         [JsonProperty("countdownMs")] public int CountdownMs = 3000;
         [JsonProperty("resultMs")] public int ResultMs = 6000;
         [JsonProperty("leaderboardMs")] public int LeaderboardMs = 10000;
+        /// <summary>First day of the event (yyyy-mm-dd), or null. Not used by the game.</summary>
+        [JsonProperty("eventStartDate")] public string EventStartDate;
         /// <summary>Ignore a second press of the same panel within this time (bounce).</summary>
         [JsonProperty("panelLockoutMs")] public int PanelLockoutMs = 60;
         /// <summary>The step rate is measured over this sliding window.</summary>
@@ -37,11 +40,12 @@ namespace Rootech.Rally
         [JsonProperty("displayName")] public string DisplayName;
     }
 
-    /// <summary>A session the docent started (or queued) for the game to play.</summary>
+    /// <summary>A session the docent started for the game to play.</summary>
     public sealed class GameSession
     {
         [JsonProperty("id")] public string Id;
         [JsonProperty("player")] public Player Player;
+        /// <summary>The settings this session is played under (Station is "rally" for Rally).</summary>
         [JsonProperty("settings")] public RallySettings Settings;
     }
 
@@ -64,7 +68,7 @@ namespace Rootech.Rally
         [JsonProperty("leaderboard")] public List<LeaderboardEntry> Leaderboard = new List<LeaderboardEntry>();
     }
 
-    /// <summary>How a rally ended, as the result's <c>outcome</c>.</summary>
+    /// <summary>How a rally ended, as the result's <c>outcome</c>. Both carry a score.</summary>
     public static class RallyOutcome
     {
         public const string TooSlow = "too_slow";
@@ -73,10 +77,17 @@ namespace Rootech.Rally
 
     public sealed class GameResultRequest
     {
-        /// <summary>Rally: the duration in ms.</summary>
-        [JsonProperty("score")] public double Score;
+        /// <summary>Rally: the duration in ms. Null only for outcomes without a score (Precision).</summary>
+        [JsonProperty("score")] public double? Score;
         /// <summary><see cref="RallyOutcome"/>.</summary>
         [JsonProperty("outcome")] public string Outcome;
+    }
+
+    /// <summary>Any refusal: 409 "aborted" or "replaced", 404, 400, 403.</summary>
+    public sealed class GameError
+    {
+        [JsonProperty("reason")] public string Reason;
+        [JsonProperty("message")] public string Message;
     }
 
     public sealed class GameResultResponse

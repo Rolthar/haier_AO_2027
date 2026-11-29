@@ -1,29 +1,14 @@
 /**
  * The Rally station end to end: the real station server, an ambassador iPad on `/ws` and the mock
  * Unity client on the game API.
- *
- * PENDING: the `/game/session` routes are being added to the station server on its own branch.
- * Until that is merged here, the probe below finds no route and these tests are skipped; they run
- * by themselves once it lands.
  */
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Station } from "@haier/station-server";
 import { afterEach, describe, expect, it } from "vitest";
 import { MockUnity, type MockUnityOptions } from "../mock/mock-unity.ts";
-import type { RallyStation } from "../src/app.ts";
 import { Ambassador, startRally } from "./helpers.ts";
-
-async function gameApiAvailable(): Promise<boolean> {
-  const { rally, http } = await startRally();
-  try {
-    const res = await fetch(`${http}/game/session`);
-    return res.status !== 404;
-  } finally {
-    await rally.station.close();
-  }
-}
-const available = await gameApiAvailable();
 
 const steadyPlayer = { peakHz: 6.5, fatigueHzPerS: 0.05 };
 
@@ -38,7 +23,7 @@ async function station(config = {}) {
   const close = async () => {
     if (closed) return;
     closed = true;
-    await started.rally.station.close();
+    await started.rally.close();
   };
   cleanups.push(close);
   return { ...started, close };
@@ -77,118 +62,116 @@ async function queueAndPlay(amb: Ambassador, displayName: string): Promise<strin
   return sessionId;
 }
 
-function todayBoard(rally: RallyStation) {
-  return rally.station.core.snapshot().leaderboard.today;
+function todayBoard(rally: Station) {
+  return rally.core.snapshot().leaderboard.today;
 }
 
-describe.skipIf(!available)(
-  "Rally station with the mock Unity client (pending the game API)",
-  () => {
-    it("plays a full game started from the iPad", async () => {
-      const { ws, http, rally } = await station();
-      const mock = unity(http).start();
-      const amb = await ambassador(ws);
+describe("Rally station with the mock Unity client", () => {
+  it("plays a full game started from the iPad", async () => {
+    const { ws, http, rally } = await station();
+    const mock = unity(http).start();
+    const amb = await ambassador(ws);
 
-      const started = mock.waitFor("started");
-      const saved = mock.waitFor("resultSaved", () => true, 10_000);
-      const sessionId = await queueAndPlay(amb, "Sam");
-      const [session] = await started;
-      expect(session).toMatchObject({ id: sessionId, player: { displayName: "Sam" } });
-      await amb.next("station.snapshot", (m) => m.state === "playing");
+    const started = mock.waitFor("started");
+    const saved = mock.waitFor("resultSaved", () => true, 10_000);
+    const sessionId = await queueAndPlay(amb, "Sam");
+    const [session] = await started;
+    expect(session).toMatchObject({ id: sessionId, player: { displayName: "Sam" } });
+    await amb.next("station.snapshot", (m) => m.state === "playing");
 
-      const [result, response] = await saved;
-      expect(result.sessionId).toBe(sessionId);
-      expect(result.score).toBeGreaterThan(5000);
-      expect(response.rank).toBe(1);
-      expect(response.leaderboard[0]).toMatchObject({ displayName: "Sam", score: result.score });
+    const [result, response] = await saved;
+    expect(result.sessionId).toBe(sessionId);
+    expect(result.score).toBeGreaterThan(5000);
+    expect(response.rank).toBe(1);
+    expect(response.leaderboard[0]).toMatchObject({ displayName: "Sam", score: result.score });
 
-      const shown = await amb.next(
-        "station.snapshot",
-        (m) => m.lastResult?.sessionId === sessionId,
-      );
-      expect(shown.lastResult).toMatchObject({ outcome: "scored", score: result.score, rank: 1 });
-      expect(todayBoard(rally)).toHaveLength(1);
+    const shown = await amb.next("station.snapshot", (m) => m.lastResult?.sessionId === sessionId);
+    expect(shown.lastResult).toMatchObject({
+      outcome: result.outcome,
+      score: result.score,
+      rank: 1,
     });
+    expect(todayBoard(rally)).toHaveLength(1);
+  });
 
-    it("retries the result until the station is back", async () => {
-      const dataDir = mkdtempSync(join(tmpdir(), "rally-test-"));
-      cleanups.push(() => rmSync(dataDir, { recursive: true, force: true }));
-      const first = await station({ dataDir });
-      const mock = unity(first.http, { speed: 10 }).start();
-      const amb = await ambassador(first.ws);
-      const started = mock.waitFor("started");
-      const sessionId = await queueAndPlay(amb, "Alex");
-      await started;
+  it("retries the result until the station is back", async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "rally-test-"));
+    cleanups.push(() => rmSync(dataDir, { recursive: true, force: true }));
+    const first = await station({ dataDir });
+    const mock = unity(first.http, { speed: 10 }).start();
+    const amb = await ambassador(first.ws);
+    const started = mock.waitFor("started");
+    const sessionId = await queueAndPlay(amb, "Alex");
+    await started;
 
-      // The station restarts mid-rally. Unity finishes, keeps the result and retries.
-      await first.close();
-      const [result] = await mock.waitFor("finished", () => true, 10_000);
-      await mock.waitFor("request", (_m, path, status) => path.endsWith("/result") && !status);
-      const second = await station({ dataDir, port: first.port });
-      const [saved] = await mock.waitFor("resultSaved", () => true, 10_000);
-      expect(saved).toEqual(result);
-      expect(todayBoard(second.rally)[0]).toMatchObject({
-        displayName: "Alex",
-        score: result.score,
-      });
-      expect(sessionId).toBe(result.sessionId);
+    // The station restarts mid-rally. Unity finishes, keeps the result and retries.
+    await first.close();
+    const [result] = await mock.waitFor("finished", () => true, 10_000);
+    await mock.waitFor("request", (_m, path, status) => path.endsWith("/result") && !status);
+    const second = await station({ dataDir, port: first.port });
+    const [saved] = await mock.waitFor("resultSaved", () => true, 10_000);
+    expect(saved).toEqual(result);
+    expect(todayBoard(second.rally)[0]).toMatchObject({
+      displayName: "Alex",
+      score: result.score,
     });
+    expect(sessionId).toBe(result.sessionId);
+  });
 
-    it("handles Unity crashing mid-game: the docent aborts and replays", async () => {
-      const { ws, http, rally } = await station();
-      const mock = unity(http, { speed: 1 }).start();
-      const amb = await ambassador(ws);
-      const started = mock.waitFor("started");
-      const sessionId = await queueAndPlay(amb, "Jo");
-      await started;
+  it("handles Unity crashing mid-game: the docent aborts and replays", async () => {
+    const { ws, http, rally } = await station();
+    const mock = unity(http, { speed: 1 }).start();
+    const amb = await ambassador(ws);
+    const started = mock.waitFor("started");
+    const sessionId = await queueAndPlay(amb, "Jo");
+    await started;
 
-      mock.crash();
-      amb.send({ type: "game.abort", sessionId });
-      const after = await amb.next(
-        "station.snapshot",
-        (m) => m.state === "idle" && m.lastResult?.sessionId === sessionId,
-      );
-      expect(after.lastResult).toMatchObject({ outcome: "aborted", score: null });
-      expect(after.replay).toEqual({ displayName: "Jo" });
-      expect(todayBoard(rally)).toEqual([]);
+    mock.crash();
+    amb.send({ type: "game.abort", sessionId });
+    const after = await amb.next(
+      "station.snapshot",
+      (m) => m.state === "idle" && m.lastResult?.sessionId === sessionId,
+    );
+    expect(after.lastResult).toMatchObject({ outcome: "aborted", score: null });
+    expect(after.replay).toEqual({ displayName: "Jo" });
+    expect(todayBoard(rally)).toEqual([]);
 
-      // Unity comes back: the aborted rally is not resumed; Replay is a new session.
-      const restarted = unity(http);
-      const replayed = restarted.waitFor("started");
-      restarted.start();
-      amb.send({ type: "game.replay" });
-      const replaySession = await amb.next("station.snapshot", (m) => m.state === "ready");
-      amb.send({ type: "game.play", sessionId: replaySession.session?.sessionId });
-      const [session] = await replayed;
-      expect(session.player.displayName).toBe("Jo");
-      expect(session.id).not.toBe(sessionId);
-    });
+    // Unity comes back: the aborted rally is not resumed; Replay is a new session.
+    const restarted = unity(http);
+    const replayed = restarted.waitFor("started");
+    restarted.start();
+    amb.send({ type: "game.replay" });
+    const replaySession = await amb.next("station.snapshot", (m) => m.state === "ready");
+    amb.send({ type: "game.play", sessionId: replaySession.session?.sessionId });
+    const [session] = await replayed;
+    expect(session.player.displayName).toBe("Jo");
+    expect(session.id).not.toBe(sessionId);
+  });
 
-    it("sends a saved result after Unity restarts, and drops it if the session was aborted", async () => {
-      const dir = mkdtempSync(join(tmpdir(), "rally-test-"));
-      cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-      const pendingFile = join(dir, "pending.json");
-      const { ws, http, rally } = await station();
-      const amb = await ambassador(ws);
+  it("sends a saved result after Unity restarts, and drops it if the session was aborted", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "rally-test-"));
+    cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+    const pendingFile = join(dir, "pending.json");
+    const { ws, http, rally } = await station();
+    const amb = await ambassador(ws);
 
-      // Unity finished a rally, saved the result, and crashed before posting it.
-      const first = unity(http, { pendingFile }).start();
-      const started = first.waitFor("started");
-      const sessionId = await queueAndPlay(amb, "Kim");
-      await started;
-      const [result] = await first.waitFor("finished", () => true, 10_000);
-      first.crash();
-      // (It may have been posted already; then the repeat below is answered from the store.)
+    // Unity finished a rally, saved the result, and crashed before posting it.
+    const first = unity(http, { pendingFile }).start();
+    const started = first.waitFor("started");
+    const sessionId = await queueAndPlay(amb, "Kim");
+    await started;
+    const [result] = await first.waitFor("finished", () => true, 10_000);
+    first.crash();
+    // (It may have been posted already; then the repeat below is answered from the store.)
 
-      const restarted = unity(http, { pendingFile });
-      expect(restarted.pendingResults().map((r) => r.sessionId)).toEqual(
-        first.pendingResults().map((r) => r.sessionId),
-      );
-      restarted.start();
-      await amb.next("station.snapshot", (m) => m.lastResult?.sessionId === sessionId);
-      expect(todayBoard(rally)[0]).toMatchObject({ displayName: "Kim", score: result.score });
-      await new Promise((r) => setTimeout(r, 200));
-      expect(JSON.parse(readFileSync(pendingFile, "utf8"))).toEqual([]);
-    });
-  },
-);
+    const restarted = unity(http, { pendingFile });
+    expect(restarted.pendingResults().map((r) => r.sessionId)).toEqual(
+      first.pendingResults().map((r) => r.sessionId),
+    );
+    restarted.start();
+    await amb.next("station.snapshot", (m) => m.lastResult?.sessionId === sessionId);
+    expect(todayBoard(rally)[0]).toMatchObject({ displayName: "Kim", score: result.score });
+    await new Promise((r) => setTimeout(r, 200));
+    expect(JSON.parse(readFileSync(pendingFile, "utf8"))).toEqual([]);
+  });
+});

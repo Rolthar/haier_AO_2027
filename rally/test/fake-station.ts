@@ -1,12 +1,11 @@
 /**
- * A tiny stand-in for the station's game API (the three `/game` routes in `mock/game-api.ts`), so
+ * A tiny stand-in for the station's game API (`gameApiPaths` in `@haier/shared`), so
  * the mock Unity client's polling, retry and 409 handling can be tested on their own.
  */
 import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import type { LeaderboardEntry } from "@haier/shared";
-import { GameResultRequestSchema } from "../mock/game-api.ts";
+import { GameResultRequestSchema, type LeaderboardEntry } from "@haier/shared";
 import { testSettings } from "./helpers.ts";
 
 interface FakeSession {
@@ -118,7 +117,11 @@ export class FakeStation {
     }
     if (s.status !== "finished") {
       s.status = "finished";
-      this.results.push({ sessionId: s.id, ...parsed.data });
+      this.results.push({
+        sessionId: s.id,
+        outcome: parsed.data.outcome,
+        score: parsed.data.score ?? 0,
+      });
       if (this.current === s.id) this.current = null;
     }
     const board = this.leaderboard();

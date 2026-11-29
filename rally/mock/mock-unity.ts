@@ -1,6 +1,6 @@
 /**
  * A mock of the Rally Unity game, for demos and tests on any machine without Unity. It uses the
- * station's game API (see `game-api.ts`) exactly as the C# `StationPoller` does:
+ * station's game API (`gameApiPaths` in `@haier/shared`) exactly as the C# `StationPoller` does:
  *
  * - polls `GET /game/session` every 500 ms in attract mode, with a gentle backoff (0.5, 1, 2,
  *   then 5 s) while the station is down, and 2 s request timeouts;
@@ -16,18 +16,30 @@
 import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import type { LeaderboardEntry, RallySettings } from "@haier/shared";
-import { z } from "zod";
-import { RallyDifficulty, type RallyEnd, SIMULTANEOUS_MS, StepCounter } from "../src/rules.ts";
-import { DEFAULT_SETTINGS } from "../src/settings.ts";
 import {
   type GameResultResponse,
   GameResultResponseSchema,
   type GameSession,
   GameSessionResponseSchema,
-  type PendingResult,
-  PendingResultSchema,
-} from "./game-api.ts";
+  gameApiPaths,
+  type LeaderboardEntry,
+  type RallySettings,
+  UuidSchema,
+} from "@haier/shared";
+import { z } from "zod";
+import { RallyDifficulty, type RallyEnd, SIMULTANEOUS_MS, StepCounter } from "../src/rules.ts";
+import { DEFAULT_SETTINGS } from "../src/settings.ts";
+
+/** A result saved locally until the station answers 200 (saved) or 409 (aborted). */
+export const PendingResultSchema = z.object({
+  sessionId: UuidSchema,
+  score: z.number().nonnegative(),
+  outcome: z.enum(["too_slow", "cap"]),
+});
+export type PendingResult = z.infer<typeof PendingResultSchema>;
+
+/** A session with Rally settings. */
+export type RallySession = GameSession & { settings: RallySettings };
 
 export type MockPhase = "attract" | "countdown" | "playing" | "result" | "leaderboard";
 
@@ -66,7 +78,7 @@ export interface MockUnityOptions {
 export interface MockUnityEvents {
   phase: [MockPhase];
   /** `POST start` answered 200: the countdown is on. */
-  started: [GameSession];
+  started: [RallySession];
   /** `POST start` answered 409: the session was aborted. */
   rejected: [string];
   /** The rally ended and its result was saved locally. */
@@ -80,7 +92,7 @@ export interface MockUnityEvents {
 }
 
 interface Rally {
-  session: GameSession;
+  session: RallySession;
   player: SimPlayer;
   elapsedMs: number;
   counter: StepCounter;
@@ -120,7 +132,7 @@ export class MockUnity extends EventEmitter<MockUnityEvents> {
   private failures = 0;
   private phaseLeftMs = 0;
   private settings: RallySettings = DEFAULT_SETTINGS;
-  private countdownFor: GameSession | null = null;
+  private countdownFor: RallySession | null = null;
   private rally: Rally | null = null;
   /** Sessions already started or rejected, so a stale poll never starts one twice. */
   private readonly handled = new Set<string>();
@@ -241,7 +253,7 @@ export class MockUnity extends EventEmitter<MockUnityEvents> {
 
   /** Returns false if the station did not answer usefully, so the loop backs off. */
   private async pollSession(): Promise<boolean> {
-    const res = await this.request("GET", "/game/session");
+    const res = await this.request("GET", gameApiPaths.session);
     if (res?.status !== 200) return false;
     const parsed = GameSessionResponseSchema.safeParse(res.json);
     if (!parsed.success) {
@@ -249,10 +261,16 @@ export class MockUnity extends EventEmitter<MockUnityEvents> {
       return false;
     }
     this.leaderboard = parsed.data.leaderboard;
-    const session = parsed.data.session;
-    if (!session || this.handled.has(session.id) || this.phase !== "attract") return true;
+    const offered = parsed.data.session;
+    // The station keeps offering a session while it is playing; it is started only once.
+    if (!offered || this.handled.has(offered.id) || this.phase !== "attract") return true;
+    if (offered.settings.station !== "rally") {
+      this.log("ignoring a session for another station");
+      return true;
+    }
+    const session: RallySession = { ...offered, settings: offered.settings };
 
-    const path = `/game/session/${encodeURIComponent(session.id)}/start`;
+    const path = gameApiPaths.start(encodeURIComponent(session.id));
     const start = await this.request("POST", path);
     if (!start) return false;
     if (start.status === 409) {
@@ -273,7 +291,7 @@ export class MockUnity extends EventEmitter<MockUnityEvents> {
 
   private async postResult(result: PendingResult): Promise<boolean> {
     const { sessionId, score, outcome } = result;
-    const path = `/game/session/${encodeURIComponent(sessionId)}/result`;
+    const path = gameApiPaths.result(encodeURIComponent(sessionId));
     const res = await this.request("POST", path, { score, outcome });
     if (!res) return false;
     if (res.status === 409) {
@@ -328,7 +346,7 @@ export class MockUnity extends EventEmitter<MockUnityEvents> {
     return { peakHz: 5 + this.random() * 4, fatigueHzPerS: 0.02 + this.random() * 0.08 };
   }
 
-  private beginRally(session: GameSession): void {
+  private beginRally(session: RallySession): void {
     const s = session.settings;
     this.countdownFor = null;
     this.rally = {

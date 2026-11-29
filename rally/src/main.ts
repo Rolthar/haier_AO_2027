@@ -19,7 +19,7 @@ if (!process.env.APP_VERSION && existsSync(versionFile)) {
   process.env.APP_VERSION = readFileSync(versionFile, "utf8").trim();
 }
 
-const { station } = await createRallyStation();
+const station = await createRallyStation();
 const address = await station.listen();
 const port = new URL(address).port;
 station.log.info(

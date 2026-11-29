@@ -1,4 +1,4 @@
-export { createRallyStation, findUiDir, type RallyOptions, type RallyStation } from "./app.ts";
+export { createRallyStation, findUiDir, type RallyOptions } from "./app.ts";
 export {
   RallyDifficulty,
   type RallyEnd,

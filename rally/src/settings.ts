@@ -1,5 +1,6 @@
 /**
- * Rally default settings, stored as settings version 1 on first run. Every number can be changed
+ * Rally default settings, stored as settings version 1 on first run (they replace the station
+ * server's generic `RALLY_DEFAULTS`, which ramp too gently to make 40 s hard). Every number can be changed
  * live from the ambassador settings page; Unity gets them in `welcome` and `settings.update`.
  *
  * The curve: the required step rate starts at 2.5 steps/s and rises 0.125 steps/s every second,
@@ -15,6 +16,7 @@ export const DEFAULT_SETTINGS: RallySettings = {
   countdownMs: 3000,
   resultMs: 6000,
   leaderboardMs: 10_000,
+  eventStartDate: null,
   panelLockoutMs: 60,
   rateWindowMs: 2000,
   startRequiredHz: 2.5,

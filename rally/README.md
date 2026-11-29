@@ -1,13 +1,13 @@
 # Rally station
 
-The Rally station server for the Haier Performance Lab: the shared station server
-(`@haier/station-server`) with Rally's default settings, packaged as a Windows service for the
+The Rally station server for the Haier Performance Lab: the generic station server
+(`@haier/station-server`, `createStation({ station: "rally" })`) with Rally's settings, packaged as a Windows service for the
 mini PC. Unity, on the same PC, polls the station's local game API; the docent drives it from
 the ambassador iPad page.
 
 | Folder | What |
 |---|---|
-| `src/` | the station app: `settings.ts` (Rally defaults), `app.ts`, `main.ts`, and `rules.ts` (a TypeScript copy of the Unity step and difficulty rules) |
+| `src/` | `settings.ts` (Rally defaults), `app.ts` and `main.ts` (start the generic server with them), and `rules.ts` (a TypeScript copy of the Unity step and difficulty rules) |
 | `mock/` | a mock Unity game (Node) that uses the game API and plays simulated rallies |
 | `scripts/package.ts` | the esbuild package for Windows |
 | `service/rally-station.xml` | the WinSW service config |
@@ -35,9 +35,9 @@ pnpm --filter @haier/rally mock-unity --speed 4         # terminal 2: c = crash,
 
 `--pending data/pending.json` keeps unsaved results in a file, like Unity does.
 
-The game API routes (`/game/session`, `/start`, `/result`) come from the station server. Until
-that change is merged, the demo serves the ambassador page but the mock game only polls and
-backs off.
+The game API (`gameApiPaths` in `@haier/shared`: `GET /game/session`, `POST .../start`,
+`POST .../result`) is served by the generic station server; the Rally package is only its
+settings, the UI location and the Windows packaging.
 
 ## Settings
 
@@ -80,5 +80,6 @@ cd rally/unity/Tests/Rootech.Rally.Tests && dotnet test     # the C#, with the .
 - `mock-unity.test.ts`: the mock game against a fake game API: a full game, a result retried
   until 200, 409 handling, a result kept through a station outage and a Unity restart, and
   backoff while the station is down.
-- `station.test.ts`: the same against the real station server, with an ambassador on `/ws`.
-  **Skipped** until the station server's game API is merged (the test file probes for it).
+- `station.test.ts`: the real station server with an ambassador on `/ws`: a full game, a result
+  retried across a station restart, a Unity crash followed by the docent's abort and Replay, and a
+  saved result sent after Unity restarts.

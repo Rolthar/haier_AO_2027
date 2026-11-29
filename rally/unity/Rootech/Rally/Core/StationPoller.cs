@@ -210,8 +210,14 @@ namespace Rootech.Rally
             if (body == null) return false;
             if (body.Leaderboard != null) _leaderboard = body.Leaderboard;
             var session = body.Session;
+            // The station keeps returning a session while it is playing; it is started only once.
             if (session == null || string.IsNullOrEmpty(session.Id) || _handled.Contains(session.Id) || !_idle)
             {
+                return true;
+            }
+            if (session.Settings != null && session.Settings.Station != "rally")
+            {
+                Log("ignoring a session for the " + session.Settings.Station + " station");
                 return true;
             }
 
@@ -221,7 +227,7 @@ namespace Rootech.Rally
             if (start.Status == HttpStatusCode.Conflict)
             {
                 _handled.Add(session.Id);
-                Log("session " + session.Id + " was aborted");
+                Log("session " + session.Id + " was refused: " + Reason(start.Body));
                 _events.Enqueue(new StationEvent { Kind = StationEventKind.SessionRejected, SessionId = session.Id });
                 return true;
             }
@@ -248,7 +254,7 @@ namespace Rootech.Rally
             if (res.Status == HttpStatusCode.Conflict)
             {
                 _store.Remove(result.SessionId);
-                Log("result for " + result.SessionId + " dropped: the session was aborted");
+                Log("result for " + result.SessionId + " dropped: " + Reason(res.Body));
                 return true;
             }
             if (res.Status != HttpStatusCode.OK) return false;
@@ -306,6 +312,20 @@ namespace Rootech.Rally
                     return null;
                 }
             }
+        }
+
+        private static string Reason(string body)
+        {
+            try
+            {
+                var error = StationJson.Deserialize<GameError>(body);
+                if (error != null && error.Reason != null) return error.Reason;
+            }
+            catch (Exception)
+            {
+                // Not JSON: fall through.
+            }
+            return "409";
         }
 
         private void Log(string line)
