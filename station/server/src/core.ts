@@ -12,12 +12,12 @@
  * The core is transport-free: the server turns its `onChange` and `onSettings` into WebSocket
  * messages.
  */
-import { randomUUID } from "node:crypto";
 import {
   type ClientRole,
   checkDisplayName,
   type LastResult,
   type LeaderboardEntry,
+  newUuid,
   type Player,
   type ServerMessage,
   type Session,
@@ -279,7 +279,7 @@ export class StationCore {
     const playedAt = this.now();
     const saved = this.store.insertResult({
       sessionId,
-      entryId: randomUUID(),
+      entryId: newUuid(),
       displayName: stored.displayName,
       outcome: result.outcome,
       score: scored ? result.score : null,
@@ -350,7 +350,7 @@ export class StationCore {
 
   private createSession(displayName: string, walkUp: boolean): Session {
     const session: Session = {
-      sessionId: randomUUID(),
+      sessionId: newUuid(),
       player: { displayName },
       walkUp,
       settingsVersion: this.settingsVersion.version,
@@ -388,7 +388,7 @@ export class StationCore {
       const playedAt = this.now();
       const saved = this.store.insertResult({
         sessionId: session.sessionId,
-        entryId: randomUUID(),
+        entryId: newUuid(),
         displayName: session.player.displayName,
         outcome: "aborted",
         score: null,

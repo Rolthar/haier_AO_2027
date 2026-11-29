@@ -1,6 +1,7 @@
 import { mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { newUuid } from "@haier/shared";
 import { describe, expect, it } from "vitest";
 import { Store, type StoredResult } from "../src/store.ts";
 import { precisionSettings, rallySettings } from "./helpers.ts";
@@ -12,7 +13,7 @@ function addResult(
   playedAt: string,
   day: string,
 ) {
-  const sessionId = crypto.randomUUID();
+  const sessionId = newUuid();
   store.insertSession({
     sessionId,
     displayName: name,
@@ -23,7 +24,7 @@ function addResult(
   });
   return store.insertResult({
     sessionId,
-    entryId: crypto.randomUUID(),
+    entryId: newUuid(),
     displayName: name,
     outcome: score === null ? "missed" : "scored",
     score,

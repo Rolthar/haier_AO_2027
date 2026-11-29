@@ -1,4 +1,4 @@
-import { StationSnapshotMessageSchema } from "@haier/shared";
+import { newUuid, StationSnapshotMessageSchema } from "@haier/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GUEST_NAME, StationCore } from "../src/core.ts";
 import { Store } from "../src/store.ts";
@@ -90,7 +90,7 @@ describe("StationCore state machine", () => {
     const parsed = StationSnapshotMessageSchema.safeParse({
       v: 1,
       type: "station.snapshot",
-      id: crypto.randomUUID(),
+      id: newUuid(),
       ...core.snapshot(),
     });
     expect(parsed.success).toBe(true);
@@ -100,9 +100,9 @@ describe("StationCore state machine", () => {
     const { core } = setup();
     expect(core.setPlayer("")).toMatchObject({ ok: false, code: "name_rejected" });
     expect(core.setPlayer("ThisNameIsTooLong")).toMatchObject({ code: "name_rejected" });
-    expect(core.play(crypto.randomUUID())).toMatchObject({ code: "invalid_state" });
+    expect(core.play(newUuid())).toMatchObject({ code: "invalid_state" });
     core.setPlayer("Sam");
-    expect(core.play(crypto.randomUUID())).toMatchObject({ code: "stale_session" });
+    expect(core.play(newUuid())).toMatchObject({ code: "stale_session" });
     core.play(sessionId(core));
     expect(core.setPlayer("Ava")).toMatchObject({ code: "invalid_state" });
     expect(core.replay()).toMatchObject({ code: "invalid_state" });
@@ -181,7 +181,7 @@ describe("StationCore state machine", () => {
     const again = engine.ctx.finish(id, { outcome: "scored", score: 99 });
     expect(again).toEqual(first);
     expect(core.snapshot().leaderboard.event.map((e) => e.score)).toEqual([3]);
-    expect(engine.ctx.finish(crypto.randomUUID(), { outcome: "scored", score: 1 })).toBeNull();
+    expect(engine.ctx.finish(newUuid(), { outcome: "scored", score: 1 })).toBeNull();
   });
 
   it("walk-up starts a Guest game when idle and the queued game when ready", () => {

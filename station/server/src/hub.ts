@@ -6,11 +6,11 @@
  * ambassador and display clients on connect and on every change. Game clients get the Unity
  * message set from the engine instead (`UNITY_RECEIVES` in `@haier/shared`).
  */
-import { randomUUID } from "node:crypto";
 import {
   type ClientMessage,
   type ClientRole,
   LINK_DEAD_AFTER_MS,
+  newUuid,
   PING_INTERVAL_MS,
   parseMessage,
   type ServerMessage,
@@ -85,7 +85,7 @@ export class Hub {
   }
 
   accept(socket: WebSocket, endpoint: Endpoint): void {
-    const id = randomUUID();
+    const id = newUuid();
     const client: Client = {
       id,
       socket,
@@ -115,6 +115,8 @@ export class Hub {
     client.lastSeen = Date.now();
     const parsed = parseMessage(text, "client");
     if (!parsed.ok) {
+      // Receivers ignore message types they do not know, so v1 can grow.
+      if (parsed.reason === "unknown_type") return;
       this.sendError(client, replyToOf(text), "invalid_message", parsed.error);
       return;
     }
