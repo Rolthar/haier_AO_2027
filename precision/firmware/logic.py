@@ -4,10 +4,12 @@ Plasma 2350's MicroPython.
 
 Geometry matches precision/src/judge.ts: 288 LEDs at 144 per metre, LED 0 at the bottom (the
 strip's input end). A run starts at the top LED and moves down at the commanded speed. The target
-zone is the bottom `zone_mm` of the strip.
+zone is drawn as `zone_leds(zone_mm)` LEDs from the bottom; the Pi's perfect hit is the centre of
+exactly those LEDs.
 
-Times are integer microseconds, so long uptimes keep full precision on MicroPython's
-single-precision floats.
+Everything per frame is small-integer maths (under 2**30, so MicroPython never allocates): times
+are microsecond differences from the moment a mode began, taken with the board's wrapping tick
+counter, and the light moves one LED every `us_per_led` microseconds.
 """
 
 NUM_LEDS = 288
@@ -21,8 +23,12 @@ CURRENT_LIMIT_MA = 2500
 MA_PER_CHANNEL = 20
 # Each LED draws about 1 mA even when dark.
 IDLE_MA_PER_LED = 1
+# The cap scale is a fraction of SCALE_ONE (fixed point, 10 bits).
+SCALE_ONE = 1024
 
 HB_TIMEOUT_US = 2000000
+# Long-running patterns restart their phase this often, so time differences stay small.
+REBASE_US = 60000000
 MAX_LINE = 64
 
 BLACK = (0, 0, 0)
@@ -60,28 +66,34 @@ def parse_command(line):
     elif name == "RESULT" and len(values) == 1:
         if -1 <= values[0] <= 99999:
             return ("RESULT", values[0])
-    elif name in ("IDLE", "HB") and not values:
+    elif name in ("IDLE", "HB", "STATS") and not values:
         return (name,)
     return None
 
 
 class LineReader:
-    """Collects bytes into lines. Over-long lines are dropped, so noise cannot grow memory."""
+    """Collects bytes (ints 0..255) into lines. Over-long lines and non-text are dropped, so
+    noise cannot grow memory."""
 
     def __init__(self):
-        self.buf = ""
+        self.buf = bytearray()
         self.overflow = False
 
-    def feed(self, ch):
-        """Feeds one character. Returns a complete line, or None."""
-        if ch in ("\n", "\r"):
+    def feed(self, byte):
+        """Feeds one byte. Returns a complete line as str, or None."""
+        if byte in (10, 13):
             line, overflow = self.buf, self.overflow
-            self.buf, self.overflow = "", False
-            return None if overflow or not line else line
+            self.buf, self.overflow = bytearray(), False
+            if overflow or not line:
+                return None
+            try:
+                return bytes(line).decode()
+            except UnicodeError:
+                return None
         if len(self.buf) >= MAX_LINE:
             self.overflow = True
         else:
-            self.buf += ch
+            self.buf.append(byte)
         return None
 
 
@@ -89,22 +101,21 @@ class LineReader:
 # Motion
 
 
-def light_milli_leds(elapsed_us, speed_mm_s):
-    """Position of the light in thousandths of an LED, from LED 0 at the bottom. Starts at the top
-    LED and falls at speed_mm_s."""
-    travelled = speed_mm_s * elapsed_us * LEDS_PER_M // 1000000
-    return (NUM_LEDS - 1) * 1000 - travelled
+def us_per_led(speed_mm_s):
+    """Microseconds for the light to move one LED (1e9 / (mm/s * LEDs per m)), at least 1."""
+    return max(1, (1000000000 + speed_mm_s * LEDS_PER_M // 2) // (speed_mm_s * LEDS_PER_M))
 
 
-def light_index(elapsed_us, speed_mm_s):
-    """The LED the light is on, or None once it has run off the bottom."""
-    pos = light_milli_leds(elapsed_us, speed_mm_s)
-    index = (pos + 500) // 1000
+def light_index(elapsed_us, step_us):
+    """The LED the light is on `elapsed_us` after launch, or None once it has run off the bottom.
+    It starts on the top LED and moves down one LED every `step_us`."""
+    index = NUM_LEDS - 1 - (elapsed_us + step_us // 2) // step_us
     return index if index >= 0 else None
 
 
 def zone_leds(zone_mm):
-    """How many LEDs from the bottom make up the zone (LED i sits at i * pitch)."""
+    """How many LEDs from the bottom make up the zone (LED i sits at i * pitch). Same as
+    `zoneLeds` in judge.ts."""
     count = -(-zone_mm * LEDS_PER_M // 1000)  # ceil
     return max(1, min(NUM_LEDS, count))
 
@@ -119,12 +130,14 @@ def current_ma(channel_sum, brightness):
 
 
 def cap_scale(channel_sum, brightness):
-    """The factor (0..1) all colours are multiplied by to keep the frame under the current cap."""
-    if channel_sum <= 0:
-        return 1.0
-    allowed = CURRENT_LIMIT_MA - NUM_LEDS * IDLE_MA_PER_LED
-    draw = channel_sum * MA_PER_CHANNEL * brightness / (255 * 31)
-    return 1.0 if draw <= allowed else allowed / draw
+    """The fraction of SCALE_ONE that all colours are multiplied by to keep the frame under the
+    current cap. Integer maths, rounded down, so the cap always holds."""
+    # Both sides in units of 1 / (255 * 31) mA.
+    allowed = (CURRENT_LIMIT_MA - NUM_LEDS * IDLE_MA_PER_LED) * 255 * 31
+    draw = channel_sum * MA_PER_CHANNEL * brightness
+    if draw <= allowed:
+        return SCALE_ONE
+    return allowed // ((draw + SCALE_ONE - 1) // SCALE_ONE)
 
 
 class Renderer:
@@ -138,7 +151,7 @@ class Renderer:
         self.shown = [BLACK] * n
         self.total = 0
         self.dirty = set()
-        self.scale = 1.0
+        self.scale = SCALE_ONE
 
     def set(self, i, rgb):
         if 0 <= i < self.n and self.want[i] != rgb:
@@ -159,7 +172,7 @@ class Renderer:
         writes = []
         for i in indices:
             r, g, b = self.want[i]
-            out = (int(r * scale), int(g * scale), int(b * scale))
+            out = (r * scale // SCALE_ONE, g * scale // SCALE_ONE, b * scale // SCALE_ONE)
             if out != self.shown[i]:
                 self.shown[i] = out
                 writes.append((i, out[0], out[1], out[2]))
@@ -176,30 +189,38 @@ class Renderer:
 # Show: what the strip should be doing
 
 
-class Show:
-    """Turns commands and time into pixels. `tick` draws only the pixels whose colour changes."""
+def _plain_diff(a, b):
+    return a - b
 
-    def __init__(self, renderer):
+
+class Show:
+    """Turns commands and time into pixels. `tick` draws only the pixels whose colour changes.
+
+    `now` values are tick counts; `diff(a, b)` is a - b on that counter (on the board,
+    `time.ticks_diff` with `time.ticks_us`, which wraps)."""
+
+    def __init__(self, renderer, diff=_plain_diff):
         self.r = renderer
+        self.diff = diff
         self.mode = "blank"
-        self.since_us = 0
-        self.last_hb_us = None
+        self.since = 0
+        self.last_hb = None
         self.zone_mm = 150
-        self.speed_mm_s = 3000
+        self.step_us = us_per_led(3000)
         self.pattern = 0
         self.result_ms = -1
         self.lit = {}
 
-    def command(self, cmd, now_us):
+    def command(self, cmd, now):
         """Applies a parsed command. Every valid command also counts as a heartbeat."""
-        self.last_hb_us = now_us
+        self.last_hb = now
         name = cmd[0]
-        if name == "HB":
+        if name in ("HB", "STATS"):
             return
-        self.since_us = now_us
+        self.since = now
         if name == "LAUNCH":
             self.mode = "launch"
-            self.speed_mm_s = cmd[1]
+            self.step_us = us_per_led(cmd[1])
             self.zone_mm = cmd[2]
         elif name == "ATTRACT":
             self.pattern = cmd[1]
@@ -210,37 +231,45 @@ class Show:
         elif name == "IDLE":
             self.mode = "idle"
 
-    def online(self, now_us):
-        return self.last_hb_us is not None and now_us - self.last_hb_us <= HB_TIMEOUT_US
+    def online(self, now):
+        if self.last_hb is None:
+            return False
+        if self.diff(now, self.last_hb) > HB_TIMEOUT_US:
+            # Forget it, so a much later (wrapped) difference cannot look recent.
+            self.last_hb = None
+            return False
+        return True
 
-    def frame(self, now_us):
+    def frame(self, now):
         """The lit pixels for this moment, as {index: (r, g, b)}."""
-        if not self.online(now_us):
+        if not self.online(now):
             return {}
-        t = now_us - self.since_us
         mode = self.mode
         if mode == "blank":
             return {}
+        t = self.diff(now, self.since)
+        if t >= REBASE_US and mode != "launch":
+            self.since = now
+            t = 0
         if mode == "attract":
             return self._attract(t)
         lit = {}
-        zone = zone_leds(self.zone_mm)
         zone_colour = ZONE_COLOUR
         if mode == "result":
             zone_colour = result_colour(self.result_ms)
             if t < RESULT_FLASH_US and (t // RESULT_BLINK_US) % 2 == 1:
                 zone_colour = BLACK
-        for i in range(zone):
-            if zone_colour != BLACK:
+        if zone_colour != BLACK:
+            for i in range(zone_leds(self.zone_mm)):
                 lit[i] = zone_colour
         if mode == "launch":
-            head = light_index(t, self.speed_mm_s)
+            head = light_index(t, self.step_us)
             if head is not None:
                 lit[head] = WHITE
-                for k, colour in enumerate(TAIL):
+                for k in range(len(TAIL)):
                     j = head + k + 1
                     if j < NUM_LEDS:
-                        lit[j] = colour
+                        lit[j] = TAIL[k]
         return lit
 
     def _attract(self, t):
@@ -264,9 +293,9 @@ class Show:
                           ATTRACT_COLOUR[2] * f // 12)
         return lit
 
-    def tick(self, now_us):
+    def tick(self, now):
         """Updates the renderer for this moment. Returns the pixel writes for the strip."""
-        lit = self.frame(now_us)
+        lit = self.frame(now)
         for i in self.lit:
             if i not in lit:
                 self.r.set(i, BLACK)
@@ -274,6 +303,26 @@ class Show:
             self.r.set(i, colour)
         self.lit = lit
         return self.r.flush()
+
+
+class LoopStats:
+    """The worst main-loop time since the last report, for `STATS` (bench measurements)."""
+
+    def __init__(self):
+        self.worst_us = 0
+        self.loops = 0
+
+    def add(self, loop_us):
+        self.loops += 1
+        if loop_us > self.worst_us:
+            self.worst_us = loop_us
+
+    def report(self):
+        """The reply line, then the counters start again."""
+        line = "STATS worst_us=%d loops=%d" % (self.worst_us, self.loops)
+        self.worst_us = 0
+        self.loops = 0
+        return line
 
 
 def result_colour(ms):
