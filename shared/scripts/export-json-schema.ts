@@ -1,6 +1,6 @@
 /**
- * Writes JSON Schema (draft 2020-12) for the device API, the station protocol and the tennis
- * contract into shared/json-schema/. The files are committed, because the photo service (Python)
+ * Writes JSON Schema (draft 2020-12) for the device API, the station protocol, the game API and
+ * the tennis contract into shared/json-schema/. The files are committed, because the photo service (Python)
  * and Unity (C#) validate against them. Run with `pnpm --filter @haier/shared export-json-schema`.
  * A test fails if the committed files are out of date.
  *
@@ -14,6 +14,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { deviceApiSchemas } from "../src/device-api.ts";
+import { gameApiSchemas } from "../src/game-api.ts";
 import {
   ClientMessageSchema,
   ServerMessageSchema,
@@ -39,6 +40,9 @@ export function buildJsonSchemas(): Record<string, object> {
     for (const [type, schema] of Object.entries(byType)) {
       files[`station-protocol/${direction}/${type}.json`] = toSchema(schema, type);
     }
+  }
+  for (const [name, schema] of Object.entries(gameApiSchemas)) {
+    files[`game-api/${name}.json`] = toSchema(schema, name);
   }
   files["tennis-contract/tennis-message.json"] = toSchema(TennisMessageSchema, "tennis-message");
   return files;

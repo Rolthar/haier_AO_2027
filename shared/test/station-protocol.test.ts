@@ -5,7 +5,6 @@ import {
   parseMessage,
   type ServerMessageOf,
   StationSettingsSchema,
-  UNITY_SENDS,
 } from "../src/station-protocol.ts";
 import { loadFixtures } from "./helpers.ts";
 
@@ -45,11 +44,24 @@ describe("parseMessage", () => {
       parseMessage(
         {
           v: 1,
-          type: "session.ready",
+          type: "welcome",
           id: newUuid(),
-          sessionId,
-          player: { displayName },
+          station: "rally",
           settingsVersion: 1,
+          settings: {
+            station: "rally",
+            countdownMs: 3000,
+            resultMs: 6000,
+            leaderboardMs: 10000,
+            panelLockoutMs: 60,
+            rateWindowMs: 2000,
+            startRequiredHz: 2,
+            rampHzPerS: 0.05,
+            staminaMs: 1500,
+            maxDurationMs: 90000,
+          },
+          leaderboard: [],
+          session: { sessionId, player: { displayName }, settingsVersion: 1, startedAt: null },
         },
         "server",
       ).ok;
@@ -70,8 +82,8 @@ describe("parseMessage", () => {
 
   it("checks the direction", () => {
     const id = newUuid();
-    expect(parseMessage({ v: 1, type: "session.start", id, sessionId }, "server").ok).toBe(true);
-    expect(parseMessage({ v: 1, type: "session.start", id, sessionId }, "client").ok).toBe(false);
+    expect(parseMessage({ v: 1, type: "game.play", id, sessionId }, "client").ok).toBe(true);
+    expect(parseMessage({ v: 1, type: "game.play", id, sessionId }, "server").ok).toBe(false);
   });
 
   it("tells ambassador settings.update from the server broadcast", () => {
@@ -93,9 +105,11 @@ describe("parseMessage", () => {
 
 describe("makeMessage", () => {
   it("adds v and an id", () => {
-    const message = makeMessage<ServerMessageOf<"session.start">>({
-      type: "session.start",
-      sessionId,
+    const message = makeMessage<ServerMessageOf<"error">>({
+      type: "error",
+      replyTo: sessionId,
+      code: "stale_session",
+      message: "That player is no longer queued.",
     });
     expect(message.v).toBe(1);
     expect(parseMessage(message, "server").ok).toBe(true);
@@ -138,16 +152,5 @@ describe("settings", () => {
     expect(StationSettingsSchema.safeParse({ ...base, eventStartDate: "12/01/2027" }).success).toBe(
       false,
     );
-  });
-});
-
-describe("game.walkup", () => {
-  it("is a Unity message with no fields", () => {
-    const result = parseMessage(
-      { v: 1, type: "game.walkup", id: "6f1c2a9e-4b7d-4e2a-8c3f-1d2e3f4a5b11" },
-      "client",
-    );
-    expect(result.ok && result.message.type).toBe("game.walkup");
-    expect(UNITY_SENDS).toContain("game.walkup");
   });
 });

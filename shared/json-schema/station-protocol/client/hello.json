@@ -19,8 +19,7 @@
       "type": "string",
       "enum": [
         "ambassador",
-        "display",
-        "game"
+        "display"
       ]
     },
     "station": {
@@ -38,68 +37,6 @@
     "protocol": {
       "type": "number",
       "const": 1
-    },
-    "activeSessionId": {
-      "anyOf": [
-        {
-          "type": "string",
-          "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[47][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
-        },
-        {
-          "type": "null"
-        }
-      ]
-    },
-    "pendingResults": {
-      "maxItems": 20,
-      "type": "array",
-      "items": {
-        "type": "object",
-        "properties": {
-          "sessionId": {
-            "type": "string",
-            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[47][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
-          },
-          "durationMs": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
-          "steps": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
-          "peakRate": {
-            "type": "number",
-            "minimum": 0
-          },
-          "endedBy": {
-            "type": "string",
-            "enum": [
-              "too_slow",
-              "cap",
-              "abort"
-            ]
-          },
-          "flags": {
-            "maxItems": 20,
-            "type": "array",
-            "items": {
-              "type": "string",
-              "maxLength": 64
-            }
-          }
-        },
-        "required": [
-          "sessionId",
-          "durationMs",
-          "steps",
-          "peakRate",
-          "endedBy",
-          "flags"
-        ]
-      }
     }
   },
   "required": [

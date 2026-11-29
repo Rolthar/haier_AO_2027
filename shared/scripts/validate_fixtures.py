@@ -38,6 +38,8 @@ def schema_for(fixture: Path) -> Path:
         return SCHEMAS / "device-api" / f"{fixture.stem.split('--')[0]}.json"
     if area == "station-protocol":
         return SCHEMAS / rel
+    if area == "game-api":
+        return SCHEMAS / "game-api" / f"{fixture.stem.split('--')[0]}.json"
     if area == "tennis-contract":
         return SCHEMAS / "tennis-contract" / "tennis-message.json"
     raise ValueError(f"No schema mapping for {rel}")

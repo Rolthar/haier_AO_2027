@@ -254,9 +254,6 @@
                 "displayName"
               ]
             },
-            "walkUp": {
-              "type": "boolean"
-            },
             "settingsVersion": {
               "type": "integer",
               "minimum": 0,
@@ -278,7 +275,6 @@
           "required": [
             "sessionId",
             "player",
-            "walkUp",
             "settingsVersion",
             "startedAt"
           ]

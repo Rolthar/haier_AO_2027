@@ -1,8 +1,0 @@
-{
-  "v": 1,
-  "type": "device.status",
-  "id": "6f1c2a9e-4b7d-4e2a-8c3f-1d2e3f4a5b0a",
-  "padConnected": true,
-  "fps": 60,
-  "display": "1080x1920"
-}
