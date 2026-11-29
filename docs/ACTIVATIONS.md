@@ -1,0 +1,300 @@
+# Activations
+
+How each experience in the Haier Performance Lab (Australian Open 2027) works, for the guest, for the brand ambassador, and behind the scenes.
+
+- The parts and wiring behind each one: see [HARDWARE.md](HARDWARE.md)
+- Creative source: Taboo's Creative Development deck, R4.1
+
+## Contents
+
+- [Overview](#overview)
+- [Architecture](#architecture)
+- [1. Precision Game](#1-precision-game)
+- [2. Rally](#2-rally)
+- [3. Photo moment](#3-photo-moment)
+- [4. iPad tennis game](#4-ipad-tennis-game)
+- [Leaderboards](#leaderboards)
+- [What runs where](#what-runs-where)
+- [When things go wrong](#when-things-go-wrong)
+- [Not part of this build](#not-part-of-this-build)
+- [Open decisions](#open-decisions)
+
+## Overview
+
+| Activation | Guest does | Runs on | Started by | Needs the internet |
+|---|---|---|---|---|
+| Precision Game | Hits a big button the moment a racing light reaches the target | Its own Raspberry Pi 5 | Ambassador iPad | No |
+| Rally | Runs on the spot on a sensor pad to keep a tennis rally going | Its own mini PC (Unity) | Ambassador iPad | No |
+| Photo moment | Sits on a replica umpire's chair and gets a photo by email | Its own Raspberry Pi 5 with camera | Photo iPad | Yes, to email photos |
+| iPad tennis game | Enters their details, then plays a tennis game | Hosted online, played on three bench iPads | The guest (self-serve) | Yes, to load the game and save entries |
+
+The activations are independent. Each has its own computer or hosting, there is no shared server, and there is no guest account or profile across stations. If one stops, the others carry on.
+
+## Architecture
+
+The build splits into two groups.
+
+- **Local:** the two games. Each runs its own game and leaderboard server on its own machine at the booth. They need the booth Wi-Fi, but never the internet.
+- **Online:** the photo moment and the iPad tennis game. Both send guest data to the cloud, so both need the 5G link.
+
+```mermaid
+flowchart TB
+    subgraph Booth["At the booth: 5G router's Wi-Fi"]
+        direction TB
+        subgraph Local["Local: no internet needed"]
+            direction LR
+            AmbA["Ambassador iPad"] -.-> PrecPi["Precision Pi<br/>game + leaderboard"]
+            AmbB["Ambassador iPad"] -.-> RallyPC["Rally mini PC<br/>game + leaderboard"]
+        end
+        subgraph Online["Online: needs the 5G link"]
+            direction LR
+            PhotoiPad["Photo iPad"] -.-> PhotoPi["Photo Pi + camera"]
+            Bench["3 bench iPads"]
+        end
+    end
+
+    Router(["5G router"])
+    subgraph Cloud["Cloud"]
+        Email["Photo storage + email"]
+        Wrapper["Tennis wrapper + entries"]
+        Game["Neon Badger tennis game"]
+    end
+
+    PhotoPi -- "photos" --> Router
+    Bench -- "load game, save entries" --> Router
+    Router --> Email
+    Router --> Wrapper
+    Router --> Game
+```
+
+Dotted lines are local Wi-Fi traffic. Solid lines leave the booth over 5G.
+
+How the pieces talk:
+
+- **Ambassador iPads** open a web page served by their station's own computer. Each station computer has a fixed address on the router, so the iPad always finds it.
+- **The photo iPad** opens a web page served by the photo Pi. It only sends the trigger; the Pi does the upload.
+- **The bench iPads** open the hosted tennis wrapper over the internet, like any website.
+- **Cloud stack:** Vercel hosts the tennis wrapper and the photo service, Supabase stores photos and entries, and Resend sends the photo emails.
+
+## 1. Precision Game
+
+Taboo's brief: "A light races down a floor-to-ceiling LED strip at the speed of a professional tennis serve. Players must slam the big button at exactly the moment it reaches the target zone. A leaderboard screen displays the best times from recent players."
+
+### What the guest sees
+
+- A 2 m vertical LED strip on the wall, a large red button on a plinth, and an 85 inch portrait TV.
+- When nobody is playing, the TV and strip run an attract mode.
+- On start, a light races down the strip. The bottom section of the strip is the target zone.
+- The guest hits the button as the light reaches the target.
+- The TV shows how close they were, then the leaderboard.
+
+### Flow
+
+```mermaid
+sequenceDiagram
+    participant A as Ambassador iPad
+    participant Pi as Raspberry Pi
+    participant L as LED controller + strip
+    participant B as Button
+    participant TV as TV 1
+    A->>Pi: Player details + start (Wi-Fi)
+    Pi->>TV: Countdown
+    Pi->>L: Light position, many times a second
+    B->>Pi: Button pressed
+    Pi->>Pi: Compare press time with the light's position
+    Pi->>TV: Result, then leaderboard
+    Pi->>L: Back to attract mode
+```
+
+### How it works
+
+- **Everything runs on the Pi.** The game screen, the leaderboard, the ambassador's start page, the button and the LED control all live on one Raspberry Pi.
+- **The Pi is in charge of timing.** It decides where the light is at every moment and sends that to the LED controller over USB. When the button is pressed, the Pi compares the press time with where the light was. Because one clock runs both, the result cannot drift.
+- **The LED controller only draws.** The Plasma 2350 turns the Pi's instructions into the signal the strip needs.
+- **The target zone is software.** It is the bottom section of the strip, lit in a different colour. Its size is a setting, so difficulty can be tuned.
+- **The game screen is a web page** shown full screen on the Pi, with the leaderboard on the same screen.
+- **The button light is always on.** It runs from its own 12V plug pack and is not controlled by the game.
+
+### Things to know
+
+- A real serve would cross 2 m in a few hundredths of a second, which is faster than anyone can react to. The light's speed is a tuning setting chosen for a fair game, themed on a serve.
+- The strip's brightness is capped in firmware at about 2.5 A. Attract animations must stay inside that, so no full-strip white.
+
+## 2. Rally
+
+Taboo's brief (titled "Endurance Game"): "A visitor stands on a sensor pad in front of a screen. An animation shows a tennis opponent hitting a ball back towards the visitor as if in a rally. The visitor must keep moving their feet quickly up and down to keep the rally going as long as possible. If they slow down too much or stop the rally is over. The challenge is to see how long you can go. But we'll make it harder to go beyond 40 seconds at the most."
+
+### What the guest sees
+
+- A dance pad set into a half-court floor graphic, in front of an 85 inch portrait TV.
+- When nobody is playing, the TV runs an attract mode.
+- On start, an opponent on screen rallies with them. The guest runs on the spot to keep it going.
+- If their feet slow down too much, the rally ends. The TV shows how long they lasted, then the leaderboard.
+
+### Flow
+
+```mermaid
+sequenceDiagram
+    participant A as Ambassador iPad
+    participant PC as Mini PC (Unity)
+    participant P as Dance pad
+    participant TV as TV 2
+    A->>PC: Player details + start (Wi-Fi)
+    PC->>TV: Countdown, rally begins
+    loop While the rally is alive
+        P->>PC: Foot steps (USB)
+        PC->>PC: Measure step rate against the required rate
+        PC->>TV: Rally animation
+    end
+    PC->>TV: Rally over, time survived, leaderboard
+```
+
+### How it works
+
+- **Everything runs on the mini PC.** The Unity game, the leaderboard and the ambassador's start page all live on Neon Badger's mini PC.
+- **The pad is a game controller.** The L-TEK pad has its own USB controller, so the mini PC sees each panel as a button press. No extra electronics sit between them.
+- **The game measures step rate.** Unity counts steps over a short window and compares the rate with what the rally currently demands.
+- **Difficulty ramps up.** The required step rate rises over time, so that going past about 40 seconds is hard.
+- **Build split:** Rootech builds the game mechanic and the hardware integration. Neon Badger's artists supply and implement the art.
+- **The game runs in Unity,** including the attract mode.
+
+### Things to know
+
+- Foot tracking by camera was considered and rejected in favour of a pad, because fast feet blur on camera and a pad has no such lag.
+- There is one pad and no spare. A replacement takes 8 to 12 working days to make, plus shipping from Europe.
+
+## 3. Photo moment
+
+Taboo's brief: "A replica Haier umpires chair sits at one end of the container structure. At the other end of the container is a fixed camera where a brand ambassador takes the guests photo. The photo is then emailed to the guests for sharing on socials."
+
+The chair is about 2.6 m tall, in a space 2.89 m high.
+
+### What the guest sees
+
+- They climb onto the umpire's chair in front of a stadium crowd mural.
+- An ambassador takes their email address on an iPad, then triggers the photo.
+- The photo arrives by email.
+
+### Flow
+
+```mermaid
+sequenceDiagram
+    participant A as Photo iPad
+    participant Pi as Raspberry Pi + camera
+    participant C as Cloud (storage + email)
+    participant G as Guest's inbox
+    A->>Pi: Guest's email + take photo (Wi-Fi)
+    Pi->>Pi: Take the picture and save it
+    Pi-->>A: Preview
+    Pi->>C: Upload photo (5G)
+    C->>G: Email with the photo
+```
+
+### How it works
+
+- **A Raspberry Pi with a Pi camera** sits on a fixed, covered bracket aimed at the chair.
+- **The camera just takes the picture.** There is no extra processing.
+- **The iPad is only the remote control.** It collects the email address and sends the trigger to the Pi over the booth Wi-Fi.
+- **Focus and exposure are locked in software,** so every guest's photo looks the same.
+- **Photos are saved on the Pi first, then sent.** If the 5G link drops, photos queue and go out when it returns. A dropout delays an email but does not lose a photo.
+- **The cloud stores the photo and sends the email,** using Supabase for storage and Resend for email.
+
+### Things to know
+
+- Photo quality depends on Taboo's photo lighting on the chair. A Pi camera does not do the automatic clean-up a phone does.
+- The wide or standard camera lens is chosen on site, by the distance from the bracket to the chair.
+
+## 4. iPad tennis game
+
+Taboo's brief: "A long bench runs along the wall towards the end of the corridor. Sitting atop the bench are 3 ipads where guests can play our Haier Appliance Open game. They can choose which appliance they want to play with and play a fun tennis game where they unlock special moves related to the products."
+
+### What the guest sees
+
+- Three iPads fixed to a long bench.
+- A short form asks for their details.
+- The game opens and they play.
+- When they finish, the iPad returns to the form for the next guest.
+
+### Flow
+
+```mermaid
+sequenceDiagram
+    participant G as Guest
+    participant W as Web wrapper (hosted)
+    participant D as Cloud database
+    participant T as Tennis game (Neon Badger)
+    G->>W: Enters details
+    W->>D: Save entry (5G)
+    W->>T: Open the game
+    G->>T: Plays
+    T-->>W: Game over
+    W->>W: Reset for the next guest
+```
+
+### How it works
+
+- **Neon Badger supplies the game.** Rootech builds only the wrapper around it.
+- **Both are hosted online.** The bench iPads open the wrapper's web address like any website. Nothing for this activation is served from the booth.
+- **The wrapper is a small web page** that shows the data collection form first, saves the entry to the cloud database, then loads the game inside the same page.
+- **It resets itself** after each game, so no ambassador is needed.
+- **It keeps working through a short dropout.** Once loaded, the wrapper stores entries on the iPad and sends them when the link returns, so no entry is lost.
+
+### Things to know
+
+- The wrapper can keep the form working offline, but the game can only do so if Neon Badger builds it to load fully up front. If not, a dropout stops new games on the bench until the link returns.
+- How the game tells the wrapper it has finished depends on how Neon Badger builds it. That hand-off needs agreeing with them.
+- Which details are collected, and the consent wording, are not decided yet.
+
+## Leaderboards
+
+- Each game has its own leaderboard, shown on that game's TV.
+- Each leaderboard is stored on that game's own computer, so it works without the internet. The two are not linked.
+- The ambassador enters the player's details on the iPad before starting the game, and that entry is what appears on the leaderboard.
+- Names appear on a public screen with a brand's logo on it, so entries need a profanity filter or ambassador approval.
+- The iPad tennis game has no leaderboard in this build.
+
+## What runs where
+
+| Device | Runs | Needs internet |
+|---|---|---|
+| Precision Pi | Game web page, leaderboard, ambassador start page, LED and button handling | No |
+| Plasma 2350 | LED drawing firmware | No |
+| Rally mini PC | Unity game, leaderboard, ambassador start page | No |
+| Photo Pi | Camera capture, photo queue, photo iPad page | Yes, to upload photos |
+| Ambassador iPads (2) | Their station's start page | No |
+| Photo iPad | The photo Pi's page | No |
+| Bench iPads (3) | The hosted wrapper and tennis game | Yes |
+| Cloud | Tennis wrapper, entries database, photo storage and email | n/a |
+| 5G router | Booth Wi-Fi and the internet link | n/a |
+
+Start-up behaviour: both Pis and the mini PC should boot straight into their app with no keyboard, so a power cut or a morning switch-on needs no technical help. Every iPad should be locked to its one page.
+
+## When things go wrong
+
+| Problem | What still works | What to do |
+|---|---|---|
+| 5G drops | Both games, and photos are still taken | Photos queue on the Pi and send later. The tennis form queues entries, but new games may not load |
+| Booth Wi-Fi drops | Nothing can be started from the iPads | Restart the router. Check it is not blocked inside the enclosure |
+| Precision Pi fails | Rally, photos, tennis game | Swap in the spare Pi with the spare SD card |
+| LED strip section dead | Rally, photos, tennis game | Swap the roll for the spare |
+| LED controller fails | Rally, photos, tennis game | Swap in the spare Plasma 2350 |
+| Button stops registering | Rally, photos, tennis game | Check the two wires in the Pi's screw terminals. Swap in the spare button |
+| Rally mini PC fails | Precision, photos, tennis game | No spare on hand |
+| Dance pad fails | Precision, photos, tennis game | No spare on hand |
+| Photo Pi fails | Both games, tennis game | Swap in the spare Pi |
+
+## Not part of this build
+
+- **The tennis game itself.** Neon Badger supplies and hosts it. Only the data collection wrapper around it is part of this build.
+- **The Connected Living wall** TV and its media player.
+- **The exit wall competition** (QR code, microsite and quiz).
+- **Display machines,** appliances, wall LED strips, lighting and audio.
+
+## Open decisions
+
+- **5G signal in the container.** Two activations now depend on it. Test early at bump-in, and ask Taboo whether a venue network line is available as a fallback.
+- **Tennis game hosting.** Confirm Neon Badger hosts the game online, how it is embedded in the wrapper, how it signals that a game has finished, and whether it can run through a short dropout.
+- **Tennis game data.** Decide which details the wrapper collects.
+- **Consent and privacy.** The build collects names, emails and photos, some of children. Taboo or Haier to supply the consent wording and decide how long data and photos are kept.
+- **Leaderboard names.** Decide between a profanity filter and ambassador approval.
+- **Light speed and target size** for the Precision Game, and the **difficulty curve** for Rally. Both are tuned on the bench.
