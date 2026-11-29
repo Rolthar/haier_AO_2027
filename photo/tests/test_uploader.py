@@ -14,7 +14,7 @@ from photo_station.fake_cloud import FakeCloud
 from photo_station.storage import PhotoFiles
 from photo_station.uploader import Outcome, Uploader
 
-from .conftest import FAR_FUTURE, FlakyClient, shoot_and_use
+from .conftest import FAR_FUTURE, FlakyClient, shoot_and_use, wait_for
 
 
 def queue_photo(client: TestClient, phone: str | None = "0412 345 678") -> str:
@@ -213,3 +213,27 @@ def test_status_refresh_updates_sms_state(
     assert item["state"] == "delivered"
     assert item["label"] == "SMS delivered"
     assert item["phoneMasked"] == "+61 4•• ••• 678"
+
+
+def test_thread_survives_an_internal_error(
+    client: TestClient, station: Station, cloud: FakeCloud, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The real background thread: an unexpected error must not leave a photo stuck."""
+    photo_id = queue_photo(client)
+    calls = {"n": 0}
+    real = station.cloud.register
+
+    def flaky(request: object) -> object:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("bug")
+        return real(request)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(station.cloud, "register", flaky)
+    monkeypatch.setattr("photo_station.uploader.backoff_delay", lambda *a: 0.05)
+    station.uploader.start()
+    try:
+        wait_for(lambda: station.db.get(photo_id)["state"] == "sent", 10)
+    finally:
+        station.uploader.stop()
+    assert calls["n"] == 2

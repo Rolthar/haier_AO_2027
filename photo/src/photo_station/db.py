@@ -232,6 +232,9 @@ class Database:
         row = self._one("SELECT MIN(next_attempt_at) AS t FROM photos WHERE state='pending'")
         return row["t"] if row else None
 
+    def reset_uploading(self) -> int:
+        return self._exec("UPDATE photos SET state='pending' WHERE state='uploading'")
+
     def mark_uploading(self, photo_id: str) -> None:
         self._exec("UPDATE photos SET state='uploading' WHERE id=?", (photo_id,))
 

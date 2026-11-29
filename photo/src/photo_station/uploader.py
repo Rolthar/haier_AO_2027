@@ -82,6 +82,8 @@ class Uploader:
             except Exception:
                 log.exception("Uploader error")
                 outcome = Outcome.RETRY
+                # Don't leave the photo stuck in "uploading" until the next restart.
+                self.db.reset_uploading()
                 self._note_failure("Internal error, see the log", time.time())
             if outcome is Outcome.IDLE:
                 next_at = self.db.next_wake_at()
