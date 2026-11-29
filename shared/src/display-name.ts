@@ -1,6 +1,6 @@
 /**
- * Leaderboard display names: a first name or nickname, 1 to 12 characters, made of letters,
- * digits, spaces, hyphens and apostrophes, and passed by the profanity filter.
+ * Leaderboard display names: a first name or nickname, 1 to 12 characters (Unicode code points),
+ * made of letters, digits, spaces, hyphens and apostrophes, and passed by the profanity filter.
  */
 import {
   DataSet,
@@ -9,8 +9,13 @@ import {
   pattern,
   RegExpMatcher,
 } from "obscenity";
+import {
+  DISPLAY_NAME_HAS_LETTER_OR_DIGIT,
+  DISPLAY_NAME_MAX_LENGTH,
+  DISPLAY_NAME_PATTERN,
+} from "./common.ts";
 
-export const DISPLAY_NAME_MAX_LENGTH = 12;
+export { DISPLAY_NAME_MAX_LENGTH };
 
 export type DisplayNameRejection = "empty" | "too_long" | "invalid_characters" | "profanity";
 
@@ -43,10 +48,43 @@ const AU_EXTRA_PATTERNS = [
   pattern`|root|`,
   pattern`rooting`,
   pattern`|rooter|`,
+  pattern`|jap|`,
+  pattern`|japs|`,
+  pattern`gook`,
+  pattern`|paki|`,
+  pattern`|pakis|`,
+  pattern`|spic|`,
+  pattern`|spics|`,
+  pattern`kunt`,
+  pattern`fcuk`,
+  pattern`phuck`,
+  pattern`hitler`,
+  pattern`nazi`,
+  pattern`|hoe|`,
+  pattern`|hoes|`,
+  pattern`|mong|`,
+  pattern`|nonce|`,
 ];
 
-/** Real names that the English dataset would otherwise flag. */
+/** Substrings of real names that the English dataset would otherwise flag. */
 const NAME_WHITELIST = ["dickson", "dickens", "analise", "annalise", "cumming", "cummings"];
+
+/**
+ * Whole words that are real names. A match that lies entirely inside one of these words is
+ * ignored, so "Dick" passes but "Dickhead" does not.
+ */
+const ALLOWED_NAME_WORDS = new Set([
+  "dick",
+  "shitij",
+  "shitika",
+  "bích",
+  "bich",
+  "semen",
+  "semenya",
+  "rapee",
+  "fuk",
+  "fukuda",
+]);
 
 const matcher = new RegExpMatcher({
   ...new DataSet<{ originalWord: string }>()
@@ -60,26 +98,47 @@ const matcher = new RegExpMatcher({
   ...englishRecommendedTransformers,
 });
 
-const ALLOWED = /^[\p{L}\p{M}0-9 '-]+$/u;
-const HAS_LETTER_OR_DIGIT = /[\p{L}0-9]/u;
-
 /**
- * Tidies a typed name: Unicode NFC, curly apostrophes and dashes made plain, whitespace
- * collapsed and trimmed.
+ * Tidies a typed name: Unicode NFC, the long s (ſ) made plain, curly apostrophes and dashes made
+ * plain, whitespace collapsed and trimmed.
  */
 export function normaliseDisplayName(input: string): string {
   return input
     .normalize("NFC")
+    .replace(/\u017F/g, "s")
     .replace(/[\u2018\u2019\u02BC`\u00B4]/g, "'")
     .replace(/[\u2010-\u2015\u2212]/g, "-")
     .replace(/\s+/gu, " ")
     .trim();
 }
 
-/** True if the text contains a blocked word, including with spaces or punctuation removed. */
+const SEPARATOR = /[ '-]/u;
+
+/** True if a blocked word is found, ignoring matches inside an allowed real name. */
+function hasBlockedMatch(text: string): boolean {
+  const words: { start: number; end: number; allowed: boolean }[] = [];
+  let start = 0;
+  for (const word of text.split(SEPARATOR)) {
+    const end = start + word.length - 1;
+    words.push({ start, end, allowed: ALLOWED_NAME_WORDS.has(word.toLowerCase()) });
+    start = end + 2;
+  }
+  return matcher
+    .getAllMatches(text)
+    .some((m) => !words.some((w) => w.allowed && m.startIndex >= w.start && m.endIndex <= w.end));
+}
+
+/**
+ * True if the text contains a blocked word. When every space, hyphen or apostrophe separated
+ * part is a single character ("F u c k"), the joined-up text is checked too; otherwise it is not,
+ * so names like "Kas Hit" pass.
+ */
 export function containsProfanity(text: string): boolean {
-  const compact = text.replace(/[^\p{L}0-9]/gu, "");
-  return matcher.hasMatch(text) || (compact !== text && matcher.hasMatch(compact));
+  const normalised = text.normalize("NFC").replace(/\u017F/g, "s");
+  if (hasBlockedMatch(normalised)) return true;
+  const parts = normalised.split(SEPARATOR).filter((p) => p.length > 0);
+  const spelledOut = parts.length > 1 && parts.every((p) => [...p].length === 1);
+  return spelledOut && hasBlockedMatch(parts.join(""));
 }
 
 /** Normalises and checks a display name. On success, `name` is the value to store. */
@@ -92,8 +151,10 @@ export function checkDisplayName(input: string): DisplayNameCheck {
   });
 
   if (name.length === 0) return reject("empty");
-  if (name.length > DISPLAY_NAME_MAX_LENGTH) return reject("too_long");
-  if (!ALLOWED.test(name) || !HAS_LETTER_OR_DIGIT.test(name)) return reject("invalid_characters");
+  if ([...name].length > DISPLAY_NAME_MAX_LENGTH) return reject("too_long");
+  if (!DISPLAY_NAME_PATTERN.test(name) || !DISPLAY_NAME_HAS_LETTER_OR_DIGIT.test(name)) {
+    return reject("invalid_characters");
+  }
   if (containsProfanity(name)) return reject("profanity");
   return { ok: true, name };
 }

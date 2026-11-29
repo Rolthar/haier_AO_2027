@@ -50,12 +50,10 @@
         "phoneMasked",
         "linkActive",
         "updatedAt"
-      ],
-      "additionalProperties": false
+      ]
     }
   },
   "required": [
     "status"
-  ],
-  "additionalProperties": false
+  ]
 }

@@ -71,8 +71,7 @@
             "day",
             "plays",
             "topScores"
-          ],
-          "additionalProperties": false
+          ]
         }
       },
       "required": [
@@ -82,8 +81,7 @@
         "kind",
         "station",
         "stats"
-      ],
-      "additionalProperties": false
+      ]
     },
     {
       "type": "object",
@@ -163,8 +161,7 @@
         "lastCaptureAt",
         "queueDepth",
         "oldestPendingAgeS"
-      ],
-      "additionalProperties": false
+      ]
     },
     {
       "type": "object",
@@ -243,8 +240,7 @@
         "outboxDepth",
         "gameReachable",
         "lastGameAt"
-      ],
-      "additionalProperties": false
+      ]
     }
   ]
 }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { newUuid } from "../src/common.ts";
 import { buildTennisGameUrl, isAllowedOrigin, parseTennisMessage } from "../src/tennis-contract.ts";
 
 const sessionId = "7d3f1b2a-9c8e-4d6f-a5b4-3c2d1e0f9a8b";
@@ -16,7 +17,7 @@ describe("parseTennisMessage", () => {
   });
 
   it("drops another session's message", () => {
-    expect(parseTennisMessage(over, crypto.randomUUID())).toBeNull();
+    expect(parseTennisMessage(over, newUuid())).toBeNull();
   });
 
   it("drops other protocols, versions and junk", () => {

@@ -61,14 +61,12 @@
         "phoneMasked",
         "linkActive",
         "updatedAt"
-      ],
-      "additionalProperties": false
+      ]
     }
   },
   "required": [
     "idempotencyKey",
     "result",
     "status"
-  ],
-  "additionalProperties": false
+  ]
 }

@@ -10,6 +10,12 @@ export const DEFAULT_COUNTRY: CountryCode = "AU";
 
 export type PhoneRejection = "empty" | "invalid" | "not_mobile";
 
+/**
+ * libphonenumber files some +44 mobile ranges under the Crown Dependencies (Guernsey, Jersey,
+ * Isle of Man). They share the UK numbering plan, so they are reported as GB.
+ */
+const UK_PLAN_COUNTRIES: ReadonlySet<CountryCode> = new Set(["GG", "JE", "IM"]);
+
 export type PhoneParse =
   | { ok: true; e164: string; country: CountryCode | undefined }
   | { ok: false; reason: PhoneRejection };
@@ -17,18 +23,22 @@ export type PhoneParse =
 /**
  * Parses a typed number and requires it to be a valid mobile (`MOBILE`, or `FIXED_LINE_OR_MOBILE`
  * where the numbering plan cannot tell them apart, as in the US). Returns it in E.164 form.
+ * Input containing letters is refused before parsing, so "0412 345 678 ext 9" or a mistyped
+ * "O412…" is never silently reinterpreted.
  */
 export function parsePhone(
   input: string,
   defaultCountry: CountryCode = DEFAULT_COUNTRY,
 ): PhoneParse {
   if (input.trim().length === 0) return { ok: false, reason: "empty" };
+  if (/\p{L}/u.test(input)) return { ok: false, reason: "invalid" };
   const phone = parsePhoneNumberFromString(input, defaultCountry);
   if (!phone?.isValid()) return { ok: false, reason: "invalid" };
   const type = phone.getType();
   if (type !== "MOBILE" && type !== "FIXED_LINE_OR_MOBILE")
     return { ok: false, reason: "not_mobile" };
-  return { ok: true, e164: phone.number, country: phone.country };
+  const country = phone.country && UK_PLAN_COUNTRIES.has(phone.country) ? "GB" : phone.country;
+  return { ok: true, e164: phone.number, country };
 }
 
 /** Formats an E.164 number for reading back to the guest, e.g. `+61 412 345 678`. */
