@@ -60,8 +60,9 @@ describe("tennis contract fixtures", () => {
     expect(parseTennisMessage(data, message.sessionId)).not.toBeNull();
   });
 
-  it("covers all three message types", () => {
+  it("covers every message type", () => {
     expect(fixtures.map(([name]) => name).sort()).toEqual([
+      "game-activity",
       "game-error",
       "game-over",
       "game-ready",

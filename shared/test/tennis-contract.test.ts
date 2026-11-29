@@ -28,6 +28,12 @@ describe("parseTennisMessage", () => {
     expect(parseTennisMessage(null, sessionId)).toBeNull();
   });
 
+  it("accepts the optional game:activity message", () => {
+    const activity = { proto: "haier-ao", v: 1, type: "game:activity", sessionId, payload: {} };
+    expect(parseTennisMessage(activity, sessionId)?.type).toBe("game:activity");
+    expect(parseTennisMessage({ ...activity, payload: undefined }, sessionId)).toBeNull();
+  });
+
   it("requires a whole, non-negative score", () => {
     const payload = { ...over.payload, score: -1 };
     expect(parseTennisMessage({ ...over, payload }, sessionId)).toBeNull();
