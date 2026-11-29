@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  transpilePackages: ["@haier/shared"],
+  transpilePackages: ["@haier/shared", "@haier/tennis-wrapper"],
   poweredByHeader: false,
   // Don't write an AGENTS.md into the package on `next dev`.
   agentRules: false,
@@ -31,6 +31,8 @@ const nextConfig: NextConfig = {
           { key: "Cache-Control", value: "no-store" },
         ],
       },
+      // /play's headers (CSP frame-src for the game origin, no-referrer, no-store) are set in
+      // src/proxy.ts at request time, because the play host's "/" is rewritten to /play.
       {
         source: "/api/:path*",
         headers: [{ key: "Cache-Control", value: "no-store" }],
