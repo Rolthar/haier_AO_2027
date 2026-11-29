@@ -85,6 +85,11 @@ const timingSettings = {
   countdownMs: z.number().int().min(0).max(10_000),
   resultMs: z.number().int().min(0).max(60_000),
   leaderboardMs: z.number().int().min(0).max(120_000),
+  /**
+   * First leaderboard day (`YYYY-MM-DD`, as `todayKey`) of the event board. Results from earlier
+   * days, such as rehearsals, are left off it. Absent or null: every result counts.
+   */
+  eventStartDate: z.iso.date().nullable().optional(),
 };
 
 /**
@@ -218,6 +223,12 @@ export const GameStateMessageSchema = message("game.state", {
 });
 /** Unity: a finished rally. Resent until `result.ack`. */
 export const GameResultMessageSchema = message("game.result", GameResultFieldsSchema.shape);
+/**
+ * Unity: walk-up mode. The player stood on the pad for 3 s with no game running. The server
+ * starts a "Guest" game (or the queued player's game) and answers `session.ready` then
+ * `session.start`, or ignores it if a game is in progress.
+ */
+export const GameWalkupMessageSchema = message("game.walkup", {});
 /** Unity: health of the pad and the game. */
 export const DeviceStatusMessageSchema = message("device.status", {
   padConnected: z.boolean(),
@@ -234,6 +245,7 @@ export const ClientMessageSchema = z.discriminatedUnion("type", [
   SettingsSetMessageSchema,
   GameStateMessageSchema,
   GameResultMessageSchema,
+  GameWalkupMessageSchema,
   DeviceStatusMessageSchema,
   PingMessageSchema,
   PongMessageSchema,
@@ -334,6 +346,7 @@ export const UNITY_SENDS = [
   "hello",
   "game.state",
   "game.result",
+  "game.walkup",
   "device.status",
   "ping",
   "pong",
@@ -431,6 +444,7 @@ export const stationMessageSchemas = {
     "settings.update": SettingsSetMessageSchema,
     "game.state": GameStateMessageSchema,
     "game.result": GameResultMessageSchema,
+    "game.walkup": GameWalkupMessageSchema,
     "device.status": DeviceStatusMessageSchema,
     ping: PingMessageSchema,
     pong: PongMessageSchema,

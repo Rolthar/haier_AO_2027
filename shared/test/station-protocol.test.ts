@@ -5,6 +5,7 @@ import {
   parseMessage,
   type ServerMessageOf,
   StationSettingsSchema,
+  UNITY_SENDS,
 } from "../src/station-protocol.ts";
 import { loadFixtures } from "./helpers.ts";
 
@@ -115,5 +116,38 @@ describe("settings", () => {
       calibrationOffsetMs: 2,
     });
     expect(result.success).toBe(false);
+  });
+
+  it("accepts an optional event start date, and rejects a malformed one", () => {
+    const base = {
+      station: "precision",
+      countdownMs: 3000,
+      resultMs: 5000,
+      leaderboardMs: 10000,
+      speedMps: 3,
+      zoneMm: 150,
+      pauseMinMs: 600,
+      pauseMaxMs: 1800,
+      calibrationOffsetMs: 2,
+    };
+    expect(StationSettingsSchema.safeParse(base).success).toBe(true);
+    expect(StationSettingsSchema.safeParse({ ...base, eventStartDate: null }).success).toBe(true);
+    expect(StationSettingsSchema.safeParse({ ...base, eventStartDate: "2027-01-12" }).success).toBe(
+      true,
+    );
+    expect(StationSettingsSchema.safeParse({ ...base, eventStartDate: "12/01/2027" }).success).toBe(
+      false,
+    );
+  });
+});
+
+describe("game.walkup", () => {
+  it("is a Unity message with no fields", () => {
+    const result = parseMessage(
+      { v: 1, type: "game.walkup", id: "6f1c2a9e-4b7d-4e2a-8c3f-1d2e3f4a5b11" },
+      "client",
+    );
+    expect(result.ok && result.message.type).toBe("game.walkup");
+    expect(UNITY_SENDS).toContain("game.walkup");
   });
 });
