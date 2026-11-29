@@ -1,0 +1,32 @@
+# /etc/systemd/system/precision-station.service
+# The Precision station server: game engine, button reader, LED link, WebSocket, UI on :8080.
+[Unit]
+Description=Haier Performance Lab - Precision station server
+After=network-online.target time-sync.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=haier
+Group=haier
+SupplementaryGroups=gpio dialout
+WorkingDirectory=/opt/precision/current/precision
+Environment=NODE_ENV=production
+Environment=PORT=8080
+Environment=DATA_DIR=/data/precision
+# CLOUD_URL, DEVICE_TOKEN and APP_VERSION go here. The heartbeat is off without CLOUD_URL.
+EnvironmentFile=-/etc/haier/precision.env
+ExecStart=/opt/node/bin/node src/main.ts
+Restart=always
+RestartSec=1
+# Give the server time to close SQLite cleanly.
+TimeoutStopSec=10
+KillSignal=SIGTERM
+# The game timing needs a responsive event loop.
+Nice=-5
+NoNewPrivileges=true
+ProtectSystem=full
+ReadWritePaths=/data/precision
+
+[Install]
+WantedBy=multi-user.target
