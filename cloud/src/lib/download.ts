@@ -1,7 +1,6 @@
 /**
- * The download page's view of a token. The QR code on the iPad is shown before the photo is
- * uploaded (and maybe before it is even registered, if 5G is down), so a well-formed token the
- * cloud doesn't know yet is "pending", not "not found".
+ * The download page's view of a token. A well-formed token the cloud doesn't know yet (the photo
+ * is still queued on the booth) is "pending", not "not found".
  */
 import { LinkTokenSchema } from "@haier/shared";
 import type { AppContext } from "./context.ts";

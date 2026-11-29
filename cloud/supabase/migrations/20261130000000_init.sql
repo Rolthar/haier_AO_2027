@@ -38,7 +38,7 @@ create table photos (
   id uuid primary key,
   device_id uuid not null references devices (id),
   captured_at timestamptz not null,
-  -- Null for QR-only guests, and cleared on deletion.
+  -- Required at register (delivery is by SMS only); cleared on deletion.
   phone_e164 text,
   adult_confirmed boolean not null,
   minor_in_photo boolean not null,
@@ -51,7 +51,7 @@ create table photos (
   status text not null default 'registered' check (status in ('registered', 'uploaded', 'deleted')),
   -- Hash of the token the next download link will use (the Pi's token, or a new one after Fix number).
   link_token_hash text not null unique,
-  -- That token in plain text, kept only until "complete" puts it in the SMS. Null for QR-only guests.
+  -- That token in plain text, kept only until "complete" puts it in the SMS.
   link_token_pending text,
   registered_at timestamptz not null default now(),
   uploaded_at timestamptz,

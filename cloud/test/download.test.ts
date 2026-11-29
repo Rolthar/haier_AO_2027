@@ -33,7 +33,7 @@ describe("download page token states", () => {
     expect(await resolveDownloadToken(ctx, "ab$defghijklmnop")).toEqual({ state: "not_found" });
   });
 
-  it("pending for a well-formed token the cloud has not seen yet (QR shown before upload)", async () => {
+  it("pending for a well-formed token the cloud has not seen yet (still queued on the booth)", async () => {
     expect(await resolveDownloadToken(ctx, randomToken())).toEqual({ state: "pending" });
   });
 
@@ -75,7 +75,8 @@ describe("download page token states", () => {
     expect(await resolveDownloadToken(ctx, req.linkToken)).toEqual({ state: "deleted" });
     await purgePhoto(ctx, photoId);
     expect(await ctx.storage.getObject(registered.upload?.path ?? "")).toBeNull();
-    const [row] = await db.sql`select status, phone_e164, deleted_at from photos where id = ${photoId}`;
+    const [row] =
+      await db.sql`select status, phone_e164, deleted_at from photos where id = ${photoId}`;
     expect(row).toMatchObject({ status: "deleted", phone_e164: null });
     const [msg] = await db.sql`select to_address, body from messages where photo_id = ${photoId}`;
     expect(msg).toMatchObject({ to_address: null, body: null });

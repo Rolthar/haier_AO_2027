@@ -116,7 +116,8 @@ describe("complete", () => {
     });
     expect(repeat.dispatch).toEqual([]);
     expect(await countMessages(req.photoId)).toBe(1);
-    const links = await db.sql`select token_hash from download_links where photo_id = ${req.photoId}`;
+    const links =
+      await db.sql`select token_hash from download_links where photo_id = ${req.photoId}`;
     expect(links).toHaveLength(1);
     expect(links[0]?.token_hash).toBe(hashToken(req.linkToken));
 
@@ -137,13 +138,12 @@ describe("complete", () => {
     expect(row?.link_token_pending).toBeNull();
   });
 
-  it("creates a link but no SMS for a QR-only guest", async () => {
+  it("refuses a photo without a phone number (delivery is by SMS only)", async () => {
     const device = await makeDevice(db.sql, "photo");
-    const { req, completed } = await uploadPhoto(ctx, device, { phoneE164: undefined });
-    expect(completed.dispatch).toEqual([]);
-    expect(completed.status).toMatchObject({ sms: "none", phoneMasked: null, linkActive: true });
-    expect(await countMessages(req.photoId)).toBe(0);
-    expect((await resolveDownloadToken(ctx, req.linkToken)).state).toBe("ready");
+    const req = registerRequest(fakeJpeg("no-phone"), { phoneE164: undefined });
+    expect(await errorCode(registerPhoto(ctx, device, req))).toBe("bad_request");
+    const rows = await db.sql`select id from photos where id = ${req.photoId}`;
+    expect(rows).toHaveLength(0);
   });
 });
 
@@ -195,19 +195,15 @@ describe("fix number", () => {
   it("cancels a queued SMS to the wrong number", async () => {
     const device = await makeDevice(db.sql, "photo");
     const { req, completed } = await uploadPhoto(ctx, device);
-    const result = await applyPhotoCommand(
-      ctx,
-      { actor: "admin:ops@example.com" },
-      req.photoId,
-      {
-        type: "fix_number",
-        idempotencyKey: uuid(),
-        issuedAt: "2027-01-20T01:05:00.000Z",
-        phoneE164: "+64211234567",
-        adultConfirmed: true,
-      },
-    );
-    const [old] = await db.sql`select status from messages where id = ${completed.dispatch[0] ?? ""}`;
+    const result = await applyPhotoCommand(ctx, { actor: "admin:ops@example.com" }, req.photoId, {
+      type: "fix_number",
+      idempotencyKey: uuid(),
+      issuedAt: "2027-01-20T01:05:00.000Z",
+      phoneE164: "+64211234567",
+      adultConfirmed: true,
+    });
+    const [old] =
+      await db.sql`select status from messages where id = ${completed.dispatch[0] ?? ""}`;
     expect(old?.status).toBe("cancelled");
     expect(result.dispatch).toHaveLength(1);
   });
@@ -280,19 +276,6 @@ describe("resend", () => {
     const again = await applyPhotoCommand(ctx, who, req.photoId, cmd);
     expect(again.response.result).toBe("duplicate");
     expect(await countMessages(req.photoId)).toBe(2);
-  });
-
-  it("refuses a QR-only photo", async () => {
-    const device = await makeDevice(db.sql, "photo");
-    const { req } = await uploadPhoto(ctx, device, { phoneE164: undefined });
-    const code = await errorCode(
-      applyPhotoCommand(ctx, { actor: "x", deviceId: device.id }, req.photoId, {
-        type: "resend",
-        idempotencyKey: uuid(),
-        issuedAt: "2027-01-20T01:06:00.000Z",
-      }),
-    );
-    expect(code).toBe("conflict");
   });
 });
 

@@ -143,7 +143,11 @@ export async function registerPhoto(
   const photoId = req.photoId.toLowerCase();
   const capturedAt = new Date(req.capturedAt);
   const storagePath = photoStoragePath(photoId, capturedAt);
-  const phone = req.phoneE164 ?? null;
+  // Photos are delivered by SMS only (no QR code), so a number is required.
+  if (!req.phoneE164 || !req.adultConfirmed) {
+    throw new AppError("bad_request", "phoneE164: a phone number from an adult is required");
+  }
+  const phone = req.phoneE164;
   const consentId = await consentTextId(ctx.sql, "photo", "delivery", req.consentVersion);
 
   let inserted: { id: string }[];
@@ -156,7 +160,7 @@ export async function registerPhoto(
       ) values (
         ${photoId}, ${deviceId}, ${capturedAt}, ${phone}, ${req.adultConfirmed}, ${req.minorInPhoto},
         ${req.consentVersion}, ${consentId}, ${req.frameVersion}, ${storagePath}, ${req.sha256},
-        ${req.bytes}, ${hashToken(req.linkToken)}, ${phone ? req.linkToken : null}, ${now},
+        ${req.bytes}, ${hashToken(req.linkToken)}, ${req.linkToken}, ${now},
         ${photoExpiry(ctx.config, now)}, ${now}
       )
       on conflict (id) do nothing
@@ -233,7 +237,7 @@ export async function completePhoto(
   const now = ctx.now();
   const dispatch = await ctx.sql.begin(async (tx) => {
     const [locked] = await tx<PhotoRow[]>`select * from photos where id = ${photoId} for update`;
-    if (!locked || locked.status !== "registered") return [];
+    if (locked?.status !== "registered") return [];
     const expiresAt = locked.delete_after;
     const [link] = await tx<{ id: string }[]>`
       insert into download_links (photo_id, token_hash, created_at, expires_at)
@@ -530,7 +534,12 @@ export async function purgePhoto(ctx: AppContext, photoId: string): Promise<bool
         status = case when status = 'queued' then 'cancelled' else status end
       where photo_id = ${photoId}
     `;
-    await audit(tx, { actor: "system", action: "photo.purge", targetType: "photo", targetId: photoId });
+    await audit(tx, {
+      actor: "system",
+      action: "photo.purge",
+      targetType: "photo",
+      targetId: photoId,
+    });
   });
   return true;
 }
