@@ -8,7 +8,7 @@ import { LivePreview } from "./LivePreview.tsx";
 export function PhotoFlow({ state, config }: { state: BoothState; config: Config }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [doneSms, setDoneSms] = useState<boolean | null>(null);
+  const [sent, setSent] = useState(false);
   const session = state.session;
 
   // Beep on every countdown step the Pi sends.
@@ -20,12 +20,12 @@ export function PhotoFlow({ state, config }: { state: BoothState; config: Config
     lastCount.current = session?.phase === "capturing" ? 0 : count;
   }, [session?.phase, session?.count]);
 
-  // The "Done" message clears itself, leaving a blank start screen for the next guest.
+  // The "sent" message clears itself, leaving a blank start screen for the next guest.
   useEffect(() => {
-    if (doneSms === null) return;
-    const timer = window.setTimeout(() => setDoneSms(null), 4000);
+    if (!sent) return;
+    const timer = window.setTimeout(() => setSent(false), 4000);
     return () => window.clearTimeout(timer);
-  }, [doneSms]);
+  }, [sent]);
 
   const run = async (action: () => Promise<unknown>) => {
     setBusy(true);
@@ -39,6 +39,20 @@ export function PhotoFlow({ state, config }: { state: BoothState; config: Config
     }
   };
 
+  /** Starts a guest. If another guest's photo is still in progress, ask before deleting it. */
+  const start = (minorInPhoto: boolean) =>
+    run(async () => {
+      try {
+        await api.start(minorInPhoto);
+      } catch (e) {
+        if (!(e instanceof ApiError) || e.status !== 409) throw e;
+        const ok = window.confirm(
+          "Another guest's photo hasn't been sent yet. Delete it and start a new guest?",
+        );
+        if (ok) await api.start(minorInPhoto, true);
+      }
+    });
+
   const errorBox = error && <p className="error banner-error">{error}</p>;
 
   if (state.paused) {
@@ -51,17 +65,15 @@ export function PhotoFlow({ state, config }: { state: BoothState; config: Config
   }
 
   if (!session) {
-    if (doneSms !== null) {
+    if (sent) {
       return (
         <div className="screen centered">
           <h1>All done!</h1>
-          <p>{doneSms ? "The link is on its way by SMS." : "Scan the QR code any time today."}</p>
+          <p>Your photo is on its way by SMS. It may take a minute or two.</p>
         </div>
       );
     }
-    return (
-      <AgeQuestion busy={busy} error={errorBox} onStart={(a, m) => run(() => api.start(a, m))} />
-    );
+    return <AgeQuestion busy={busy} error={errorBox} onStart={start} />;
   }
 
   switch (session.phase) {
@@ -69,7 +81,7 @@ export function PhotoFlow({ state, config }: { state: BoothState; config: Config
     case "error":
       return (
         <div className="screen">
-          <LivePreview />
+          <LivePreview streamMaxS={config.streamMaxS} />
           {session.error && <p className="error">{session.error}</p>}
           {errorBox}
           <div className="actions">
@@ -98,13 +110,14 @@ export function PhotoFlow({ state, config }: { state: BoothState; config: Config
     case "capturing":
       return (
         <div className="screen">
-          <LivePreview />
+          <LivePreview streamMaxS={config.streamMaxS} />
           <div className="countdown">
             {session.phase === "countdown" ? session.count : "Smile!"}
           </div>
         </div>
       );
     case "review":
+    case "saving":
       return (
         <div className="screen">
           {session.take && (
@@ -115,7 +128,7 @@ export function PhotoFlow({ state, config }: { state: BoothState; config: Config
             <button
               type="button"
               className="secondary big"
-              disabled={busy}
+              disabled={busy || session.phase === "saving"}
               onClick={() => run(() => api.retake(session.id))}
             >
               Retake
@@ -123,10 +136,10 @@ export function PhotoFlow({ state, config }: { state: BoothState; config: Config
             <button
               type="button"
               className="primary big"
-              disabled={busy}
+              disabled={busy || session.phase === "saving"}
               onClick={() => run(() => api.use(session.id))}
             >
-              Use this one
+              {session.phase === "saving" ? "Saving…" : "Use this one"}
             </button>
           </div>
         </div>
@@ -134,12 +147,16 @@ export function PhotoFlow({ state, config }: { state: BoothState; config: Config
     case "details":
       return (
         <div className="screen">
-          <Details session={session} config={config} onDone={setDoneSms} />
+          <Details session={session} config={config} onSent={() => setSent(true)} />
         </div>
       );
   }
 }
 
+/**
+ * Only an adult gives a number. An under-18 guest is asked to fetch the adult responsible for
+ * them, who answers for the photo; there is no dead end.
+ */
 function AgeQuestion({
   busy,
   error,
@@ -147,42 +164,63 @@ function AgeQuestion({
 }: {
   busy: boolean;
   error: ReactNode;
-  onStart: (adult: boolean, minorInPhoto: boolean) => void;
+  onStart: (minorInPhoto: boolean) => void;
 }) {
-  const [adult, setAdult] = useState<boolean | null>(null);
-  if (adult === null) {
+  const [step, setStep] = useState<"age" | "minor" | "fetch-adult">("age");
+
+  if (step === "age") {
     return (
       <div className="screen centered">
         <h1>Are you 18 or over?</h1>
-        <p>Ask the guest who will get the photo.</p>
+        <p>Ask the guest who will get the photo by SMS.</p>
         {error}
         <div className="actions">
-          <button type="button" className="primary big" onClick={() => setAdult(true)}>
+          <button type="button" className="primary big" onClick={() => setStep("minor")}>
             Yes
           </button>
-          <button
-            type="button"
-            className="secondary big"
-            disabled={busy}
-            onClick={() => onStart(false, true)}
-          >
+          <button type="button" className="secondary big" onClick={() => setStep("fetch-adult")}>
             No
           </button>
         </div>
       </div>
     );
   }
+  if (step === "fetch-adult") {
+    return (
+      <div className="screen centered">
+        <h1>We need a parent or guardian</h1>
+        <p>
+          Under 18s can be in the photo, but the adult responsible for them gets it by SMS. Ask them
+          to come over.
+        </p>
+        {error}
+        <div className="actions">
+          <button
+            type="button"
+            className="primary big"
+            disabled={busy}
+            onClick={() => onStart(true)}
+          >
+            The adult is here
+          </button>
+        </div>
+        <button type="button" className="link" onClick={() => setStep("age")}>
+          Back
+        </button>
+      </div>
+    );
+  }
   return (
     <div className="screen centered">
       <h1>Is anyone in the photo under 18?</h1>
-      <p>If so, the adult responsible for them must be here, and it's their details we use.</p>
+      <p>If so, it's your number we use, as the adult responsible for them.</p>
       {error}
       <div className="actions">
         <button
           type="button"
           className="secondary big"
           disabled={busy}
-          onClick={() => onStart(true, true)}
+          onClick={() => onStart(true)}
         >
           Yes
         </button>
@@ -190,12 +228,12 @@ function AgeQuestion({
           type="button"
           className="primary big"
           disabled={busy}
-          onClick={() => onStart(true, false)}
+          onClick={() => onStart(false)}
         >
           No
         </button>
       </div>
-      <button type="button" className="link" onClick={() => setAdult(null)}>
+      <button type="button" className="link" onClick={() => setStep("age")}>
         Back
       </button>
     </div>

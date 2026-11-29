@@ -215,17 +215,17 @@ button.link {
   }
 }
 
-.qr {
+.thumb {
   background: #fff;
   border-radius: 16px;
-  padding: 20px;
+  padding: 12px;
   text-align: center;
 }
 
-.qr img {
+.thumb img {
   width: 100%;
-  max-width: 340px;
-  aspect-ratio: 1;
+  max-height: 60vh;
+  object-fit: contain;
 }
 
 .form {

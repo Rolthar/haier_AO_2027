@@ -79,20 +79,33 @@ function PhotoRow({
     <li>
       <div className="photo-row">
         <span className="time">{time}</span>
-        <span className="phone">{photo.phoneMasked ?? "QR only"}</span>
+        <span className="phone">{photo.phoneMasked ?? "Number deleted"}</span>
         <span className={`chip chip-${photo.state}`}>{photo.label}</span>
       </div>
       {photo.error && <p className="error small">{photo.error}</p>}
-      {photo.qrRevoked && <p className="note small">QR code replaced: the new link went by SMS.</p>}
       <div className="row-actions">
+        {photo.canRetry && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() =>
+              run(async () => {
+                await api.retry(photo.photoId);
+                return "Queued again. It will send automatically.";
+              })
+            }
+          >
+            Retry
+          </button>
+        )}
         {photo.canResend && (
           <button
             type="button"
             disabled={busy}
             onClick={() =>
               run(async () => {
-                await api.resend(photo.photoId);
-                return "Resent.";
+                const result = await api.resend(photo.photoId);
+                return result.result === "duplicate" ? "Already resent." : "Resent.";
               })
             }
           >
@@ -129,7 +142,7 @@ function PhotoRow({
             onClick={() =>
               run(async () => {
                 const result = await api.fixNumber(photo.photoId, number, country);
-                return `Number changed to ${result.phoneMasked ?? "the new number"}.`;
+                return `Number changed to ${result.phoneMasked ?? "the new number"}. The new link goes by SMS.`;
               })
             }
           >

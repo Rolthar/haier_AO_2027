@@ -2,19 +2,18 @@ import { useEffect, useState } from "react";
 import { ApiError, api, type Config, type PhoneCheck, type Session } from "./api.ts";
 
 /**
- * "Get your photo": the QR code straight away, an optional mobile number (adults only) with a
- * large read-back, and the required consent tick. Done queues the photo for upload.
+ * "Get your photo by SMS": the mobile number is required. The Pi checks it, the iPad reads it
+ * back in large type for the guest to confirm, and the consent box must be ticked.
  */
 export function Details({
   session,
   config,
-  onDone,
+  onSent,
 }: {
   session: Session;
   config: Config;
-  onDone: (sms: boolean) => void;
+  onSent: () => void;
 }) {
-  const link = session.link;
   const take = session.take;
   const [country, setCountry] = useState(config.defaultCountry);
   const [number, setNumber] = useState("");
@@ -44,16 +43,15 @@ export function Details({
     };
   }, [number, country]);
 
-  if (!link || !take) return null;
-  const wantsSms = number.trim().length > 0;
-  const canFinish = consent && !busy && (!wantsSms || (check !== null && confirmed));
+  if (!take) return null;
+  const canSend = check !== null && confirmed && consent && !busy;
 
-  const finish = async () => {
+  const send = async () => {
     setBusy(true);
     setError(null);
     try {
-      const result = await api.finish(take.photoId, consent, wantsSms ? number : null, country);
-      onDone(result.sms);
+      await api.finish(take.photoId, number, country, confirmed, consent);
+      onSent();
     } catch (e) {
       setError(e instanceof ApiError ? e.message : String(e));
       setBusy(false);
@@ -61,7 +59,7 @@ export function Details({
   };
 
   const discard = async () => {
-    if (!window.confirm("Delete this photo? The QR code will stop working.")) return;
+    if (!window.confirm("Delete this photo? It will not be sent.")) return;
     try {
       await api.discard(session.id);
     } catch (e) {
@@ -71,60 +69,51 @@ export function Details({
 
   return (
     <div className="details">
-      <section className="qr">
-        <img src={link.qrUrl} alt="QR code to download" />
-        <p>Scan with your phone camera to get your photo.</p>
+      <section className="thumb">
+        <img src={take.previewUrl} alt="The guest's framed shot" />
       </section>
 
       <section className="form">
-        {session.adult ? (
-          <>
-            <h2>Or get a text with the link</h2>
-            <div className="phone-row">
-              <select
-                value={country}
-                onChange={(e) => setCountry(e.target.value)}
-                aria-label="Country"
-              >
-                {config.countries.map((c) => (
-                  <option key={c.code} value={c.code}>
-                    {c.code} {c.dial}
-                  </option>
-                ))}
-              </select>
-              <input
-                type="tel"
-                inputMode="tel"
-                autoComplete="off"
-                autoCorrect="off"
-                spellCheck={false}
-                placeholder="Mobile number (optional)"
-                value={number}
-                onChange={(e) => setNumber(e.target.value)}
-              />
-            </div>
-            {numberError && <p className="error">{numberError}</p>}
-            {check && (
-              <label className="readback">
-                <span className="readback-number">{check.formatted}</span>
-                <span>
-                  <input
-                    type="checkbox"
-                    checked={confirmed}
-                    onChange={(e) => setConfirmed(e.target.checked)}
-                  />{" "}
-                  This is my number
-                </span>
-              </label>
-            )}
-            {session.minorInPhoto && (
-              <p className="note">
-                A child is in this photo: use the number of the adult responsible for them.
-              </p>
-            )}
-          </>
+        <h2>Your photo comes by SMS</h2>
+        {session.minorInPhoto ? (
+          <p className="note">
+            A child is in this photo: the adult responsible for them types their own number.
+          </p>
         ) : (
-          <p className="note">Under 18s get their photo with the QR code. No number needed.</p>
+          <p className="note">Type your mobile number. We'll text you a link to your photo.</p>
+        )}
+        <div className="phone-row">
+          <select value={country} onChange={(e) => setCountry(e.target.value)} aria-label="Country">
+            {config.countries.map((c) => (
+              <option key={c.code} value={c.code}>
+                {c.code} {c.dial}
+              </option>
+            ))}
+          </select>
+          <input
+            type="tel"
+            inputMode="tel"
+            autoComplete="off"
+            autoCorrect="off"
+            spellCheck={false}
+            placeholder="Mobile number"
+            value={number}
+            onChange={(e) => setNumber(e.target.value)}
+          />
+        </div>
+        {numberError && <p className="error">{numberError}</p>}
+        {check && (
+          <label className="readback">
+            <span className="readback-number">{check.formatted}</span>
+            <span>
+              <input
+                type="checkbox"
+                checked={confirmed}
+                onChange={(e) => setConfirmed(e.target.checked)}
+              />{" "}
+              Yes, this is my number
+            </span>
+          </label>
         )}
 
         <label className="consent">
@@ -137,8 +126,8 @@ export function Details({
           <button type="button" className="secondary" onClick={discard}>
             Delete photo
           </button>
-          <button type="button" className="primary" disabled={!canFinish} onClick={finish}>
-            {wantsSms ? "Send and finish" : "Done"}
+          <button type="button" className="primary big" disabled={!canSend} onClick={send}>
+            Send my photo
           </button>
         </div>
       </section>
