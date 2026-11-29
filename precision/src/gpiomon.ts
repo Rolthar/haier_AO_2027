@@ -5,9 +5,16 @@
  * per edge such as `falling 12345.678901234`. The parser also accepts the numeric event type
  * (`%e`: 1 rising, 2 falling) and gpiomon's default layout (`12345.678901234\tfalling\t…`).
  *
- * Kernel debounce is not used, because it delays every press. Instead the first edge is taken at
- * its kernel timestamp and edges in the next 80 ms are ignored. If the line settled at a
- * different level during the lockout (a very short tap), `settle()` reports that change.
+ * Kernel debounce is not used, because it delays every press. Instead:
+ *
+ * - the first edge that changes the level starts an 80 ms lockout and is remembered with its
+ *   kernel timestamp;
+ * - edges inside the lockout only update the line's last known level;
+ * - when the lockout ends (`settle`), the change is reported, stamped with the first edge's
+ *   time, but only if the line is still at the new level. A spike shorter than the lockout
+ *   (electrical noise) is dropped.
+ *
+ * So a press is reported 80 ms late but timed exactly; the game allows for that delay.
  */
 
 export type Edge = "rising" | "falling";
@@ -37,18 +44,19 @@ export function parseGpiomonLine(line: string): EdgeEvent | null {
     else if (edge === null && (lower === "falling" || lower === "2")) edge = "falling";
     else if (tsNs === null) {
       const m = TIMESTAMP.exec(token);
-      if (m)
+      if (m) {
         tsNs = BigInt(m[1] as string) * 1_000_000_000n + BigInt((m[2] as string).padEnd(9, "0"));
+      }
     }
   }
   return edge !== null && tsNs !== null ? { edge, tsNs } : null;
 }
 
-/** Leading-edge lockout. The button pulls the line low when pressed (`activeLow`). */
+/** Leading-edge lockout with glitch rejection. The button pulls the line low (`activeLow`). */
 export class ButtonDebouncer {
   private pressed = false;
-  private lockUntil = -1n;
-  private raw: { pressed: boolean; tsNs: bigint } | null = null;
+  private level = false;
+  private pending: { pressed: boolean; tsNs: bigint } | null = null;
   private readonly lockoutNs: bigint;
   private readonly activeLow: boolean;
 
@@ -61,23 +69,32 @@ export class ButtonDebouncer {
     return this.pressed;
   }
 
-  /** Feeds one edge. Returns the press or release it starts, or null if it is ignored. */
-  edge(event: EdgeEvent): ButtonEvent | null {
-    const isPress = (event.edge === "falling") === this.activeLow;
-    this.raw = { pressed: isPress, tsNs: event.tsNs };
-    if (event.tsNs < this.lockUntil || isPress === this.pressed) return null;
-    this.pressed = isPress;
-    this.lockUntil = event.tsNs + this.lockoutNs;
-    return { type: isPress ? "press" : "release", tsNs: event.tsNs };
+  /** True while a change waits for `settle`. */
+  get hasPending(): boolean {
+    return this.pending !== null;
   }
 
   /**
-   * Call once the lockout has passed. If the last raw edge left the line at another level than
-   * the one reported, reports that change (stamped with that edge's time).
+   * Feeds one edge. Returns a change that this edge proves has settled (when it arrives after
+   * the lockout of an earlier change that `settle` has not yet been called for), else null.
    */
+  edge(event: EdgeEvent): ButtonEvent | null {
+    let settled: ButtonEvent | null = null;
+    if (this.pending && event.tsNs - this.pending.tsNs >= this.lockoutNs) settled = this.settle();
+    this.level = (event.edge === "falling") === this.activeLow;
+    if (!this.pending && this.level !== this.pressed) {
+      this.pending = { pressed: this.level, tsNs: event.tsNs };
+    }
+    return settled;
+  }
+
+  /** Call when the lockout has passed. Returns the change, or null if it was a glitch. */
   settle(): ButtonEvent | null {
-    if (!this.raw || this.raw.pressed === this.pressed) return null;
-    this.pressed = this.raw.pressed;
-    return { type: this.pressed ? "press" : "release", tsNs: this.raw.tsNs };
+    const p = this.pending;
+    if (!p) return null;
+    this.pending = null;
+    if (this.level !== p.pressed) return null;
+    this.pressed = p.pressed;
+    return { type: p.pressed ? "press" : "release", tsNs: p.tsNs };
   }
 }

@@ -14,6 +14,9 @@ importers:
 
   precision:
     dependencies:
+      '@fastify/static':
+        specifier: 11.0.0
+        version: 11.0.0
       '@haier/shared':
         specifier: workspace:*
         version: link:../shared
@@ -94,6 +97,9 @@ importers:
       '@haier/shared':
         specifier: workspace:*
         version: link:../../shared
+      '@haier/station-ui':
+        specifier: workspace:*
+        version: link:../ui
       better-sqlite3:
         specifier: 13.2.0
         version: 13.2.0
