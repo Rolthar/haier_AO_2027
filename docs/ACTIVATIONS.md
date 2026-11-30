@@ -74,7 +74,7 @@ How the pieces talk:
 - **Ambassador iPads** open a web page served by their station's own computer. Each station computer has a fixed address on the router, so the iPad always finds it.
 - **The photo iPad** opens a web page served by the photo Pi. It only sends the trigger; the Pi does the upload.
 - **The bench iPads** open the hosted tennis wrapper over the internet, like any website.
-- **Cloud stack:** Vercel hosts the tennis wrapper and the photo service, Neon (Sydney) stores entries, a private Vercel Blob store (Sydney) holds photos, and ClickSend sends the photo SMS. See [PLAN.md](PLAN.md).
+- **Cloud stack:** Vercel hosts the tennis wrapper and the photo service, Neon Postgres (Sydney) stores entries, a private Vercel Blob store (Sydney) holds photos, and Resend sends the photo emails. See [PLAN.md](PLAN.md).
 
 ## 1. Precision Game
 
@@ -99,9 +99,10 @@ sequenceDiagram
     participant TV as TV 1
     A->>Pi: Player details + start (Wi-Fi)
     Pi->>TV: Countdown
-    Pi->>L: Light position, many times a second
+    Pi->>L: LAUNCH (speed, zone size), once
+    L->>L: Moves the light down the strip on its own clock
     B->>Pi: Button pressed
-    Pi->>Pi: Compare press time with the light's position
+    Pi->>Pi: Compare press time with the target time
     Pi->>TV: Result, then leaderboard
     Pi->>L: Back to attract mode
 ```
@@ -109,8 +110,8 @@ sequenceDiagram
 ### How it works
 
 - **Everything runs on the Pi.** The game screen, the leaderboard, the ambassador's start page, the button and the LED control all live on one Raspberry Pi.
-- **The Pi is in charge of timing.** It decides where the light is at every moment and sends that to the LED controller over USB. When the button is pressed, the Pi compares the press time with where the light was. Because one clock runs both, the result cannot drift.
-- **The LED controller only draws.** The Plasma 2350 turns the Pi's instructions into the signal the strip needs.
+- **The Pi keeps the game clock.** It picks the launch moment and sends one `LAUNCH` command (speed and zone size) to the LED controller over USB. It records the launch time and works out when the light reaches the target: launch time, plus a small calibration offset measured on the bench, plus distance divided by speed. When the button is pressed, the Pi compares the press time with that target time.
+- **The LED controller animates the run.** The Plasma 2350 moves the light down the strip on its own clock, using the same geometry as the Pi, and enforces the current cap and a maximum brightness whatever the Pi sends. It blanks the strip if the Pi's heartbeat stops for 2 s.
 - **The target zone is software.** It is the bottom section of the strip, lit in a different colour. Its size is a setting, so difficulty can be tuned.
 - **The game screen is a web page** shown full screen on the Pi, with the leaderboard on the same screen.
 - **The button light is always on.** It runs from its own 12V plug pack and is not controlled by the game.
@@ -172,8 +173,9 @@ The chair is about 2.6 m tall, in a space 2.89 m high.
 ### What the guest sees
 
 - They climb onto the umpire's chair in front of a stadium crowd mural.
-- An ambassador takes their email address on an iPad, then triggers the photo.
-- The photo arrives by email.
+- An ambassador triggers the photo from an iPad, and the guest picks the shot or retakes it.
+- The guest (or the adult responsible for a child in the photo) types their email address on the iPad. If the domain looks like a typo, the iPad asks "Did you mean gmail.com?", then reads the address back in large type to confirm.
+- The photo arrives by email, attached, with a link to a Haier download page (Download, Share, Delete my photo, Not your photo?).
 
 ### Flow
 
@@ -183,24 +185,28 @@ sequenceDiagram
     participant Pi as Raspberry Pi + camera
     participant C as Cloud (storage + email)
     participant G as Guest's inbox
-    A->>Pi: Guest's email + take photo (Wi-Fi)
+    A->>Pi: Take photo (Wi-Fi)
     Pi->>Pi: Take the picture and save it
     Pi-->>A: Preview
-    Pi->>C: Upload photo (5G)
-    C->>G: Email with the photo
+    A->>Pi: Guest's email, checked and confirmed
+    Pi->>C: Upload framed photo (5G)
+    C->>G: Email with the photo attached + download link
 ```
 
 ### How it works
 
 - **A Raspberry Pi with a Pi camera** sits on a fixed, covered bracket aimed at the chair.
 - **The camera just takes the picture.** There is no extra processing.
-- **The iPad is only the remote control.** It collects the email address and sends the trigger to the Pi over the booth Wi-Fi.
+- **The iPad is only the remote control.** It sends the trigger and the email address to the Pi over the booth Wi-Fi. The Pi checks the address and suggests a fix for a likely typo.
 - **Focus and exposure are locked in software,** so every guest's photo looks the same.
 - **Photos are saved on the Pi first, then sent.** If the 5G link drops, photos queue and go out when it returns. A dropout delays an email but does not lose a photo.
-- **The cloud stores the photo and sends an SMS with a download link,** using a private Vercel Blob store and ClickSend.
+- **The cloud stores the photo and emails it,** as an attachment plus a download link, using a private Vercel Blob store and Resend.
+- **The iPad shows each photo's status,** including "Email bounced" with **Fix email** if the address was refused.
 
 ### Things to know
 
+- **An emailed photo cannot be recalled.** Delete my photo and Not your photo? remove the cloud copy and stop the link working, but the attached copy stays in the inbox. A mistyped address sends the photo to a stranger, which is why the address is read back before the photo is sent.
+- Resend has no Australian region, so guest email addresses and photos pass through an overseas processor. Haier's privacy policy must say so.
 - Photo quality depends on Taboo's photo lighting on the chair. A Pi camera does not do the automatic clean-up a phone does.
 - The wide or standard camera lens is chosen on site, by the distance from the bracket to the chair.
 
@@ -258,7 +264,7 @@ sequenceDiagram
 | Device | Runs | Needs internet |
 |---|---|---|
 | Precision Pi | Game web page, leaderboard, ambassador start page, LED and button handling | No |
-| Plasma 2350 | LED drawing firmware | No |
+| Plasma 2350 | LED firmware: runs the light, current cap, watchdog | No |
 | Rally mini PC | Unity game, leaderboard, ambassador start page | No |
 | Photo Pi | Camera capture, photo queue, photo iPad page | Yes, to upload photos |
 | Ambassador iPads (2) | Their station's start page | No |
@@ -295,6 +301,7 @@ Start-up behaviour: both Pis and the mini PC should boot straight into their app
 - **5G signal in the container.** Two activations now depend on it. Test early at bump-in, and ask Taboo whether a venue network line is available as a fallback.
 - **Tennis game hosting.** Confirm Neon Badger hosts the game online, how it is embedded in the wrapper, how it signals that a game has finished, and whether it can run through a short dropout.
 - **Tennis game data.** Decide which details the wrapper collects.
-- **Consent and privacy.** The build collects names, emails and photos, some of children. Taboo or Haier to supply the consent wording and decide how long data and photos are kept.
+- **Consent and privacy.** The build collects names, emails and photos, some of children, and no phone numbers. Photos are emailed as attachments, which cannot be recalled. Haier's privacy and legal contact to sign this off, supply the consent wording and decide how long data and photos are kept. See [PLAN.md](PLAN.md#age-consent-and-data-policy).
+- **Email sending domain** and whether replies go to a monitored inbox or no-reply. Haier and Taboo to choose.
 - **Leaderboard names.** Decide between a profanity filter and ambassador approval.
 - **Light speed and target size** for the Precision Game, and the **difficulty curve** for Rally. Both are tuned on the bench.

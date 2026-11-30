@@ -1,9 +1,9 @@
 # Software plan
 
-The software architecture for the Haier Performance Lab (Australian Open 2027): the cloud app, the photo queue with SMS links, the two game stations, the photo station, the tennis lead-gen wrapper, and the admin and data export.
+The software architecture for the Haier Performance Lab (Australian Open 2027): the cloud app, the photo queue with email delivery, the two game stations, the photo station, the tennis lead-gen wrapper, and the admin and data export.
 
 - Hardware and wiring: [HARDWARE.md](HARDWARE.md). Guest experience: [ACTIVATIONS.md](ACTIVATIONS.md).
-- Status: plan only, no code yet. Written 29 November 2026.
+- Status: written 29 November 2026; photo delivery changed from SMS to email on 30 November 2026 ([why](#changes-to-the-agreed-design)). The code is in this repo, in the folders listed under [Monorepo](#monorepo) and in the [README](../README.md).
 - How it was made: five research agents each proposed one area ([research/](planning/research/)). A panel of four reviewers then critiqued the whole proposal: live-event reliability, Australian privacy, delivery, and security ([panel/](planning/panel/)). This document is the reconciled result. Where the reviewers disagreed, the decision and the reason are listed in [How disagreements were settled](#how-disagreements-were-settled).
 - Guiding rule: **as simple as possible**. The research proposals added up to about 120 developer-days of work, and about 70 are available before bump-in. Everything here is sized to fit.
 
@@ -36,8 +36,8 @@ The software architecture for the Haier Performance Lab (Australian Open 2027): 
 | Repo | One monorepo. pnpm workspaces (no Turborepo), TypeScript strict, Biome, Vitest, GitHub Actions |
 | Cloud | One Next.js 16 app on Vercel (Sydney, `syd1`). Everything is set up through Vercel: Neon Postgres from the Vercel Marketplace (AWS Sydney, `aws-ap-southeast-2`) and a private Vercel Blob store (Sydney). No Supabase, no AWS account |
 | Photo queue | A plain Postgres outbox table. Sent straight away after upload, and swept by a per-minute Vercel cron. No separate queue service |
-| SMS | ClickSend, sent from the existing dedicated ClickSend number. No alphanumeric sender ID, so no ACMA registration |
-| Photo delivery | SMS link to a branded download page. A mobile number is required. No QR code, no email |
+| Email | Resend, from a verified sending domain chosen by Haier and Taboo (SPF, DKIM, DMARC). Ops alerts go by email too. No SMS and no ClickSend |
+| Photo delivery | One email with the framed photo attached and a link to a branded download page. An email address is required. No QR code, no SMS |
 | Game stations | One generic station server (Node 24 LTS, Fastify, `better-sqlite3`, zod) per game station. It owns players, sessions and the leaderboard, and serves the docent's iPad page. Each game is a separate program that **polls** it over three local HTTP calls |
 | Docent and TV pages | One React + Vite docent page, served by each station server. Precision's TV is a web page served by its game program; Rally's TV is Unity |
 | Precision LEDs | The Pi sends a single `LAUNCH` command; the Plasma animates the light on its own clock; the Pi judges the hit. Firmware in MicroPython first, with C as the fallback |
@@ -46,7 +46,7 @@ The software architecture for the Haier Performance Lab (Australian Open 2027): 
 | Tennis wrapper | A route in the Next.js app. Neon Badger's game in a sandboxed iframe, a 3-message `postMessage` contract, a full reload after each game |
 | Station security | The password-protected booth Wi-Fi only. No logins on the station pages |
 | Device → cloud | One API under `/api/v1/device/*`, with a bearer token per device |
-| Admin | Better Auth inside the app (data in Neon): email, password and an authenticator code, no public sign-up, three roles, CSV export |
+| Admin | Better Auth inside the app (data in Neon): email, password and an authenticator code (required for every admin, asked at every sign-in), no public sign-up, three roles, CSV export |
 | Staffing | A docent runs every activation, including the tennis bench. "Ambassador" in this plan and in the code means the docent |
 | Children | One rule everywhere: "Are you 18 or over?". Nobody under 18 gives contact details |
 
@@ -56,7 +56,7 @@ These change HARDWARE.md and ACTIVATIONS.md. Send them to the hardware owner and
 
 **Behaviour changes**
 
-1. **Photos go out by SMS link only, not email.** Resend email is dropped.
+1. **Photos go out by email, with the photo attached and a download link.** Decided by the product owner on 30 November 2026, reversing the 29 November decision ("SMS link only, Resend email is dropped"). It matches Taboo's brief ("The photo is then emailed to the guests"), and an attachment stays with the guest after the link expires. ClickSend and SMS are removed completely, including ops alerts. The cost is that an attached copy cannot be recalled: **Delete my photo** and **Not your photo?** remove the cloud copy and kill the link, but the copy in the inbox stays, and a mistyped address sends the photo to a stranger. Hence the read-back and the typo suggestion on the iPad ([details](#3-photo-moment)). Haier's privacy and legal contact must sign this off, especially for photos with children in them.
 2. **The Precision LED protocol.** The Pi sends one `LAUNCH` command and the Plasma 2350 animates the run from its own clock. The Pi still keeps the game clock: it picks the launch time and judges the hit against its own copy of the motion. The ACTIVATIONS.md flow step "light position, many times a second" becomes "launch command".
 3. **The games collect a display name only.** No email or postcode at Precision or Rally.
 4. **One age and consent policy** across all four activations ([see below](#age-consent-and-data-policy)).
@@ -66,7 +66,7 @@ These change HARDWARE.md and ACTIVATIONS.md. Send them to the hardware owner and
 
 | Item | Why | Approx. |
 |---|---|---|
-| Short Ethernet lead, mini PC to router | They share the enclosure. Settles the open "mini PC Wi-Fi" question and takes the busiest station off Wi-Fi. HARDWARE.md says "no network cables", so this is a change | A$10 |
+| Short Ethernet lead, mini PC to router | They share the enclosure. Settles the open "mini PC Wi-Fi" question and takes the busiest station off Wi-Fi. HARDWARE.md now lists it | A$10 |
 | 2 HDMI EDID emulators, one per TV | Stops a TV being switched off from resetting portrait rotation on the Pi and mini PC | A$60 |
 | 2 Raspberry Pi 5 RTC batteries | Without them, a reboot during a 5G outage gives the Pis the wrong date | A$15 |
 | 4 high-endurance microSD cards (2 live, 2 cloned spares) | The bundle cards wear out and corrupt on power cuts | A$100 |
@@ -91,8 +91,9 @@ flowchart LR
     subgraph Cloud["Cloud (Sydney)"]
         Next["Next.js on Vercel<br/>device API, /p download page,<br/>/play wrapper, /admin, cron"]
         DB[("Neon Postgres (Sydney)<br/>+ private Vercel Blob (Sydney)")]
-        CS["ClickSend SMS"]
     end
+    RS["Resend email<br/>(no Australian region)"]
+    Inbox["Guest's inbox"]
     NB["Neon Badger tennis game<br/>(their hosting)"]
     PrecPi -- "heartbeat, play counts" --> Router
     RallyPC -- "heartbeat, play counts" --> Router
@@ -101,7 +102,9 @@ flowchart LR
     Router == 5G ==> Next
     Router == 5G ==> NB
     Next --> DB
-    Next --> CS
+    Next --> RS
+    RS -- "delivery events" --> Next
+    RS --> Inbox
 ```
 
 What runs where:
@@ -114,17 +117,17 @@ What runs where:
 | Photo Pi | Python photo service: camera, preview, frame, upload queue, iPad page | Yes, to deliver photos |
 | Ambassador and photo iPads | The station's page, saved to the Home Screen, locked with Guided Access | No |
 | Bench iPads | The `/play` wrapper and the tennis game | Yes |
-| Cloud | Device API, photo download page, wrapper, admin, SMS queue | n/a |
+| Cloud | Device API, photo download page, wrapper, admin, email outbox | n/a |
 
 **Network.** One password-protected booth Wi-Fi on the RUTX50, on a fixed 5 GHz channel, with no public network. Each station gets a fixed address reserved on the router, plus a friendly name in the router's DNS (`precision.lab`, `rally.lab`, `photo.lab`). The iPads save the IP address, because `.local` names are unreliable on iOS. Turn off WPS and remote router admin.
 
-**Domains.** Register a short Haier-approved domain this week (new domains are more likely to be filtered by carriers). Use one Vercel project with three hostnames:
+**Domains.** Register a short Haier-approved domain this week (new domains are more likely to be filtered as spam). Use one Vercel project with three hostnames:
 
 - `p.<domain>`: the photo download page
 - `play.<domain>`: the tennis wrapper
 - `admin.<domain>`: the admin
 
-Neon Badger's game stays on Neon Badger's own domain.
+Neon Badger's game stays on Neon Badger's own domain. Photo emails come from a sending domain verified in Resend (see [Email](#cloud-app)).
 
 ## Shared foundations
 
@@ -133,7 +136,7 @@ Neon Badger's game stays on Neon Badger's own domain.
 ```
 haier_AO_2027/
   shared/          zod schemas: cloud device API, game API, docent page messages, tennis contract;
-                   ranking, profanity filter, phone helpers; exported as JSON Schema with fixtures
+                   ranking, profanity filter, email helpers; exported as JSON Schema with fixtures
   station/server/  generic station server: sessions, leaderboard (SQLite), docent page, game API
   station/ui/      React (Vite): docent page and settings page
   precision/       Precision game program: button, LED serial link, judging, TV page; firmware/; ops/
@@ -182,11 +185,11 @@ One API, one scheme: `Authorization: Bearer <device token>`, one token per devic
 | `POST /api/v1/device/heartbeat` | Every station and bench iPad |
 | `POST /api/v1/device/photos` (register, get a signed upload URL) | Photo Pi |
 | `POST /api/v1/device/photos/{id}/complete` | Photo Pi |
-| `POST /api/v1/device/photos/{id}/commands` (fix number, resend) | Photo Pi |
+| `POST /api/v1/device/photos/{id}/commands` (fix email, resend) | Photo Pi |
 | `GET /api/v1/device/photos/status?ids=` | Photo Pi |
 | `POST /api/v1/device/entries` | Bench iPads |
-| `GET /p/{token}`, `POST /p/{token}/remove` | Public |
-| `POST /api/webhooks/clicksend/{secret}` | ClickSend delivery receipts |
+| `GET /p/{token}`, `GET /p/{token}/image`, `POST /p/{token}/remove` | Public |
+| `POST /api/webhooks/resend` | Resend delivery, bounce and complaint events (Svix-signed) |
 | `GET /api/cron/*` | Vercel Cron (with `CRON_SECRET`) |
 
 No database or storage key is ever stored on a booth device. Device tokens are set when each device is set up, never baked into the SD card image.
@@ -197,9 +200,9 @@ No database or storage key is ever stored on a booth device. Device tokens are s
 |---|---|
 | `devices` | id, slug, kind, token_hash, scopes, revoked_at, last_seen_at, last_status (jsonb) |
 | `consent_texts` | id, activation, purpose (delivery, marketing, guardian), version, sha256, body |
-| `photos` | id (from the Pi), device_id, captured_at, phone_e164, adult_confirmed, minor_in_photo, consent_text_id, storage_path, sha256, status, delete_after, deleted_at |
+| `photos` | id (from the Pi), device_id, captured_at, email, adult_confirmed, minor_in_photo, consent_text_id, storage_path, sha256, status, delete_after, deleted_at |
 | `download_links` | id, photo_id, token_hash (unique), expires_at, revoked_at, open_count |
-| `messages` (outbox) | id, idempotency_key (unique), photo_id, to_address, body, status, attempts, next_attempt_at, locked_until, provider_message_id, sent_at, delivered_at, last_error |
+| `messages` (email outbox) | id, idempotency_key (unique), photo_id, to_address, body, status, attempts, next_attempt_at, locked_until, provider_message_id, sent_at, delivered_at, last_error |
 | `entries` (tennis) | id (from the iPad), device_id, first_name, email, postcode, appliance, consent_marketing, consent_text_id, created_at_device, received_at, deleted_at |
 | `play_stats` | device_id, day, plays, top scores without names (from heartbeats) |
 | `admin_users`, `audit_log` (insert-only) | |
@@ -296,11 +299,11 @@ The firmware animates the run from its own clock. The Pi records the launch time
 2. **Live preview** (MJPEG from the Pi, about 3 Mbit/s), then **Take photo**. The Pi runs a 3-2-1 countdown on its own clock, with beeps from the iPad and the ambassador counting aloud.
 3. **Retake** or **Use this one**.
 4. **Get your photo:**
-   - The guest types their mobile number (AU by default, with a country picker), and the iPad reads it back in large type for them to confirm.
+   - The guest (or the responsible adult, when a child is in the photo) types their email address. The Pi checks it and suggests a fix for a likely typo ("Did you mean gmail.com?"), then the iPad reads it back in large type for them to confirm.
    - One required tick box for the delivery consent wording. There is no marketing opt-in at the photo station.
 5. Done. The iPad returns to a blank screen. No personal data stays on it.
 
-A mobile number is required: no number, no photo. International numbers work through ClickSend.
+An email address is required: no address, no photo. The read-back matters: a mistyped address sends the photo to a stranger, and the attached copy cannot be recalled.
 
 **Frame and file.** The Pi adds the Haier frame to a 2048 px copy (about 500 KB), and that is the only file uploaded. The original is deleted at close of day.
 
@@ -310,9 +313,9 @@ A mobile number is required: no number, no photo. International numbers work thr
 - The Pi makes the photo's UUID and the download token at capture time, and the cloud registers the same token when the photo arrives.
 - Three steps, each safe to repeat: register, upload with the signed URL, complete.
 - One upload at a time. Back off up to 5 minutes. Never give up on network errors.
-- Phone number and photo are deleted from the Pi 24 hours after the cloud confirms.
+- Email address and photo are deleted from the Pi 24 hours after the cloud confirms.
 
-**Status on the iPad.** A simple list of the last hour's photos: "Saved on booth", "Sent", "SMS delivered", with a banner such as "5G offline, 14 photos waiting, they will send automatically". **Fix number** and **Resend** go from the Pi to the cloud, which is the only place that changes a message. Fixing a number revokes the old link.
+**Status on the iPad.** A simple list of the last hour's photos with masked addresses (`k•••@gmail.com`): "Saved on booth", "Sent", "Email delivered", "Email bounced", with a banner such as "5G offline, 14 photos waiting, they will send automatically". **Fix email** and **Resend** go from the Pi to the cloud, which is the only place that changes a message. Fixing an email revokes the old link; a copy already emailed to the wrong address stays in that inbox.
 
 **Ops:**
 
@@ -321,7 +324,7 @@ A mobile number is required: no number, no photo. International numbers work thr
 - Heartbeat with queue depth.
 - Read-only root at code freeze, with data on a separate partition.
 
-**MVP:** locked single shot plus retake, frame, durable queue, SMS link, adult and guardian rule, fix number and resend.
+**MVP:** locked single shot plus retake, frame, durable queue, email with attachment and link, adult and guardian rule, fix email and resend.
 
 ## 4. iPad tennis wrapper
 
@@ -386,59 +389,59 @@ Staff reset is five taps in the top-right corner.
 
 1. The Pi registers the photo. The server inserts it if new (`ON CONFLICT DO NOTHING`) and returns a 2-hour signed upload URL that points at our own API.
 2. The Pi uploads the framed photo (about 500 KB) to that URL, and the app writes it to the private Vercel Blob store in Sydney.
-3. The Pi calls complete. The server checks the file's size and hash, then in one transaction marks it uploaded, creates the download link and inserts the SMS outbox row.
-4. The complete handler sends the SMS straight away using Next.js `after()`. A Vercel cron runs every minute and claims any due rows (`FOR UPDATE SKIP LOCKED`). Retries back off from 30 s up to 2 h for up to 24 h, then the message goes to a "failed" list in admin with Resend and Edit number.
+3. The Pi calls complete. The server checks the file's size and hash, then in one transaction marks it uploaded, creates the download link and inserts the email outbox row.
+4. The complete handler sends the email straight away using Next.js `after()`. A Vercel cron runs every minute and claims any due rows (`FOR UPDATE SKIP LOCKED`). Retries back off from 30 s up to 2 h for up to 24 h, then the message goes to a "failed" list in admin with Resend and Edit email. Each message carries a Resend idempotency key, so a retry never sends it twice.
 
-**SMS (ClickSend).**
+**Email (Resend).**
 
-- Sent from the **dedicated ClickSend number** already held. The ACMA SMS Sender ID Register applies to alphanumeric sender names, not to numbers, so there is no registration step.
-- Because the sender is a number, not a name, the message must start with "Haier:" so recipients know who it is from (the Spam Act also requires the sender to be identified). Save the number with a contact card on the download page, so guests can recognise it.
-- Guests can reply to a number. Set ClickSend to forward inbound replies to the ops inbox, and send an automatic reply such as "This number isn't monitored. For help, visit <privacy link>". Treat "STOP" as a request to send nothing more to that number.
-- A virtual AU number also delivers more reliably to international numbers than an alphanumeric name, which some countries rewrite or block.
-- Delivery receipts arrive on a webhook and are shown in admin.
-- Sending limits are enforced in the sweeper: at most 3 SMS per number per day, a daily total cap that pauses sending and alerts ops, and AU and NZ plus a short list of countries only.
-- ClickSend auto top-up is off.
-- Budget about A$0.06 to A$0.08 per SMS, about A$300 to A$500 for the event.
+- One email per photo: the framed photo as an **attachment**, plus a link to the download page.
+- Sent from a **verified sending domain** chosen by Haier and Taboo, with SPF, DKIM and DMARC records in its DNS. The reply-to (a monitored inbox, or no-reply) is still to be decided.
+- Resend's delivery, bounce and complaint webhooks (signed with Svix) update the message status. A bounce shows "Email bounced" on the iPad and in admin, with **Fix email**.
+- Sending limits are enforced in the sweeper: at most 3 emails per address per day, and a daily total cap that pauses sending and alerts ops. There is no send window (an email doesn't wake anyone) and no country list.
+- Ops alerts go by email to `OPS_ALERT_EMAIL`, at most one an hour, plus a banner in admin.
+- Budget: a Resend plan, likely a paid tier for about 5,000 to 10,000 emails. Confirm current pricing.
 
-Message (under 160 plain characters, factual only, so it needs no marketing consent or unsubscribe):
+The email is factual only and identifies Haier as the sender. It has no marketing, offers or opt-ins, so it is not a commercial electronic message under the Spam Act and needs no marketing consent or unsubscribe. Example:
 
-> Haier: Your Haier Performance Lab photo is ready. Download it by 28 Feb: https://p.<domain>/Ab3dE9xQ
+> Subject: Your Haier Performance Lab photo
+>
+> Here is your photo from the Haier Performance Lab at the Australian Open, attached. You can also download or delete it here until 28 Feb: https://p.<domain>/Ab3dE9xQ
 
 **Download page (`p.<domain>/<token>`).**
 
 - The token is 16 random characters, stored hashed.
-- The image is served through a 5-minute signed URL, so the storage bucket stays private.
-- Buttons: Download, Share, **Delete my photo**, and **Not your photo?** (revokes the link and alerts ops).
+- The image is streamed through the app from the private Vercel Blob store (`/p/<token>/image`), so the store is never public.
+- Buttons: Download, Share, **Delete my photo**, and **Not your photo?** (revokes the link and alerts ops). Both remove the cloud copy and kill the link; they cannot reach the copy attached to the email.
 - It also shows Haier's name and privacy link and the expiry date.
-- **No marketing, offers or opt-ins**, because linked content can make the SMS a commercial message under the Spam Act.
+- **No marketing, offers or opt-ins**, because linked content can make the email a commercial message under the Spam Act.
 - No analytics pixels. Not indexed. A generic preview image, so link scanners never cache a face.
 - Rate-limited by a Vercel firewall rule.
 
 **Other:**
 
-- Phone numbers, emails and tokens are kept out of logs.
-- MFA on every platform account (Vercel, Neon, GitHub, ClickSend, Tailscale, Teltonika RMS).
+- Email addresses and tokens are kept out of logs.
+- MFA on every platform account (Vercel, Neon, GitHub, Resend, Tailscale, Teltonika RMS).
 
 ## Admin and data export
 
-- **Login:** Better Auth inside the app: email and password plus an authenticator code (TOTP). No public sign-up; an admin creates each user. Set up every user before 8 January.
+- **Login:** Better Auth inside the app: email and password plus an authenticator code (TOTP), required for every admin user. "Trust this device" is refused on the server, so every sign-in asks for the code. No public sign-up; an admin creates each user. Set up every user before 8 January.
 - **Roles:**
 
   | Role | Who | Sees |
   |---|---|---|
   | `client` | Haier | Live counts and charts; opted-in adult leads; export of opted-in leads |
-  | `ops` | Rootech on site | Above, plus the photo queue with masked numbers (`+61 4•• ••• 678`), SMS status, resend and edit number, device health |
+  | `ops` | Rootech on site | Above, plus the photo queue with masked addresses (`k•••@gmail.com`), email status, resend and fix email, device health |
   | `admin` | Rootech lead | Above, plus users, device tokens, deletion requests, full export |
 
-  Photos and photo-flow phone numbers are never shown to `client`.
+  Photos and photo-flow email addresses are never shown to `client`.
 - **Screens** (refresh every 15 s):
-  - Overview: today's photos, SMS sent and delivered, tennis entries, game plays, outbox health.
-  - Photos and SMS.
+  - Overview: today's photos, emails sent, delivered and bounced, tennis entries, game plays, outbox health.
+  - Photos and email.
   - Leads.
   - Devices: green, amber or red from heartbeats, plus queue depth.
   - Audit log.
 - **Export:** CSV (opens in Excel).
-  - Datasets: opted-in leads with their consent text and version; counts by day and activation; SMS delivery summary.
+  - Datasets: opted-in leads with their consent text and version; counts by day and activation; email delivery summary.
   - Guest fields are escaped so a spreadsheet can't run a formula.
   - Each export is logged and downloaded through a one-time link.
   - The final handover goes to one named Haier person as an encrypted ZIP, with the password sent separately, followed by deletion on the agreed date.
@@ -449,53 +452,57 @@ One policy for all four activations. Haier's legal team signs it off; this is no
 
 1. One question, asked the same way wherever contact details are collected (photo and tennis): **"Are you 18 or over?"** Only the answer is stored.
 2. **Nobody under 18 gives contact details or is offered marketing.**
-3. **Photo:** if anyone in the photo is under 18, the adult responsible for them must be present. It is that adult's number that is used and that adult who ticks the consent box.
+3. **Photo:** if anyone in the photo is under 18, the adult responsible for them must be present. It is that adult's email address that is used and that adult who ticks the consent box.
 4. **Leaderboards:** a chosen first name or nickname of up to 12 characters, passed by the profanity filter and read aloud by the ambassador. Never a surname.
 5. **Tennis:** anyone can play without giving details. Email is kept only with a marketing opt-in (or a prize draw, if Haier runs one).
 6. **Photos are never used for Haier marketing.**
 7. Every consent records the text version, time, device and age answer.
+8. **No phone numbers are collected anywhere in the booth.** The photo station takes an email address, the tennis bench a first name and email, and the games a display name only.
 
 **Retention (proposed):**
 
 | Data | Deleted |
 |---|---|
-| Photo and number on the Photo Pi | 24 h after the cloud confirms |
-| Download links and cloud photos | 28 Feb 2027 |
+| Photo and email address on the Photo Pi | 24 h after the cloud confirms |
+| Download links, cloud photos and photo email addresses | 28 Feb 2027 |
+| Photos already emailed | Stay in the guest's inbox; cannot be recalled |
 | Leaderboards and their backups | At teardown |
 | Tennis entries without an opt-in | Not stored |
 | Opted-in leads | 30 days after Haier confirms import |
 | Everything | Deletion certificate from Rootech by 31 Mar 2027 |
 
-**Notices.** Haier owns a short on-screen privacy notice at each station, with the full text behind a button and a QR code to Haier's privacy policy. The policy itself must mention the activation, these deletion dates, and that SMS goes through ClickSend (international numbers through overseas carriers).
+**Notices.** Haier owns a short on-screen privacy notice at each station, with the full text behind a button and a QR code to Haier's privacy policy. The policy itself must mention the activation, these deletion dates, that the photo is emailed as an attachment (so a sent copy cannot be recalled), and that email goes through Resend, an overseas processor.
 
 ## Data residency and security
 
-**Where data is stored (all in Australia):**
+**Where data is stored (in Australia):**
 
 | Data | Where | Region |
 |---|---|---|
-| Phone numbers, emails, consents, leads, SMS queue, audit log | Neon Postgres | AWS Sydney (`aws-ap-southeast-2`); backups stay in region |
+| Email addresses, consents, leads, email outbox, audit log | Neon Postgres | AWS Sydney (`aws-ap-southeast-2`); backups stay in region |
 | Photos | Vercel Blob, private store | Sydney (`syd1`) |
 | App code handling the data | Vercel Functions | Sydney (`syd1`) |
-| Photos and numbers before upload | Photo Pi at the booth | Deleted 24 h after the cloud confirms |
+| Photos and email addresses before upload | Photo Pi at the booth | Deleted 24 h after the cloud confirms |
 
 The app refuses to run in production if its database is not in `ap-southeast-2`. The Neon project region and the Blob store region and private setting are fixed at creation, so they must be chosen correctly.
 
 **Where data leaves Australia or our control:**
 
-- **ClickSend** receives the phone number and the SMS text with the link. Where it stores message history, and for how long, is to be confirmed in writing. International numbers go through overseas carriers.
+- **Resend** receives the guest's email address, the email text with the link, and the photo as an attachment. Resend has no Australian region, so these pass through an overseas processor, and the privacy policy must say so. Which Resend region is used, and how long Resend keeps message data, is to be confirmed in writing.
+- **The guest's mail provider** holds the delivered email and its attachment, outside our control.
 - **Vercel's edge network and logs.** Requests pass through Vercel's global edge (encrypted in transit). Runtime logs may be stored outside Sydney, so personal data is kept out of logs.
 - **CSV exports** sit on the downloader's computer. The final handover goes to one named Haier person.
 - Neon Badger's tennis game only receives an anonymous session id.
 
 **Pre-event security checklist:**
 
-1. ClickSend's written confirmation of where message data is stored and for how long.
-2. Haier's privacy notice names ClickSend and overseas routing for international numbers.
+1. Resend's written confirmation of the region used and how long it keeps message data.
+2. Haier's privacy policy names Resend as an overseas processor of email addresses and photos.
 3. A Vercel Firewall rate-limit rule on the download page and the device API.
 4. Confirm Vercel Blob encryption at rest.
-5. MFA on every platform account, and every admin enrolled in two-factor.
-6. A security review of the deployed configuration (actual env vars, regions, store access mode, firewall rules).
+5. MFA on every platform account, and every admin enrolled in two-factor (asked at every sign-in).
+6. SPF, DKIM and DMARC records on the sending domain, verified in Resend.
+7. A security review of the deployed configuration (actual env vars, regions, store access mode, firewall rules).
 
 ## Monitoring and on-site operations
 
@@ -504,12 +511,12 @@ The app refuses to run in production if its database is not in `ap-southeast-2`.
 - **Booth status page** on the photo Pi, at `photo.lab:8080/status`. It checks every station over the Wi-Fi, so staff can open it on any iPad even with no internet.
 - **Remote access:** Tailscale on both Pis and the mini PC, Teltonika RMS for the router and its SIM data balance.
 - **Laminated runbook cards per station**, in ambassador language: the symptom, the one thing to do, and who to call.
-- **Daily open:** router first and wait for 5G; check the status page is all green; test-play each station; send a test photo to a staff phone; check Guided Access is on.
+- **Daily open:** router first and wait for 5G; check the status page is all green; test-play each station; send a test photo to a staff email address; check Guided Access is on.
 - **Daily close:** photo queue at zero; leaderboard backup checked; iPads on charge.
 - **Bump-in tests:**
   - 5G signal survey inside the closed container on both SIMs.
   - A power pull of the whole booth.
-  - SMS from the ClickSend number to Telstra, Optus and Vodafone handsets, checking the link isn't flagged as spam.
+  - Photo emails to Gmail, Outlook/Hotmail, iCloud, Yahoo and BigPond inboxes, checking they land in the inbox, not spam, with the attachment intact.
   - A 2-hour SIMs-out test with 50 photos.
   - A rehearsal where ambassadors handle injected faults using the runbook.
 
@@ -520,10 +527,10 @@ About 18 working days before Christmas plus 5 in January, so roughly 70 develope
 | Week | Build | Must land from others |
 |---|---|---|
 | W1, 30 Nov to 4 Dec | Repo and shared schemas, Vercel project with Neon and Blob, station server on a laptop with a keyboard "button", **Unity grey-box with keyboard input**, wrapper form plus mock game, photo capture on any Pi | **Parts ordered Monday** (strip and Plasma first; both are online-only). Domain registered. Contracts sent to Neon Badger. Mini PC spec questions answered |
-| W2, 7 to 11 Dec | Strip test and MicroPython `LAUNCH`; photo end to end (Pi → cloud → SMS on a test sender); outbox and download page; **pad on the bench talking to Unity** | **Mini PC and pad at Rootech by 7 Dec.** Neon Badger tennis staging URL |
+| W2, 7 to 11 Dec | Strip test and MicroPython `LAUNCH`; photo end to end (Pi → cloud → email on a test sending domain); outbox and download page; **pad on the bench talking to Unity** | **Mini PC and pad at Rootech by 7 Dec.** Neon Badger tennis staging URL |
 | **Milestone 1, Fri 11 Dec** | Every activation works end to end on the bench, unpolished. Firmware time-box decision | Consent wording from Haier |
 | W3, 14 to 18 Dec | Admin and export, Precision tuning with real people, Rally difficulty curve, Windows hardening, wrapper against Neon Badger's first build | **Neon Badger Rally art drop 1** |
-| **Milestone 2, Fri 18 Dec** | **Feature freeze.** Anything unfinished moves to after the event | SMS from the ClickSend number tested on all three networks |
+| **Milestone 2, Fri 18 Dec** | **Feature freeze.** Anything unfinished moves to after the event | Photo email from the real sending domain tested on the main mail providers |
 | W4, 21 to 23 Dec | Power-pull, SIMs-out and kiosk soak tests; router tested in a metal box; golden SD images | |
 | 24 Dec to 3 Jan | All stations left running on the bench as a 10-day soak test, watched over Tailscale | Neon Badger final art |
 | W5, 4 to 8 Jan | **Integrate final Rally art**, 100-game tennis soak, fix soak findings. **Code freeze Fri 8 Jan**, read-only root on, SD cards cloned | **Neon Badger final Rally and tennis builds by 6 Jan** |
@@ -550,8 +557,8 @@ There is no slack, so the feature freeze is firm.
 | Item | Status | Why |
 |---|---|---|
 | Logins, pairing and a staff PIN on station pages; a separate bench network | Cut | The booth Wi-Fi is password-protected (client decision) |
-| Email delivery of photos | Cut | SMS works for international numbers too |
-| QR code on the photo iPad | Cut | Client decision: SMS only |
+| SMS delivery of photos (ClickSend) | Cut on 30 Nov | Product owner decision: email only, with the photo attached |
+| QR code on the photo iPad | Cut | Client decision: one delivery channel only |
 | Uploading the 12 MP original | Cut | Privacy, and no agreed use |
 | 3-shot burst and pick | Deferred | One shot plus retake is faster at peak |
 | Live sync of leaderboard names to the cloud | Cut | Heartbeats carry counts and top scores without names |
@@ -564,7 +571,7 @@ There is no slack, so the feature freeze is firm.
 
 ## Actions this week
 
-1. **ClickSend:** set up the delivery-receipt webhook and the inbound-reply forwarding on the existing number, turn off auto top-up, and send test messages to Telstra, Optus and Vodafone phones.
+1. **Resend:** get the sending domain from Haier and Taboo, add its SPF, DKIM and DMARC records, set up the delivery, bounce and complaint webhook, choose the plan, and send test photo emails to the main mail providers.
 2. **Order parts on Monday**, including the [hardware additions](#changes-to-the-agreed-design). The strip and Plasma come first: both are online-only and their spares matter most.
 3. **Register the download domain** and point it at Vercel.
 4. **Neon Badger:**
@@ -588,37 +595,39 @@ There is no slack, so the feature freeze is firm.
 | By | Who | Decision |
 |---|---|---|
 | 5 Dec | Haier | Download domain |
+| 5 Dec | Haier and Taboo | Email sending domain, and whether replies go to a monitored inbox or no-reply |
+| 10 Dec | Haier privacy and legal | Sign off emailing photos as attachments, which cannot be recalled, especially photos with children; and Resend as an overseas processor |
 | 10 Dec | Haier legal | Sign off the [age and consent policy](#age-consent-and-data-policy), including "photos never used for marketing" |
 | 10 Dec | Haier | Is there a prize draw on the tennis bench? Marketing by email only? |
 | 12 Dec | Haier | Retention dates, the named person who receives the export, admin users |
-| 17 Dec | Haier legal | Final wording: the station notices, the photo consent line, the marketing opt-in, the SMS text |
+| 17 Dec | Haier legal | Final wording: the station notices, the photo consent line, the marketing opt-in, the photo email |
 | 5 Jan | Haier | Privacy policy updated and live |
 
 ## Risks
 
 | Risk | Mitigation |
 |---|---|
-| Carriers filtering SMS with links from a number as spam | Factual wording, "Haier:" prefix, a branded established domain (register it now), tests on all three networks. |
+| Photo emails landing in spam | Factual wording, Haier named as sender, a verified sending domain with SPF, DKIM and DMARC, tests on the main mail providers |
 | Rally is the critical path: Unity, Neon Badger art and the mini PC all have to land | Grey-box with keyboard this week; hardware by 7 Dec; firm art dates |
 | No spare dance pad (8 to 12 working days to replace from Europe) | Protect the cable; ask L-TEK for a spare controller board |
 | 5G in a steel container | External antennas, two carriers, early signal test, venue line asked about; photos queue safely and send when the link returns |
 | Neon Badger tennis build crashes Safari or won't implement the contract | Mock and contract this week, 100-game soak by 5 Jan, reload after each game |
 | Photo quality depends on lighting | Get Taboo's lighting plan and a light reading at the chair early |
-| Wrong mobile numbers | Guest types the number, large read-back, "Not your photo?" link, fix number |
+| Mistyped email addresses send a photo to a stranger, and the attachment cannot be recalled | Guest types the address, typo suggestion, large read-back, "Not your photo?" link, bounce shown on the iPad, fix email |
 | Calendar: there is no slack | Feature freeze 18 Dec, code freeze 8 Jan |
 
 ## How disagreements were settled
 
 | Question | Positions | Decision |
 |---|---|---|
-| Security on the station pages | Security reviewer: separate networks, pairing, staff PIN | **Client decision:** the password-protected Wi-Fi is enough. Kept: SMS sending limits, no auto top-up, phone login off |
-| Admin MFA | Delivery: none, to avoid support calls. Security and privacy: required | **Required.** It is built into Better Auth and the admin holds children's photo data. Users are set up before 8 Jan |
-| What Haier sees in admin | Cloud research: everything. Privacy: counts only. Security: counts plus opted-in leads | Counts plus opted-in adult leads. Never photos or photo phone numbers |
+| Security on the station pages | Security reviewer: separate networks, pairing, staff PIN | **Client decision:** the password-protected Wi-Fi is enough. Kept: email sending limits, phone login off |
+| Admin MFA | Delivery: none, to avoid support calls. Security and privacy: required | **Required** for every admin, at every sign-in ("trust this device" is refused on the server). It is built into Better Auth and the admin holds children's photo data. Users are set up before 8 Jan |
+| What Haier sees in admin | Cloud research: everything. Privacy: counts only. Security: counts plus opted-in leads | Counts plus opted-in adult leads. Never photos or photo email addresses |
 | Cloud sync of leaderboards | Cloud research: sync everything. Delivery: cut it. Privacy: no names | Counts and top scores without names, carried in the heartbeat. No extra pipeline |
 | Plasma firmware | Precision research: C. Delivery: MicroPython. Reliability: arduino-pico | MicroPython with the same commands, time-boxed to 11 Dec, then C if it looks steppy |
 | Read-only root filesystem | Delivery: skip it. Reliability: mandatory | Turned on at code freeze (8 Jan), so it doesn't slow development |
 | SQLite driver, UI framework, port | Research reports differed | `better-sqlite3`, React, port 8080 everywhere |
-| Email as a second channel | Cloud research: keep for internationals. Delivery and reliability: cut | Cut. SMS covers international numbers |
+| Delivery channel | Cloud research: SMS plus email for internationals. Delivery and reliability: one channel | One channel. SMS on 29 Nov; changed to email (attachment plus link) on 30 Nov by the product owner. ClickSend removed |
 | 12 MP originals | Photo research: upload them later. Privacy: never | Never uploaded. Deleted from the Pi at close of day |
 | Wrapper offline mode | Wrapper research: service worker. Delivery: cut | No service worker. A connectivity check before each reload stops Safari error pages |
-| Fix number and resend | Photo research: queued on the Pi. Cloud research: in admin. Reliability: one writer only | The cloud is the only writer. The Pi relays commands; admin can do the same |
+| Fix email and resend | Photo research: queued on the Pi. Cloud research: in admin. Reliability: one writer only | The cloud is the only writer. The Pi relays commands; admin can do the same |

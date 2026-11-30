@@ -1,6 +1,6 @@
 # Haier Performance Lab, Australian Open 2027
 
-Software for the Haier Performance Lab booth: two game stations (Precision and Rally), the photo moment with SMS download links, the iPad tennis wrapper, and the cloud app with admin and data export.
+Software for the Haier Performance Lab booth: two game stations (Precision and Rally), the photo moment that emails each guest their photo (attached, plus a download link), the iPad tennis wrapper, and the cloud app with admin and data export.
 
 The plan is in [docs/PLAN.md](docs/PLAN.md), with the architecture diagram in [docs/ARCHITECTURE.pdf](docs/ARCHITECTURE.pdf). The guest experience is in [docs/ACTIVATIONS.md](docs/ACTIVATIONS.md) and the hardware in [docs/HARDWARE.md](docs/HARDWARE.md).
 
@@ -8,7 +8,7 @@ The plan is in [docs/PLAN.md](docs/PLAN.md), with the architecture diagram in [d
 
 | Folder | What it is |
 |---|---|
-| `shared/` | `@haier/shared`: zod schemas for the device API, station WebSocket and tennis `postMessage` contracts, plus names, phone and ranking helpers. JSON Schema export and sample messages for Python and C# |
+| `shared/` | `@haier/shared`: zod schemas for the device API, station WebSocket and tennis `postMessage` contracts, plus display name, email and ranking helpers. JSON Schema export and sample messages for Python and C# |
 | `station/server/` | `@haier/station-server`: Fastify, WebSocket and SQLite station server for Precision and Rally |
 | `station/ui/` | `@haier/station-ui`: React ambassador page, leaderboard and settings page |
 | `precision/` | `@haier/precision`: Precision station config, button reader, Plasma link and TV page. `precision/firmware/` is the MicroPython LED firmware |
