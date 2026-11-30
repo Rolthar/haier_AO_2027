@@ -1,6 +1,6 @@
 /**
  * The Rally station: the generic station server (`createStation({ station: "rally" })`) with
- * Rally's settings and the ambassador UI at `/`. Unity is a separate process that polls the
+ * the ambassador UI at `/`. Rally's settings are the server's `RALLY_DEFAULTS`. Unity is a separate process that polls the
  * station's local-only game API (`gameApiPaths` in `@haier/shared`) on `http://127.0.0.1:8080`.
  */
 import { existsSync } from "node:fs";
@@ -14,7 +14,6 @@ import {
   stationUiDist,
 } from "@haier/station-server";
 import type { Logger } from "pino";
-import { DEFAULT_SETTINGS } from "./settings.ts";
 
 export interface RallyOptions {
   config?: Partial<StationConfig>;
@@ -40,7 +39,7 @@ export function createRallyStation(options: RallyOptions = {}): Promise<Station>
   const uiDir = options.uiDir === undefined ? findUiDir(import.meta.url) : options.uiDir;
   return createStation({
     station: "rally",
-    defaultSettings: options.defaultSettings ?? DEFAULT_SETTINGS,
+    ...(options.defaultSettings ? { defaultSettings: options.defaultSettings } : {}),
     staticRoots: uiDir ? [{ prefix: "/", root: uiDir }] : [],
     ...(options.config ? { config: options.config } : {}),
     ...(options.logger ? { logger: options.logger } : {}),

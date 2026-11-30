@@ -22,8 +22,8 @@ export const RALLY_DEFAULTS: RallySettings = {
   eventStartDate: null,
   panelLockoutMs: 60,
   rateWindowMs: 2000,
-  startRequiredHz: 2,
-  rampHzPerS: 0.05,
+  startRequiredHz: 2.5,
+  rampHzPerS: 0.125,
   staminaMs: 1500,
   maxDurationMs: 90_000,
 };

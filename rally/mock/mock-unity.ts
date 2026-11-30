@@ -26,9 +26,9 @@ import {
   type RallySettings,
   UuidSchema,
 } from "@haier/shared";
+import { RALLY_DEFAULTS } from "@haier/station-server";
 import { z } from "zod";
 import { RallyDifficulty, type RallyEnd, SIMULTANEOUS_MS, StepCounter } from "../src/rules.ts";
-import { DEFAULT_SETTINGS } from "../src/settings.ts";
 
 /** A result saved locally until the station answers 200 (saved) or 409 (aborted). */
 export const PendingResultSchema = z.object({
@@ -131,7 +131,7 @@ export class MockUnity extends EventEmitter<MockUnityEvents> {
   private ticker: NodeJS.Timeout | null = null;
   private failures = 0;
   private phaseLeftMs = 0;
-  private settings: RallySettings = DEFAULT_SETTINGS;
+  private settings: RallySettings = RALLY_DEFAULTS;
   private countdownFor: RallySession | null = null;
   private rally: Rally | null = null;
   /** Sessions already started or rejected, so a stale poll never starts one twice. */

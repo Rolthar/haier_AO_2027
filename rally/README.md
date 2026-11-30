@@ -7,7 +7,7 @@ the ambassador iPad page.
 
 | Folder | What |
 |---|---|
-| `src/` | `settings.ts` (Rally defaults), `app.ts` and `main.ts` (start the generic server with them), and `rules.ts` (a TypeScript copy of the Unity step and difficulty rules) |
+| `src/` | `app.ts` and `main.ts` (start the generic server for Rally), and `rules.ts` (a TypeScript copy of the Unity step and difficulty rules) |
 | `mock/` | a mock Unity game (Node) that uses the game API and plays simulated rallies |
 | `scripts/package.ts` | the esbuild package for Windows |
 | `service/rally-station.xml` | the WinSW service config |
@@ -41,7 +41,7 @@ settings, the UI location and the Windows packaging.
 
 ## Settings
 
-`src/settings.ts`. Every number is live-editable on the iPad settings page:
+`RALLY_DEFAULTS` in `station/server/src/defaults.ts` (stored as settings version 1 on first run). Every number is live-editable on the iPad settings page:
 
 | Setting | Default | |
 |---|---|---|

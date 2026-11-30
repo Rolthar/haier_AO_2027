@@ -8,4 +8,3 @@ export {
   StepCounter,
   type StepCounterOptions,
 } from "./rules.ts";
-export { DEFAULT_SETTINGS } from "./settings.ts";

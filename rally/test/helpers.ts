@@ -8,14 +8,14 @@ import {
   type ServerMessageType,
 } from "@haier/shared";
 import type { Station, StationConfig } from "@haier/station-server";
+import { RALLY_DEFAULTS } from "@haier/station-server";
 import pino from "pino";
 import { createRallyStation } from "../src/app.ts";
-import { DEFAULT_SETTINGS } from "../src/settings.ts";
 
 export const silentLog = pino({ level: "silent" });
 
 /** Short result and leaderboard screens so tests run quickly. */
-export const testSettings: RallySettings = { ...DEFAULT_SETTINGS, resultMs: 50, leaderboardMs: 50 };
+export const testSettings: RallySettings = { ...RALLY_DEFAULTS, resultMs: 50, leaderboardMs: 50 };
 
 export async function startRally(config: Partial<StationConfig> = {}): Promise<{
   rally: Station;

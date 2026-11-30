@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
+import { RALLY_DEFAULTS } from "@haier/station-server";
 import { describe, expect, it } from "vitest";
 import { RallyDifficulty, StepCounter, type StepCounterOptions } from "../src/rules.ts";
-import { DEFAULT_SETTINGS } from "../src/settings.ts";
 
 interface Vectors {
   stepCounter: {
@@ -50,7 +50,7 @@ describe("StepCounter (shared vectors)", () => {
 
 describe("RallyDifficulty (shared vectors)", () => {
   it.each(vectors.difficulty.map((c) => [c.name, c] as const))("%s", (_name, c) => {
-    const difficulty = new RallyDifficulty({ ...DEFAULT_SETTINGS, ...c.settings });
+    const difficulty = new RallyDifficulty({ ...RALLY_DEFAULTS, ...c.settings });
     for (const [elapsed, rate, required, stamina, ended] of c.samples) {
       const tick = difficulty.update(elapsed, rate);
       expect(tick.required, `required at ${elapsed}`).toBeCloseTo(required, 6);
@@ -63,7 +63,7 @@ describe("RallyDifficulty (shared vectors)", () => {
   });
 
   it("makes the default curve hard past 40 s", () => {
-    const difficulty = new RallyDifficulty(DEFAULT_SETTINGS);
+    const difficulty = new RallyDifficulty(RALLY_DEFAULTS);
     expect(difficulty.required(0)).toBe(2.5);
     expect(difficulty.required(40_000)).toBe(7.5);
   });
