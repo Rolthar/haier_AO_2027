@@ -5,6 +5,7 @@ Run with one uvicorn worker only: the camera can be opened once (see __main__.py
 
 from __future__ import annotations
 
+import errno
 import json
 import logging
 import threading
@@ -15,19 +16,19 @@ from datetime import datetime
 from typing import Any
 
 import httpx
-import phonenumbers
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import __version__
-from .camera import Camera, make_camera
+from .camera import Camera, FakeCamera, make_camera
 from .cloud import CloudClient, Connectivity
 from .cloud_sync import CloudSync, disk_free_mb
 from .commands import CommandRelay
 from .config import Settings
 from .db import Database
+from .email_address import mask_email
 from .ids import is_uuid
 from .imaging import Framer
 from .preview import BOUNDARY, FramePump, mjpeg_part
@@ -47,7 +48,6 @@ from .uploader import Uploader
 
 log = logging.getLogger(__name__)
 
-COUNTRIES = ["AU", "NZ", "GB", "US", "CA", "IE", "IN", "CN", "JP", "SG", "FR", "DE", "IT", "ES"]
 MAINTENANCE_S = 30.0
 RETENTION_EVERY_S = 300.0
 #: The watchdog is fed while the camera pump keeps looping (frames, or retries of a missing
@@ -55,6 +55,8 @@ RETENTION_EVERY_S = 300.0
 PUMP_STUCK_S = 20.0
 #: Folders this young may be mid-write, before their queue row exists.
 ORPHAN_MIN_AGE_S = 60.0
+DISK_FULL = "The booth's disk is full — tell the tech team."
+FAKE_CAMERA = "Fake camera in use: set CAMERA=picamera2 and check Picamera2 is installed."
 
 
 class Station:
@@ -117,6 +119,13 @@ class Station:
 
     def camera_ok(self) -> bool:
         return self.pump.frames_flowing(self.settings.frame_stale_s)
+
+    def fake_camera_problem(self) -> str | None:
+        """A fake camera outside dev mode means guests would get a test pattern: CAMERA=auto
+        fell back because Picamera2 could not be imported, or CAMERA=fake was left set."""
+        if isinstance(self.camera, FakeCamera) and not self.settings.dev_mode:
+            return FAKE_CAMERA
+        return None
 
     def on_device_command(self, kind: str, message: str | None) -> None:
         if kind == "reload":
@@ -191,16 +200,14 @@ class StartBody(BaseModel):
     discardCurrent: bool = False
 
 
-class PhoneBody(BaseModel):
-    number: str
-    country: str | None = None
+class EmailBody(BaseModel):
+    email: str
 
 
 class FinishBody(BaseModel):
-    phone: str
-    country: str | None = None
-    #: The guest confirmed the large read-back of their number.
-    numberConfirmed: bool
+    email: str
+    #: The guest confirmed the large read-back of their address.
+    emailConfirmed: bool
     consent: bool
 
 
@@ -227,6 +234,20 @@ def create_app(
     async def flow_error(_: Request, exc: FlowError) -> JSONResponse:
         return JSONResponse({"error": str(exc)}, status_code=exc.status)
 
+    @app.exception_handler(OSError)
+    async def os_error(_: Request, exc: OSError) -> JSONResponse:
+        """A full SD card (or another disk error) is shown to the docent, not a bare 500."""
+        log.error("Disk error: %s", exc)
+        if exc.errno == errno.ENOSPC:
+            return JSONResponse({"error": DISK_FULL}, status_code=507)
+        return JSONResponse(
+            {
+                "error": f"The booth couldn't save the photo ({exc.strerror or exc}). "
+                "Tell the tech team."
+            },
+            status_code=500,
+        )
+
     def check_id(photo_id: str) -> str:
         if not is_uuid(photo_id):
             raise FlowError("Not a photo id.", 404)
@@ -239,11 +260,6 @@ def create_app(
         return {
             "consentText": settings.consent_text,
             "consentVersion": settings.consent_version,
-            "defaultCountry": settings.default_country,
-            "countries": [
-                {"code": c, "dial": f"+{phonenumbers.country_code_for_region(c)}"}
-                for c in COUNTRIES
-            ],
             "countdownFrom": settings.countdown_from,
             "streamMaxS": settings.stream_max_s,
             "version": __version__,
@@ -306,17 +322,19 @@ def create_app(
         st.flow.discard(session_id)
         return st.flow.snapshot()
 
-    @app.post("/api/phone/check")
-    def phone_check(body: PhoneBody) -> dict[str, Any]:
-        result = st.flow.check_phone(body.number, body.country)
-        return {"e164": result.e164, "formatted": result.formatted, "country": result.country}
+    @app.post("/api/email/check")
+    def email_check(body: EmailBody) -> dict[str, Any]:
+        result = st.flow.check_email(body.email)
+        return {
+            "email": result.email,
+            "masked": mask_email(result.email),
+            "suggestion": result.suggestion,
+        }
 
     @app.post("/api/photos/{photo_id}/finish")
     def finish(photo_id: str, body: FinishBody) -> dict[str, Any]:
         photo_id = check_id(photo_id)
-        return st.flow.finish(
-            photo_id, body.phone, body.country, body.numberConfirmed, body.consent
-        )
+        return st.flow.finish(photo_id, body.email, body.emailConfirmed, body.consent)
 
     @app.get("/api/photos/{photo_id}/web.jpg")
     def take_jpeg(photo_id: str) -> Response:
@@ -345,11 +363,11 @@ def create_app(
             "photos": [photo_item(r) for r in rows],
         }
 
-    @app.post("/api/photos/{photo_id}/fix-number")
-    def fix_number(photo_id: str, body: PhoneBody) -> dict[str, Any]:
+    @app.post("/api/photos/{photo_id}/fix-email")
+    def fix_email(photo_id: str, body: EmailBody) -> dict[str, Any]:
         photo_id = check_id(photo_id)
-        phone = st.flow.check_phone(body.number, body.country)
-        result = st.relay.fix_number(photo_id, phone.e164)
+        checked = st.flow.check_email(body.email)
+        result = st.relay.fix_email(photo_id, checked.email)
         st.uploader.wake()
         return result
 
@@ -402,11 +420,14 @@ def create_app(
 
     def health_body() -> dict[str, Any]:
         waiting, oldest = st.db.queue_stats()
+        fake = st.fake_camera_problem()
         return {
-            "ok": st.camera_ok(),
+            "ok": st.camera_ok() and fake is None,
             "version": __version__,
+            "problems": [fake] if fake else [],
             "camera": {
                 **st.camera.info(),
+                "fake": isinstance(st.camera, FakeCamera),
                 "open": st.pump.camera_open,
                 "framesFlowing": st.camera_ok(),
                 "error": st.pump.camera_error,
@@ -443,7 +464,8 @@ def create_app(
             cloud_ok, cloud_detail = True, "reachable"
         else:
             cloud_ok, cloud_detail = False, cloud["lastError"] or "no contact"
-        rows: list[tuple[str, bool, str]] = [
+        rows: list[tuple[str, bool, str]] = [(problem, False, "") for problem in h["problems"]]
+        rows += [
             (
                 "Photo camera",
                 cam["framesFlowing"],
@@ -459,7 +481,11 @@ def create_app(
         ]
         free = h["diskFreeMb"]
         rows.append(
-            ("Photo disk", free is None or free > 3000, f"{free:.0f} MB free" if free else "?")
+            (
+                "Photo disk",
+                free is None or free > 3000,
+                "?" if free is None else f"{free:.0f} MB free",
+            )
         )
         for check in await check_lan(settings.lan_check_list(), settings.lan_check_timeout_s):
             rows.append((check.name, check.ok, check.detail))

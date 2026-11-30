@@ -52,7 +52,7 @@ export function App() {
         ) : tab === "photo" ? (
           <PhotoFlow state={state} config={config} />
         ) : (
-          <StatusTab config={config} />
+          <StatusTab />
         )}
       </main>
     </div>

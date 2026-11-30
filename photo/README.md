@@ -10,7 +10,7 @@ No Pi and no cloud needed: the fake camera draws a test pattern, and a fake clou
 cd photo
 uv sync                                  # Python 3.13 and dependencies
 uv run photo-fake-cloud                  # terminal 1: fake cloud on http://127.0.0.1:9000
-uv run photo-station                     # terminal 2: photo service on http://127.0.0.1:8080
+DEV_MODE=true uv run photo-station       # terminal 2: photo service on http://127.0.0.1:8080
 ```
 
 Build the iPad page once so the service can serve it (from the repo root):
@@ -20,11 +20,11 @@ pnpm install
 pnpm --filter @haier/photo-web build     # writes photo/web/dist
 ```
 
-Then open http://127.0.0.1:8080/ (the iPad page), http://127.0.0.1:8080/status (booth status) and http://127.0.0.1:9000/ (what the fake cloud has received). The fake cloud serves a bare download page at `/p/{token}`; it never sends an SMS.
+Then open http://127.0.0.1:8080/ (the iPad page), http://127.0.0.1:8080/status (booth status) and http://127.0.0.1:9000/ (what the fake cloud has received). The fake cloud serves a bare download page at `/p/{token}`; it never sends an email (`emailsSent` on its index page counts what it would send). Without `DEV_MODE=true` (also set in `.env.example`) the fake camera shows as a problem on `/status` and `/health`, as it would in the booth.
 
 For hot reload of the page, run `pnpm --filter @haier/photo-web dev` (port 5174, proxying the API to `PHOTO_PI_URL`, default http://127.0.0.1:8080).
 
-To use a real cloud, set `CLOUD_BASE_URL` and `DEVICE_TOKEN` (in the environment or a `.env` file in `photo/`, see `.env.example`). Never point it at ClickSend: only the cloud sends SMS.
+To use a real cloud, set `CLOUD_BASE_URL` and `DEVICE_TOKEN` (in the environment or a `.env` file in `photo/`, see `.env.example`). The Pi never sends email itself: only the cloud does.
 
 ## Tests and checks
 
@@ -49,21 +49,26 @@ The tests run the whole flow with the fake camera and the fake cloud in process.
 | Photo UUID and 16-character base62 link token, made at capture | `ids.py` |
 | Durable writes (`.tmp`, fsync, `os.replace`, fsync dir) and the SQLite queue (WAL, `synchronous=FULL`) with start-up reconcile | `storage.py`, `db.py` |
 | Uploader: one thread, register → PUT → complete, backoff with jitter capped at 5 min | `uploader.py`, `backoff.py`, `cloud.py` |
-| Heartbeat (60 s) and SMS status of the last hour's photos (20 s) | `cloud_sync.py` |
-| Fix number and resend, relayed to the cloud with an idempotency key | `commands.py` |
-| Retention: files and number 24 h after the cloud confirms; originals at close of day | `retention.py` |
+| Email checks (same rules as `shared/src/email.ts`, tested against `shared/vectors/email.json`) | `email_address.py` |
+| Heartbeat (60 s) and email status of the last hour's photos (20 s) | `cloud_sync.py` |
+| Fix email and resend, relayed to the cloud with an idempotency key | `commands.py` |
+| Retention: files and email address 24 h after the cloud confirms; originals at close of day | `retention.py` |
 | Booth status page and the iPad status list | `status.py` |
 | systemd notify and watchdog | `systemd.py`, `deploy/photo-station.service` |
 | Calibration | `calibrate.py`, `calibration.py` |
 | Fake cloud (development and tests only) | `fake_cloud.py` |
 
-**Guest flow.** A docent runs the station. Photos go by SMS only, so a mobile number is required, and only an adult gives one. The iPad asks "Are you 18 or over?". Yes: "Is anyone in the photo under 18?". No: the guest fetches the parent or guardian, who answers for the photo ("The adult is here"), so there is no dead end and every session is an adult's. Take photo starts a countdown that the Pi runs on its own clock and pushes to the iPad over SSE (`/api/events`, the full state on every change); the iPad beeps on each step. The Pi captures, frames the web copy and shows it. Retake drops it (takes never touch the disk). **Use this one** writes the web copy durably and inserts a `held` queue row. The guest types their mobile number (AU by default, mobile only, checked by the Pi with `phonenumbers`), confirms the large read-back, and ticks the consent box. **Send my photo** releases the photo to the uploader and the iPad returns to a blank start screen.
+**Guest flow.** A docent runs the station. Photos go by email only (the framed photo attached, plus a download link), so an email address is required, and only an adult gives one. The iPad asks "Are you 18 or over?". Yes: "Is anyone in the photo under 18?". No: the guest fetches the parent or guardian, who answers for the photo ("The adult is here"), so there is no dead end and every session is an adult's. Take photo starts a countdown that the Pi runs on its own clock and pushes to the iPad over SSE (`/api/events`, the full state on every change); the iPad beeps on each step. The Pi captures, frames the web copy and shows it. Retake drops it (takes never touch the disk). **Use this one** writes the web copy durably and inserts a `held` queue row. The guest (or the responsible adult, when a child is in the photo) types their email address. The Pi checks it as they type (`/api/email/check`: trimmed, lower case, a conservative ASCII pattern) and suggests a fix for a likely typo of a common domain ("Did you mean kim@gmail.com?"). The guest confirms the large read-back ("Yes, this is my email") and ticks the consent box. **Send my photo** releases the photo to the uploader and the iPad returns to a blank start screen.
 
-Starting a new guest while a photo is in review or waiting for its number is refused (409) unless the iPad sends `discardCurrent: true`, which it does only after the docent confirms. A photo that reached "Use this one" but was never sent (the docent pressed Delete photo, or nobody pressed Send within `HELD_TIMEOUT_S`) is deleted and never uploaded.
+Starting a new guest while a photo is in review or waiting for its address is refused (409) unless the iPad sends `discardCurrent: true`, which it does only after the docent confirms. A photo that reached "Use this one" but was never sent (the docent pressed Delete photo, or nobody pressed Send within `HELD_TIMEOUT_S`) is deleted and never uploaded.
 
-**Upload.** One photo at a time, in order. Each step is saved, so a restart resumes where it stopped: `register` (sends the phone number, consent version, age answer and hash; returns a signed upload URL), a `PUT` of the JPEG to Storage (no device token is sent there; a "Duplicate" answer counts as done), then `complete`. Network errors, 5xx, 429, 401 and 403 are retried forever with backoff (2 s doubling to 5 min, with jitter). Any other 4xx marks the photo "Needs attention". A 404 from `complete`, or a photo the cloud reports as unknown, is registered again.
+**Upload.** One photo at a time, in order. Each step is saved, so a restart resumes where it stopped: `register` (sends the email address, consent version, age answer and hash; returns a signed upload URL; a repeat takes the current hash), a `PUT` of the JPEG to that URL (the cloud's `/api/v1/device/photos/{id}/upload`, with no device token: the URL's signature is the way in; a 200 says `created`, `exists` or `already_uploaded`, and a 409 means the photo was deleted in the cloud, so the Pi goes straight on to `complete`, which reports it), then `complete`. Network errors, 5xx, 429, 401 and 403 are retried forever with backoff (2 s doubling to 5 min, with jitter). Any other 4xx marks the photo "Needs attention". A 404 or 409 from `complete` (no registration, no file yet, or a hash mismatch), or a photo the cloud reports as unknown, is registered again.
 
-**Fix number** changes the number on the Pi only if no register call was ever attempted for the photo (`register_attempted_at` is committed before the first register request leaves). Otherwise it is relayed to the cloud with `adultConfirmed: true`; the cloud revokes the old link and sends a new one by SMS. **Resend** is relayed the same way. Each intent has one idempotency key, stored on the Pi and reused on every retry until the cloud gives a definite answer, so a retry after a lost reply can't send a second SMS. A connection that never opened says "Nothing was changed"; a timeout or 5xx says "Not sure it went through. Check the status before retrying" (retrying is safe).
+**Disk full.** A full SD card during **Use this one** removes the half-written file and tells the docent "The booth's disk is full — tell the tech team" (HTTP 507); the take stays on screen. `/status` shows the free space, including 0 MB.
+
+**Fix email** changes the address on the Pi only if no register call can have reached the cloud. `register_attempted_at` is committed before each first register request leaves, and cleared again only if that request certainly never left the Pi (connection refused, DNS failure, connect timeout), so a docent can fix an address on the booth while 5G is down, but never after a request that may have arrived (any HTTP answer, or a timeout after sending). Otherwise it is relayed to the cloud as `fix_email` with `adultConfirmed: true`; the cloud revokes the old link and emails the photo to the new address. A copy already emailed to a wrong address can't be recalled; only its link stops working. **Resend** is relayed the same way. Each intent has one idempotency key, stored on the Pi and reused on every retry until the cloud gives a definite answer, so a retry after a lost reply can't send a second email.
+
+**Status list.** "Saved on booth", "Uploading", "Uploaded", "Email queued", "Email sent", "Email delivered", "Email bounced — fix the address", "Email failed", "Deleted by guest", "Needs attention", each with the masked address (`k•••@gmail.com`). A connection that never opened says "Nothing was changed"; a timeout or 5xx says "Not sure it went through. Check the status before retrying" (retrying is safe).
 
 **Needs attention.** A photo the cloud refused (a 4xx other than 404 at register) shows a **Retry** button that queues it again. A photo the cloud confirmed and later has no record of (the guest or retention deleted it there) is never uploaded again. A device token rejected with 401 or 403 is retried, and shown as a hint on the iPad status tab and on `/status`.
 
@@ -82,7 +87,8 @@ Environment variables (or `photo/.env`). Names are case-insensitive.
 | `HOST`, `PORT` | `0.0.0.0`, `8080` | Where the service listens |
 | `DATA_DIR` | `./data` | Queue database and photos. On the Pi: the writable `/data` partition |
 | `WEB_DIST` | `photo/web/dist` | The built iPad page |
-| `CAMERA` | `auto` | `picamera2`, `fake`, or `auto` (Picamera2 if importable) |
+| `CAMERA` | `auto` | `picamera2`, `fake`, or `auto` (Picamera2 if importable, else the fake camera). The booth sets `picamera2` (the systemd unit does too) |
+| `DEV_MODE` | `false` | Development: the fake camera is not reported as a problem. Never set in the booth, where a fake camera shows "Fake camera in use" on `/status` and fails `/health` |
 | `CALIBRATION_PATH` | `./data/calibration.json` | Locked camera settings written by `photo-calibrate` |
 | `ROTATION` | `90` | Clockwise software rotation: 0, 90, 180 or 270 |
 | `STILL_WIDTH`, `STILL_HEIGHT` | `4608`, `2592` | Full-resolution sensor mode |
@@ -94,9 +100,8 @@ Environment variables (or `photo/.env`). Names are case-insensitive.
 | `ORIGINAL_QUALITY` | `92` | The full-resolution original, kept on the Pi only |
 | `PREVIEW_QUALITY` | `70` | MJPEG frames |
 | `COUNTDOWN_FROM`, `COUNTDOWN_STEP_S` | `3`, `1.0` | The countdown |
-| `CONSENT_VERSION` | `photo-delivery-v1` | Version label of the consent wording |
-| `CONSENT_TEXT` | placeholder wording (adult, SMS link, deletion date) | The tick-box text. Replace with Haier legal's wording |
-| `DEFAULT_COUNTRY` | `AU` | For numbers typed without `+` |
+| `CONSENT_VERSION` | `photo-delivery-v2` | Version label of the consent wording; the cloud's `consent_texts` must hold it with exactly `CONSENT_TEXT` |
+| `CONSENT_TEXT` | placeholder wording (adult, email with a link, deletion date) | The tick-box text. Replace with Haier legal's wording, under a new version |
 | `HELD_TIMEOUT_S` | `1800` | An unsent photo (no Send) is deleted after this |
 | `SESSION_IDLE_S` | `600` | A stalled guest session is dropped after this |
 | `HEARTBEAT_INTERVAL_S` | `60` | Heartbeat |
@@ -104,7 +109,7 @@ Environment variables (or `photo/.env`). Names are case-insensitive.
 | `BACKOFF_BASE_S`, `BACKOFF_CAP_S` | `2`, `300` | Upload retry backoff |
 | `CLOUD_TIMEOUT_S`, `COMMAND_TIMEOUT_S` | `20`, `10` | Request timeouts |
 | `OFFLINE_AFTER_S` | `90` | No successful cloud call for this long shows "offline" |
-| `RETENTION_HOURS` | `24` | Photo files, number and link token deleted this long after the cloud confirms |
+| `RETENTION_HOURS` | `24` | Photo files, email address and link token deleted this long after the cloud confirms (SQLite `secure_delete` overwrites the address on disk) |
 | `UNCONFIRMED_RETENTION_HOURS` | `72` | The same for a photo the cloud never confirmed (stuck or refused) |
 | `TIMEZONE`, `CLOSE_OF_DAY` | `Australia/Melbourne`, `23:00` | Originals are deleted at close of day |
 | `LAN_CHECKS` | `Precision=http://precision.lab:8080/,Rally=http://rally.lab:8080/` | Booth status page checks, `Name=URL` pairs |

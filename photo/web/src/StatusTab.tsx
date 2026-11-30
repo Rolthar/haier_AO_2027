@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import { ApiError, api, type Config, type Recent, type RecentPhoto } from "./api.ts";
+import { ApiError, api, type Recent, type RecentPhoto } from "./api.ts";
+import { type EmailEntry, EmailField } from "./EmailField.tsx";
 
-/** The last hour's photos with masked numbers and their state, refreshed every 5 s. */
-export function StatusTab({ config }: { config: Config }) {
+/** The last hour's photos with masked addresses and their state, refreshed every 5 s. */
+export function StatusTab() {
   const [recent, setRecent] = useState<Recent | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -30,7 +31,7 @@ export function StatusTab({ config }: { config: Config }) {
       {recent && recent.photos.length === 0 && <p className="note">No photos in the last hour.</p>}
       <ul className="photo-list">
         {recent?.photos.map((photo) => (
-          <PhotoRow key={photo.photoId} photo={photo} config={config} onChanged={load} />
+          <PhotoRow key={photo.photoId} photo={photo} onChanged={load} />
         ))}
       </ul>
       <p className="note">
@@ -40,18 +41,10 @@ export function StatusTab({ config }: { config: Config }) {
   );
 }
 
-function PhotoRow({
-  photo,
-  config,
-  onChanged,
-}: {
-  photo: RecentPhoto;
-  config: Config;
-  onChanged: () => void;
-}) {
+function PhotoRow({ photo, onChanged }: { photo: RecentPhoto; onChanged: () => void }) {
   const [fixing, setFixing] = useState(false);
-  const [number, setNumber] = useState("");
-  const [country, setCountry] = useState(config.defaultCountry);
+  const [entry, setEntry] = useState<EmailEntry>({ check: null, confirmed: false });
+  const onEmail = useCallback((next: EmailEntry) => setEntry(next), []);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -79,7 +72,7 @@ function PhotoRow({
     <li>
       <div className="photo-row">
         <span className="time">{time}</span>
-        <span className="phone">{photo.phoneMasked ?? "Number deleted"}</span>
+        <span className="email">{photo.emailMasked ?? "Address deleted"}</span>
         <span className={`chip chip-${photo.state}`}>{photo.label}</span>
       </div>
       {photo.error && <p className="error small">{photo.error}</p>}
@@ -112,45 +105,37 @@ function PhotoRow({
             Resend
           </button>
         )}
-        {photo.canFixNumber && !fixing && (
+        {photo.canFixEmail && !fixing && (
           <button type="button" disabled={busy} onClick={() => setFixing(true)}>
-            Fix number
+            Fix email
           </button>
         )}
       </div>
       {fixing && (
-        <div className="phone-row">
-          <select value={country} onChange={(e) => setCountry(e.target.value)} aria-label="Country">
-            {config.countries.map((c) => (
-              <option key={c.code} value={c.code}>
-                {c.code} {c.dial}
-              </option>
-            ))}
-          </select>
-          <input
-            type="tel"
-            inputMode="tel"
-            autoComplete="off"
-            placeholder="Correct mobile number"
-            value={number}
-            onChange={(e) => setNumber(e.target.value)}
-          />
-          <button
-            type="button"
-            className="primary"
-            disabled={busy || number.trim() === ""}
-            onClick={() =>
-              run(async () => {
-                const result = await api.fixNumber(photo.photoId, number, country);
-                return `Number changed to ${result.phoneMasked ?? "the new number"}. The new link goes by SMS.`;
-              })
-            }
-          >
-            Save
-          </button>
-          <button type="button" onClick={() => setFixing(false)}>
-            Cancel
-          </button>
+        <div className="fix-email">
+          <EmailField placeholder="Correct email address" onChange={onEmail} />
+          <div className="row-actions">
+            <button
+              type="button"
+              className="primary"
+              disabled={busy || entry.check === null || !entry.confirmed}
+              onClick={() =>
+                run(async () => {
+                  if (!entry.check) throw new ApiError("Type the correct email address first.");
+                  const result = await api.fixEmail(photo.photoId, entry.check.email);
+                  const to = result.emailMasked ?? "the new address";
+                  return result.result === "applied_on_booth"
+                    ? `Email changed to ${to}. The photo goes there when it uploads.`
+                    : `Email changed to ${to}. The photo and a new link go there; the old link stops working.`;
+                })
+              }
+            >
+              Save
+            </button>
+            <button type="button" onClick={() => setFixing(false)}>
+              Cancel
+            </button>
+          </div>
         </div>
       )}
       {message && <p className={message.ok ? "ok small" : "error small"}>{message.text}</p>}

@@ -31,7 +31,7 @@ def register(**overrides: object) -> models.PhotoRegisterRequest:
         "photo_id": new_uuid(),
         "link_token": new_link_token(),
         "captured_at": NOW,
-        "phone_e164": "+61412345678",
+        "email": "kim@gmail.com",
         "minor_in_photo": False,
         "consent_version": "photo-delivery-v1",
         "sha256": SHA,
@@ -46,16 +46,16 @@ REQUESTS = {
     "register": ("photo-register-request", lambda: register()),
     "register, child in the photo": (
         "photo-register-request",
-        lambda: register(minor_in_photo=True, phone_e164="+64211234567"),
+        lambda: register(minor_in_photo=True, email="parent@outlook.com.au"),
     ),
     "complete": (
         "photo-complete-request",
         lambda: models.PhotoCompleteRequest(sha256=SHA, bytes=1),
     ),
-    "fix number": (
+    "fix email": (
         "photo-command-request",
-        lambda: models.FixNumberCommand(
-            idempotency_key=new_uuid(), issued_at=NOW, phone_e164="+61412345679"
+        lambda: models.FixEmailCommand(
+            idempotency_key=new_uuid(), issued_at=NOW, email="kim.nguyen@gmail.com"
         ),
     ),
     "resend": (
@@ -101,7 +101,7 @@ def test_requests_match_the_shared_schema(checker: SchemaChecker, case: str) -> 
 
 def test_register_json_shape() -> None:
     data = register().to_json()
-    assert data["phoneE164"] == "+61412345678" and data["adultConfirmed"] is True
+    assert data["email"] == "kim@gmail.com" and data["adultConfirmed"] is True
     assert data["capturedAt"] == "2027-01-20T03:15:10.500Z"
 
 
@@ -112,19 +112,19 @@ def test_heartbeat_sends_nulls_but_omits_optional_fields() -> None:
     assert data["kind"] == "photo"
 
 
-def test_fix_number_carries_adult_confirmed() -> None:
-    data = REQUESTS["fix number"][1]().to_json()
+def test_fix_email_carries_adult_confirmed() -> None:
+    data = REQUESTS["fix email"][1]().to_json()
     assert data["adultConfirmed"] is True
 
 
-def test_register_needs_an_adults_number(checker: SchemaChecker) -> None:
+def test_register_needs_an_adults_email(checker: SchemaChecker) -> None:
     with pytest.raises(ValidationError):
-        register(phone_e164=None)
+        register(email=None)
     with pytest.raises(ValidationError):
         register(adult_confirmed=False)
     # And the shared schema agrees.
-    no_phone = {k: v for k, v in register().to_json().items() if k != "phoneE164"}
-    assert checker.errors("photo-register-request", no_phone)
+    no_email = {k: v for k, v in register().to_json().items() if k != "email"}
+    assert checker.errors("photo-register-request", no_email)
     child = register().to_json() | {"adultConfirmed": False}
     assert checker.errors("photo-register-request", child)
 
@@ -142,7 +142,7 @@ FIXTURE_MODELS: dict[str, type[BaseModel] | object] = {
     "photo-register-response": models.PhotoRegisterResponse,
     "photo-complete-request": models.PhotoCompleteRequest,
     "photo-complete-response": models.PhotoCompleteResponse,
-    "photo-command-request--fix-number": models.FixNumberCommand,
+    "photo-command-request--fix-email": models.FixEmailCommand,
     "photo-command-request--resend": models.ResendCommand,
     "photo-command-response": models.PhotoCommandResponse,
     "photo-status-response": models.PhotoStatusResponse,
@@ -177,8 +177,8 @@ def test_responses_ignore_unknown_fields_and_lowercase_ids() -> None:
     data = {
         "photoId": "019AD3C4-0A11-7D42-8B3E-5C6D7E8F9A0B",
         "photo": "uploaded",
-        "sms": "sent",
-        "phoneMasked": None,
+        "delivery": "bounced",
+        "emailMasked": None,
         "linkActive": True,
         "updatedAt": "2027-01-20T03:16:05.120Z",
         "somethingNew": 1,
@@ -196,3 +196,16 @@ def test_round_trip_keeps_register_fixture() -> None:
     assert out.pop("capturedAt") == "2027-01-20T03:15:10.500Z"
     original.pop("capturedAt")
     assert out == original
+
+
+@pytest.mark.parametrize(
+    "email",
+    ["Kim@gmail.com", " kim@gmail.com", "kim@gmail.com\n", "kim@gmail", "kïm@gmail.com", ""],
+)
+def test_email_must_be_normalised_like_the_shared_schema(
+    checker: SchemaChecker, email: str
+) -> None:
+    with pytest.raises(ValidationError):
+        register(email=email)
+    bad = register().to_json() | {"email": email}
+    assert checker.errors("photo-register-request", bad)

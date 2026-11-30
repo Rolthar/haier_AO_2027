@@ -34,7 +34,12 @@ class Settings(BaseSettings):
     data_dir: Path = Path("./data")
     web_dist: Path = DEFAULT_WEB_DIST
 
-    # Camera
+    #: Development: the fake camera is expected and not reported as a problem. Never in the
+    #: booth, where a fake camera (CAMERA=auto without Picamera2) is a loud problem on /status.
+    dev_mode: bool = False
+
+    # Camera. The booth sets CAMERA=picamera2; `auto` (Picamera2 if importable, else the fake
+    # camera) is for development.
     camera: Literal["fake", "picamera2", "auto"] = "auto"
     calibration_path: Path = Path("./data/calibration.json")
     #: Clockwise rotation applied in software, for a portrait mount.
@@ -57,14 +62,16 @@ class Settings(BaseSettings):
     # Shoot flow
     countdown_from: int = 3
     countdown_step_s: float = 1.0
-    consent_version: str = "photo-delivery-v1"
+    #: New wording needs a new version: the cloud's consent_texts must hold this version with
+    #: exactly this text.
+    consent_version: str = "photo-delivery-v2"
     consent_text: str = (
         "I am 18 or over (or the adult responsible for the child in this photo). I agree to "
-        "Haier storing this photo and sending one SMS with a download link to this number. "
-        "The photo and number are deleted by 28 February 2027."
+        "Haier storing this photo and emailing it, with a download link, to this address. "
+        "The photo and address are deleted by 28 February 2027."
     )
-    default_country: str = "AU"
-    #: A photo passed "Use this one" but never sent (no number, no consent) is deleted after this.
+    #: A photo passed "Use this one" but never sent (no address, no consent) is deleted after
+    #: this.
     held_timeout_s: int = 1800
     #: Shoot sessions that stall (iPad put down) are dropped after this.
     session_idle_s: int = 600
@@ -75,7 +82,7 @@ class Settings(BaseSettings):
     backoff_base_s: float = 2.0
     backoff_cap_s: float = 300.0
     retention_hours: float = 24.0
-    #: A photo the cloud never confirmed loses its number and files after this.
+    #: A photo the cloud never confirmed loses its address and files after this.
     unconfirmed_retention_hours: float = 72.0
     timezone: str = "Australia/Melbourne"
     close_of_day: time = time(23, 0)
