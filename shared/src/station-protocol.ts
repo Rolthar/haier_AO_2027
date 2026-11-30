@@ -1,12 +1,12 @@
 /**
  * WebSocket protocol between a station server (Precision Pi, Rally mini PC) and its ambassador
- * and display clients (`ws://<station>:8080/ws`). The game itself (Precision's game process,
- * Rally's Unity) does not use it: it polls the HTTP game API in `game-api.ts`.
+ * iPads (`ws://<station>:8080/ws`). The game itself (Precision's game process, Rally's Unity)
+ * does not use it: it polls the HTTP game API in `game-api.ts`.
  *
  * Every message is JSON: `{ "v": 1, "type": "…", "id": "<uuid>", …fields }`.
  *
- * - Every client sends `hello` on connect. The server answers `welcome`, then sends a full
- *   `station.snapshot` to every client on connect and on every change.
+ * - Every client sends `hello` on connect. The server sends a full `station.snapshot`, settings
+ *   included, on connect and on every change.
  * - The server owns who is playing and the leaderboard.
  * - Either side sends `ping` every 2 s and answers `pong`; a link is dead after 6 s of silence.
  * - Receivers ignore message types they do not know (`parseMessage` reports `unknown_type`) and
@@ -32,14 +32,12 @@ export const LEADERBOARD_SIZE = 10;
 // ---------------------------------------------------------------------------------------------
 // Shared payload types
 
-export const StationStateSchema = z.enum([
-  "idle",
-  "ready",
-  "countdown",
-  "playing",
-  "result",
-  "leaderboard",
-]);
+/**
+ * idle → ready (a player is queued) → waiting (Play pressed; the game has not started it yet)
+ * → playing → idle (with the result in `lastResult`). The game owns the result and leaderboard
+ * screens.
+ */
+export const StationStateSchema = z.enum(["idle", "ready", "waiting", "playing"]);
 export type StationState = z.infer<typeof StationStateSchema>;
 
 export const PlayerSchema = z.object({ displayName: DisplayNameSchema });
@@ -64,26 +62,27 @@ export const SessionSchema = z.object({
 export type Session = z.infer<typeof SessionSchema>;
 
 /**
- * How a session ended. `scored` (Precision), `too_slow` and `cap` (Rally: how the rally ended)
- * carry a score; `too_early` and `missed` (Precision) do not; `aborted` is the docent's Abort.
+ * How a game ended, as the game reports it. `scored` (Precision), `too_slow` and `cap` (Rally:
+ * how the rally ended) carry a score and go on the leaderboard. `too_early` and `missed`
+ * (Precision) and `fault` (the game could not run, such as the LED controller missing at launch)
+ * do not.
  */
-export const ResultOutcomeSchema = z.enum([
-  "scored",
-  "too_slow",
-  "cap",
-  "too_early",
-  "missed",
-  "aborted",
-]);
-export type ResultOutcome = z.infer<typeof ResultOutcomeSchema>;
-/** Outcomes that carry a score and go on the leaderboard. */
-export const SCORING_OUTCOMES: readonly ResultOutcome[] = ["scored", "too_slow", "cap"];
+export const OutcomeSchema = z.enum(["scored", "too_slow", "cap", "too_early", "missed", "fault"]);
+export type Outcome = z.infer<typeof OutcomeSchema>;
+
+const SCORING: readonly string[] = ["scored", "too_slow", "cap"];
+
+/** True when this outcome carries a score. */
+export function outcomeHasScore(outcome: Outcome | "aborted"): boolean {
+  return SCORING.includes(outcome);
+}
 
 export const LastResultSchema = z.object({
   sessionId: UuidSchema,
   displayName: DisplayNameSchema,
-  outcome: ResultOutcomeSchema,
-  /** Null unless the outcome carries a score (`SCORING_OUTCOMES`). */
+  /** A game outcome, or `aborted`: the docent's Abort (never sent by a game). */
+  outcome: z.union([OutcomeSchema, z.literal("aborted")]),
+  /** Null unless the outcome carries a score (`outcomeHasScore`). */
   score: z.number().nonnegative().nullable(),
   /** Rank on today's board, or null if it did not score. */
   rank: z.number().int().positive().nullable(),
@@ -151,7 +150,7 @@ export const StationSettingsSchema = z.discriminatedUnion("station", [
 ]);
 export type StationSettings = z.infer<typeof StationSettingsSchema>;
 
-export const ClientRoleSchema = z.enum(["ambassador", "display"]);
+export const ClientRoleSchema = z.enum(["ambassador"]);
 export type ClientRole = z.infer<typeof ClientRoleSchema>;
 
 // ---------------------------------------------------------------------------------------------
@@ -193,8 +192,8 @@ export const GamePlayMessageSchema = message("game.play", { sessionId: UuidSchem
 export const GameAbortMessageSchema = message("game.abort", { sessionId: UuidSchema });
 /** Ambassador: queue the last player again (after an abort or a game restart). */
 export const GameReplayMessageSchema = message("game.replay", {});
-/** Ambassador settings page: replace the station settings. */
-export const SettingsSetMessageSchema = message("settings.update", {
+/** Ambassador settings page: replace the station settings (stored as a new version). */
+export const SettingsSetMessageSchema = message("settings.set", {
   settings: StationSettingsSchema,
 });
 
@@ -213,15 +212,6 @@ export type ClientMessage = z.infer<typeof ClientMessageSchema>;
 // ---------------------------------------------------------------------------------------------
 // Server → client
 
-export const WelcomeMessageSchema = message("welcome", {
-  station: StationIdSchema,
-  settingsVersion: z.number().int().nonnegative(),
-  settings: StationSettingsSchema,
-  leaderboard: z.array(LeaderboardEntrySchema).max(LEADERBOARD_SIZE),
-  /** The current session, if one is ready or playing. */
-  session: SessionSchema.nullable(),
-});
-
 export const StationSnapshotMessageSchema = message("station.snapshot", {
   station: StationIdSchema,
   state: StationStateSchema,
@@ -236,20 +226,18 @@ export const StationSnapshotMessageSchema = message("station.snapshot", {
     event: z.array(LeaderboardEntrySchema).max(LEADERBOARD_SIZE),
   }),
   settingsVersion: z.number().int().nonnegative(),
+  settings: StationSettingsSchema,
   health: z.object({
     /** The game (Unity, or Precision's game process) polled the game API in the last 3 s. */
     gameConnected: z.boolean(),
-    /** The pad (Rally) or the LED controller and button (Precision); null if unknown. */
-    inputConnected: z.boolean().nullable(),
+    /** As the game last reported it (Precision only); null when unknown. */
+    button: z.boolean().nullable(),
+    /** The LED controller, as the game last reported it (Precision only); null when unknown. */
+    plasma: z.boolean().nullable(),
     cloudReachable: z.boolean(),
   }),
 });
 
-/** The full settings, sent after any change. */
-export const SettingsBroadcastMessageSchema = message("settings.update", {
-  settingsVersion: z.number().int().nonnegative(),
-  settings: StationSettingsSchema,
-});
 /** A command was refused, for example a name that failed the filter. */
 export const ErrorMessageSchema = message("error", {
   replyTo: UuidSchema.nullable(),
@@ -258,9 +246,7 @@ export const ErrorMessageSchema = message("error", {
 });
 
 export const ServerMessageSchema = z.discriminatedUnion("type", [
-  WelcomeMessageSchema,
   StationSnapshotMessageSchema,
-  SettingsBroadcastMessageSchema,
   ErrorMessageSchema,
   PingMessageSchema,
   PongMessageSchema,
@@ -350,14 +336,12 @@ export const stationMessageSchemas = {
     "game.play": GamePlayMessageSchema,
     "game.abort": GameAbortMessageSchema,
     "game.replay": GameReplayMessageSchema,
-    "settings.update": SettingsSetMessageSchema,
+    "settings.set": SettingsSetMessageSchema,
     ping: PingMessageSchema,
     pong: PongMessageSchema,
   },
   server: {
-    welcome: WelcomeMessageSchema,
     "station.snapshot": StationSnapshotMessageSchema,
-    "settings.update": SettingsBroadcastMessageSchema,
     error: ErrorMessageSchema,
     ping: PingMessageSchema,
     pong: PongMessageSchema,

@@ -3,14 +3,14 @@
   "type": "station.snapshot",
   "id": "6f1c2a9e-4b7d-4e2a-8c3f-1d2e3f4a5b0e",
   "station": "precision",
-  "state": "ready",
+  "state": "playing",
   "session": {
     "sessionId": "019ad3c2-7b1e-7c3a-9f2e-3b5d8a1c4e60",
     "player": {
       "displayName": "Sam"
     },
     "settingsVersion": 4,
-    "startedAt": null
+    "startedAt": "2027-01-20T03:02:00.000Z"
   },
   "lastResult": {
     "sessionId": "019ad3c2-0000-7c3a-9f2e-3b5d8a1c4e5f",
@@ -60,7 +60,20 @@
   "settingsVersion": 4,
   "health": {
     "gameConnected": true,
-    "inputConnected": true,
+    "button": true,
+    "plasma": true,
     "cloudReachable": false
+  },
+  "settings": {
+    "station": "precision",
+    "countdownMs": 3000,
+    "resultMs": 6000,
+    "leaderboardMs": 10000,
+    "eventStartDate": "2027-01-12",
+    "speedMps": 3,
+    "zoneMm": 150,
+    "pauseMinMs": 600,
+    "pauseMaxMs": 1800,
+    "calibrationOffsetMs": 2
   }
 }

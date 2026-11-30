@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import { newUuid } from "../src/common.ts";
 import {
   makeMessage,
+  OutcomeSchema,
+  outcomeHasScore,
+  PlayerSchema,
   parseMessage,
   type ServerMessageOf,
   StationSettingsSchema,
@@ -29,9 +32,11 @@ describe("parseMessage", () => {
     const result = parseMessage({ v: 1, type: "game.launch", id: newUuid() }, "client");
     expect(result).toMatchObject({ ok: false, reason: "unknown_type", type: "game.launch" });
     // A server-only type is unknown when it comes from a client.
-    expect(parseMessage({ v: 1, type: "welcome", id: newUuid() }, "client")).toMatchObject({
-      reason: "unknown_type",
-    });
+    expect(parseMessage({ v: 1, type: "station.snapshot", id: newUuid() }, "client")).toMatchObject(
+      {
+        reason: "unknown_type",
+      },
+    );
   });
 
   it("accepts unknown fields on a known type", () => {
@@ -41,30 +46,8 @@ describe("parseMessage", () => {
 
   it("checks display names on the wire with the same rules as checkDisplayName", () => {
     const ready = (displayName: string) =>
-      parseMessage(
-        {
-          v: 1,
-          type: "welcome",
-          id: newUuid(),
-          station: "rally",
-          settingsVersion: 1,
-          settings: {
-            station: "rally",
-            countdownMs: 3000,
-            resultMs: 6000,
-            leaderboardMs: 10000,
-            panelLockoutMs: 60,
-            rateWindowMs: 2000,
-            startRequiredHz: 2,
-            rampHzPerS: 0.05,
-            staminaMs: 1500,
-            maxDurationMs: 90000,
-          },
-          leaderboard: [],
-          session: { sessionId, player: { displayName }, settingsVersion: 1, startedAt: null },
-        },
-        "server",
-      ).ok;
+      parseMessage({ v: 1, type: "player.set", id: newUuid(), displayName }, "client").ok &&
+      PlayerSchema.safeParse({ displayName }).success;
     expect(ready("Zoë Nguyễn12")).toBe(true);
     expect(ready("O'Brien")).toBe(true);
     expect(ready("Sam!")).toBe(false);
@@ -86,14 +69,29 @@ describe("parseMessage", () => {
     expect(parseMessage({ v: 1, type: "game.play", id, sessionId }, "server").ok).toBe(false);
   });
 
-  it("tells ambassador settings.update from the server broadcast", () => {
-    const [, fromServer] = loadFixtures("station-protocol/server").find(
-      ([t]) => t === "settings.update",
+  it("carries the full settings in the snapshot", () => {
+    const [, snapshot] = loadFixtures("station-protocol/server").find(
+      ([t]) => t === "station.snapshot",
     ) ?? [undefined, undefined];
-    const result = parseMessage(fromServer, "server");
+    const result = parseMessage(snapshot, "server");
     expect(
-      result.ok && result.message.type === "settings.update" && result.message.settingsVersion,
-    ).toBe(5);
+      result.ok && result.message.type === "station.snapshot" && result.message.settings,
+    ).toMatchObject({
+      station: "precision",
+    });
+  });
+
+  it("has one outcome list, with aborted only on the station's last result", () => {
+    expect(OutcomeSchema.options).toEqual([
+      "scored",
+      "too_slow",
+      "cap",
+      "too_early",
+      "missed",
+      "fault",
+    ]);
+    expect(outcomeHasScore("fault")).toBe(false);
+    expect(outcomeHasScore("aborted")).toBe(false);
   });
 
   it("returns readable errors", () => {

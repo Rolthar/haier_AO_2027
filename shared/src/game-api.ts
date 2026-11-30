@@ -4,10 +4,12 @@
  * request that does not come from loopback.
  *
  * 1. `GET /game/session`, about every 500 ms: the session waiting to be played (the docent has
- *    set the name and pressed Play) or playing, plus today's top 10 for attract mode.
- * 2. `POST /game/session/{id}/start`: the game has taken the session. Repeats return 200.
- * 3. `POST /game/session/{id}/result`: the result. Stored once per session; repeats return the
- *    same answer, so a game can retry until it gets a 200.
+ *    set the name and pressed Play) or playing, plus today's top 10 for attract mode. A game
+ *    with its own hardware may report it in the query: `?button=ok|down&plasma=ok|down`.
+ * 2. `POST /game/session/{id}/start`: the game has taken the session. Repeats return 200, with
+ *    `alreadyStarted: true`.
+ * 3. `POST /game/session/{id}/result`: the result. Stored once per session; a repeat stores
+ *    nothing and returns the session's current rank, so a game can retry until it gets a 200.
  *
  * If the docent aborts or replaces the session, `start` and `result` answer 409 and nothing is
  * stored; `GET /game/session` stops returning it, which is how a game notices an abort.
@@ -17,6 +19,8 @@ import { UuidSchema } from "./common.ts";
 import {
   LEADERBOARD_SIZE,
   LeaderboardEntrySchema,
+  OutcomeSchema,
+  outcomeHasScore,
   PlayerSchema,
   StationSettingsSchema,
 } from "./station-protocol.ts";
@@ -37,6 +41,15 @@ export const GameSessionSchema = z.object({
 });
 export type GameSession = z.infer<typeof GameSessionSchema>;
 
+const DeviceStatusSchema = z.enum(["ok", "down"]);
+
+/** `GET /game/session` query, optional. Unity sends none. */
+export const GameSessionQuerySchema = z.object({
+  button: DeviceStatusSchema.optional(),
+  plasma: DeviceStatusSchema.optional(),
+});
+export type GameSessionQuery = z.infer<typeof GameSessionQuerySchema>;
+
 /** `GET /game/session` */
 export const GameSessionResponseSchema = z.object({
   session: GameSessionSchema.nullable(),
@@ -45,23 +58,15 @@ export const GameSessionResponseSchema = z.object({
 });
 export type GameSessionResponse = z.infer<typeof GameSessionResponseSchema>;
 
-/** `POST /game/session/{id}/start`, 200. No request body. */
-export const GameStartResponseSchema = z.object({ ok: z.literal(true) });
-export type GameStartResponse = z.infer<typeof GameStartResponseSchema>;
-
 /**
- * How the game ended. `scored` (Precision), `too_slow` and `cap` (Rally: how the rally ended)
- * carry a score and go on the leaderboard. `too_early` and `missed` (Precision) do not.
+ * `POST /game/session/{id}/start`, 200. No request body. `alreadyStarted` is true when the
+ * session was already playing (a repeat, or the game restarted mid-game).
  */
-export const GameOutcomeSchema = z.enum(["scored", "too_slow", "cap", "too_early", "missed"]);
-export type GameOutcome = z.infer<typeof GameOutcomeSchema>;
-
-const SCORED: readonly GameOutcome[] = ["scored", "too_slow", "cap"];
-
-/** True when this outcome carries a score. */
-export function outcomeHasScore(outcome: GameOutcome): boolean {
-  return SCORED.includes(outcome);
-}
+export const GameStartResponseSchema = z.object({
+  ok: z.literal(true),
+  alreadyStarted: z.boolean(),
+});
+export type GameStartResponse = z.infer<typeof GameStartResponseSchema>;
 
 /**
  * `POST /game/session/{id}/result`. `score` is in ms: Precision's error (lower is better), Rally's
@@ -69,7 +74,7 @@ export function outcomeHasScore(outcome: GameOutcome): boolean {
  */
 export const GameResultRequestSchema = z
   .object({
-    outcome: GameOutcomeSchema,
+    outcome: OutcomeSchema,
     score: z.number().nonnegative().nullable(),
   })
   .refine((r) => !outcomeHasScore(r.outcome) || r.score !== null, {
@@ -80,7 +85,7 @@ export type GameResultRequest = z.infer<typeof GameResultRequestSchema>;
 
 /** `POST /game/session/{id}/result`, 200. */
 export const GameResultResponseSchema = z.object({
-  /** Rank on today's board, or null when the outcome has no score. */
+  /** Rank on today's board now (a repeat gets the current rank), or null without a score. */
   rank: z.number().int().positive().nullable(),
   entryId: UuidSchema.nullable(),
   /** Today's top 10 after this result. */
@@ -101,6 +106,7 @@ export type GameError = z.infer<typeof GameErrorSchema>;
 
 /** Every game API body schema, by name. Used for the JSON Schema export and the fixtures. */
 export const gameApiSchemas = {
+  "session-query": GameSessionQuerySchema,
   "session-response": GameSessionResponseSchema,
   "start-response": GameStartResponseSchema,
   "result-request": GameResultRequestSchema,
