@@ -60,7 +60,7 @@ export class Ambassador {
     });
     const amb = new Ambassador(socket);
     amb.send({ type: "hello", role: "ambassador", station: "rally", build: "test", protocol: 1 });
-    await amb.next("welcome");
+    await amb.next("station.snapshot");
     return amb;
   }
 

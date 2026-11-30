@@ -7,6 +7,8 @@ import type { RallySettings } from "@haier/shared";
 
 /** Two panels pressed within this time count as one step (a jump). */
 export const SIMULTANEOUS_MS = 40;
+/** `minStepGapMs` when the settings do not have it. */
+export const DEFAULT_MIN_STEP_GAP_MS = 75;
 /** The stamina meter refills at this fraction of real time while the player keeps up. */
 export const STAMINA_REFILL_RATIO = 0.5;
 
@@ -15,6 +17,8 @@ export interface StepCounterOptions {
   lockoutMs: number;
   /** Presses of two panels within this time count as one step. */
   simultaneousMs: number;
+  /** Steps closer together than this do not count (hand drumming). */
+  minGapMs: number;
   /** The step rate is measured over this sliding window. */
   windowMs: number;
 }
@@ -25,7 +29,9 @@ export interface StepCounterOptions {
  *
  * 1. it is not within `lockoutMs` of the last accepted press of the same panel (bounce),
  * 2. it is on a different panel from the last counted step (one foot tapping does not count),
- * 3. it is not within `simultaneousMs` of the last counted step (a two-panel jump is one step).
+ * 3. it is not within `simultaneousMs` of the last counted step (a two-panel jump is one step),
+ * 4. it is at least `minGapMs` after the last counted step (no one runs faster than about
+ *    13 steps a second; hands drumming on the panels do).
  */
 export class StepCounter {
   private readonly options: StepCounterOptions;
@@ -45,7 +51,8 @@ export class StepCounter {
     if (previous !== undefined && timeMs - previous < this.options.lockoutMs) return false;
     this.lastPress.set(panel, timeMs);
     if (panel === this.lastPanel) return false;
-    if (timeMs - this.lastStepAt < this.options.simultaneousMs) return false;
+    const gap = Math.max(this.options.simultaneousMs, this.options.minGapMs);
+    if (timeMs - this.lastStepAt < gap) return false;
     this.lastPanel = panel;
     this.lastStepAt = timeMs;
     this.steps++;

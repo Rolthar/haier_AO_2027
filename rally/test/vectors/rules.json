@@ -3,35 +3,60 @@
   "stepCounter": [
     {
       "name": "alternating panels count",
-      "options": { "lockoutMs": 60, "simultaneousMs": 40, "windowMs": 2000 },
+      "options": {
+        "lockoutMs": 60,
+        "simultaneousMs": 40,
+        "windowMs": 2000,
+        "minGapMs": 75
+      },
       "presses": [[0, 0, true], [3, 250, true], [0, 500, true], [3, 750, true]],
       "rates": [[1000, 2.0]],
       "steps": 4
     },
     {
       "name": "the same panel twice does not count",
-      "options": { "lockoutMs": 60, "simultaneousMs": 40, "windowMs": 2000 },
+      "options": {
+        "lockoutMs": 60,
+        "simultaneousMs": 40,
+        "windowMs": 2000,
+        "minGapMs": 75
+      },
       "presses": [[0, 0, true], [0, 300, false], [0, 600, false], [3, 900, true]],
       "rates": [[1000, 1.0]],
       "steps": 2
     },
     {
       "name": "a bounce within the lockout is ignored",
-      "options": { "lockoutMs": 60, "simultaneousMs": 40, "windowMs": 2000 },
+      "options": {
+        "lockoutMs": 60,
+        "simultaneousMs": 40,
+        "windowMs": 2000,
+        "minGapMs": 75
+      },
       "presses": [[0, 0, true], [3, 20, false], [3, 70, false], [3, 200, true]],
       "rates": [[500, 1.0]],
       "steps": 2
     },
     {
       "name": "a two-panel jump is one step",
-      "options": { "lockoutMs": 60, "simultaneousMs": 40, "windowMs": 2000 },
+      "options": {
+        "lockoutMs": 60,
+        "simultaneousMs": 40,
+        "windowMs": 2000,
+        "minGapMs": 75
+      },
       "presses": [[0, 0, true], [3, 30, false], [3, 400, true], [0, 700, true]],
       "rates": [[1000, 1.5]],
       "steps": 3
     },
     {
       "name": "the rate window slides",
-      "options": { "lockoutMs": 60, "simultaneousMs": 40, "windowMs": 2000 },
+      "options": {
+        "lockoutMs": 60,
+        "simultaneousMs": 40,
+        "windowMs": 2000,
+        "minGapMs": 75
+      },
       "presses": [
         [0, 0, true],
         [3, 250, true],
@@ -44,6 +69,27 @@
       ],
       "rates": [[1750, 4.0], [2100, 3.5], [4000, 0.0]],
       "steps": 8
+    },
+    {
+      "name": "steps closer than the minimum gap do not count (hand drumming)",
+      "options": {
+        "lockoutMs": 60,
+        "simultaneousMs": 40,
+        "minGapMs": 75,
+        "windowMs": 2000
+      },
+      "presses": [
+        [0, 0, true],
+        [3, 50, false],
+        [0, 100, false],
+        [3, 130, true],
+        [0, 180, false],
+        [0, 300, true],
+        [3, 340, false],
+        [3, 420, true]
+      ],
+      "rates": [[1000, 2.0]],
+      "steps": 4
     }
   ],
   "difficulty": [

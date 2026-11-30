@@ -40,7 +40,12 @@ describe("StepCounter (shared vectors)", () => {
   });
 
   it("starts again after reset", () => {
-    const counter = new StepCounter({ lockoutMs: 60, simultaneousMs: 40, windowMs: 2000 });
+    const counter = new StepCounter({
+      lockoutMs: 60,
+      simultaneousMs: 40,
+      minGapMs: 75,
+      windowMs: 2000,
+    });
     counter.press(0, 0);
     counter.reset();
     expect(counter.steps).toBe(0);

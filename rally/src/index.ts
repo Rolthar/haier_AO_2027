@@ -1,5 +1,6 @@
 export { createRallyStation, findUiDir, type RallyOptions } from "./app.ts";
 export {
+  DEFAULT_MIN_STEP_GAP_MS,
   RallyDifficulty,
   type RallyEnd,
   type RallyTick,

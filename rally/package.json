@@ -9,7 +9,7 @@
   },
   "scripts": {
     "dev": "pnpm --filter @haier/station-ui build && node src/main.ts",
-    "demo": "pnpm --filter @haier/station-ui build && node src/main.ts --mock-unity",
+    "demo": "pnpm --filter @haier/station-ui build && node src/demo.ts",
     "start": "node src/main.ts",
     "mock-unity": "node mock/cli.ts",
     "package": "pnpm --filter @haier/station-ui build && node scripts/package.ts",

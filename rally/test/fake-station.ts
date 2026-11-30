@@ -20,6 +20,8 @@ export class FakeStation {
   readonly requests: string[] = [];
   /** Answer this many result posts with 500 before accepting one. */
   failResults = 0;
+  /** Answer result posts with 400, as for a body the station cannot take. */
+  rejectResults = false;
   /** Keep offering an aborted session from the poll, as a stale read would. */
   staleOffers = false;
   private current: string | null = null;
@@ -54,7 +56,7 @@ export class FakeStation {
   abort(id: string): void {
     const s = this.sessions.get(id);
     if (s) s.status = "aborted";
-    if (this.current === id) this.current = null;
+    if (this.current === id && !this.staleOffers) this.current = null;
   }
 
   leaderboard(): LeaderboardEntry[] {
@@ -101,8 +103,13 @@ export class FakeStation {
       return;
     }
     if (match[2] === "start") {
-      if (s.status === "waiting") s.status = "playing";
-      send(200, {});
+      const alreadyStarted = s.status === "playing";
+      s.status = "playing";
+      send(200, { ok: true, alreadyStarted });
+      return;
+    }
+    if (this.rejectResults) {
+      send(400, { reason: "invalid_request", message: "no" });
       return;
     }
     if (this.failResults > 0) {

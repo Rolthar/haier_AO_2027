@@ -148,6 +148,43 @@ describe("Rally station with the mock Unity client", () => {
     expect(session.id).not.toBe(sessionId);
   });
 
+  it("plays the same session again when Unity restarts mid-game, and the iPad shows it playing", async () => {
+    const { ws, http, rally } = await station();
+    const mock = unity(http, { speed: 1 }).start();
+    const amb = await ambassador(ws);
+    const started = mock.waitFor("started");
+    const sessionId = await queueAndPlay(amb, "Ivy");
+    await started;
+    await amb.next("station.snapshot", (m) => m.state === "playing");
+
+    mock.crash();
+    const restarted = unity(http);
+    const again = restarted.waitFor("started");
+    const saved = restarted.waitFor("resultSaved", () => true, 10_000);
+    restarted.start();
+    const [session, alreadyStarted] = await again;
+    expect([session.id, alreadyStarted]).toEqual([sessionId, true]);
+    expect(rally.core.snapshot()).toMatchObject({ state: "playing", session: { sessionId } });
+
+    const [result] = await saved;
+    expect(result.sessionId).toBe(sessionId);
+    expect(todayBoard(rally)).toHaveLength(1);
+  });
+
+  it("stops the rally in Unity when the docent aborts", async () => {
+    const { ws, http } = await station();
+    const mock = unity(http, { speed: 1 }).start();
+    const amb = await ambassador(ws);
+    const started = mock.waitFor("started");
+    const sessionId = await queueAndPlay(amb, "Uma");
+    await started;
+    const aborted = mock.waitFor("aborted");
+    amb.send({ type: "game.abort", sessionId });
+    expect(await aborted).toEqual([sessionId]);
+    expect(mock.phase).toBe("attract");
+    expect(mock.pendingResults()).toEqual([]);
+  });
+
   it("sends a saved result after Unity restarts, and drops it if the session was aborted", async () => {
     const dir = mkdtempSync(join(tmpdir(), "rally-test-"));
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }));

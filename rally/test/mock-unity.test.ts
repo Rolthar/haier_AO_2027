@@ -1,6 +1,7 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { MockUnity, type MockUnityOptions } from "../mock/mock-unity.ts";
 import { FakeStation } from "./fake-station.ts";
@@ -87,16 +88,71 @@ describe("mock Unity client against a fake game API", () => {
     expect(station.requests.filter((r) => r.endsWith("/start"))).toHaveLength(1);
   });
 
-  it("drops the result on a 409 (the docent aborted mid-rally)", async () => {
+  it("stops the rally when the docent aborts it (the session leaves the poll)", async () => {
     const { station, url } = await fake();
-    const mock = unity(url, { speed: 5 }).start();
+    const mock = unity(url, { speed: 1 }).start();
     const id = station.queue("Kim");
     await mock.waitFor("started");
     station.abort(id);
-    const [dropped] = await mock.waitFor("resultDropped", () => true, 10_000);
-    expect(dropped.sessionId).toBe(id);
+    const [aborted] = await mock.waitFor("aborted");
+    expect(aborted).toBe(id);
+    expect(mock.phase).toBe("attract");
+    await new Promise((r) => setTimeout(r, 100));
+    expect(mock.pendingResults()).toEqual([]);
+    expect(station.requests.filter((r) => r.endsWith("/result"))).toEqual([]);
+  });
+
+  it("drops the result on a 409", async () => {
+    const { station, url } = await fake();
+    // The poll still offers the session, so only the result post finds out.
+    station.staleOffers = true;
+    const mock = unity(url).start();
+    const id = station.queue("Lee");
+    await mock.waitFor("started");
+    station.abort(id);
+    const [dropped, status] = await mock.waitFor("resultDropped", () => true, 10_000);
+    expect([dropped.sessionId, status]).toEqual([id, 409]);
     expect(mock.pendingResults()).toEqual([]);
     expect(station.results).toEqual([]);
+  });
+
+  it("drops a saved result the station does not know (404) instead of retrying it", async () => {
+    const { station, url } = await fake();
+    const pendingFile = tempFile();
+    mkdirSync(dirname(pendingFile), { recursive: true });
+    const stale = { sessionId: randomUUID(), score: 1000, outcome: "too_slow" };
+    writeFileSync(pendingFile, JSON.stringify([stale]));
+    const mock = unity(url, { pendingFile }).start();
+    const [dropped, status] = await mock.waitFor("resultDropped");
+    expect([dropped, status]).toEqual([stale, 404]);
+    // It no longer blocks the game: the next session plays.
+    station.queue("Max");
+    await mock.waitFor("started");
+    expect(JSON.parse(readFileSync(pendingFile, "utf8"))).toEqual([]);
+  });
+
+  it("drops a result the station refuses (400) instead of retrying it", async () => {
+    const { station, url } = await fake();
+    station.rejectResults = true;
+    const mock = unity(url).start();
+    station.queue("Ola");
+    const [, status] = await mock.waitFor("resultDropped", () => true, 10_000);
+    expect(status).toBe(400);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(station.requests.filter((r) => r.endsWith("/result"))).toHaveLength(1);
+  });
+
+  it("plays the same session again after a crash", async () => {
+    const { station, url } = await fake();
+    const first = unity(url, { speed: 1 }).start();
+    const id = station.queue("Noa");
+    const [, again] = await first.waitFor("started");
+    expect(again).toBe(false);
+    first.crash();
+    const restarted = unity(url, { speed: 1 }).start();
+    const [session, alreadyStarted] = await restarted.waitFor("started");
+    expect(session.id).toBe(id);
+    expect(alreadyStarted).toBe(true);
   });
 
   it("keeps a result through a station outage and a Unity restart", async () => {
