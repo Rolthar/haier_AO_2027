@@ -10,6 +10,19 @@
 import type { KioskBaseConfig } from "@haier/tennis-wrapper";
 import type { AppContext } from "./context.ts";
 
+/**
+ * The version the kiosk reports in its heartbeat: APP_VERSION if set, else the deployed commit
+ * (Vercel), else the cloud package version, e.g. `cloud-0.1.0`.
+ */
+export function kioskAppVersion(env: Record<string, string | undefined> = process.env): string {
+  const explicit = env.APP_VERSION?.trim();
+  if (explicit) return explicit.slice(0, 64);
+  const sha = env.VERCEL_GIT_COMMIT_SHA?.trim();
+  if (sha) return sha.slice(0, 12);
+  // The literal process.env.HAIER_CLOUD_VERSION is what next.config.ts `env` inlines.
+  return `cloud-${env.HAIER_CLOUD_VERSION ?? process.env.HAIER_CLOUD_VERSION ?? "unknown"}`;
+}
+
 export type TennisSetup = { ok: true; base: KioskBaseConfig } | { ok: false; reason: string };
 
 export function gameOrigin(gameUrl: string | undefined): string | null {
@@ -48,7 +61,7 @@ export async function tennisKioskBase(ctx: AppContext): Promise<TennisSetup> {
       gameUrl: config.tennisGameUrl,
       allowedGameOrigins: [origin],
       prizeDraw: config.tennisPrizeDraw,
-      appVersion: process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 12) ?? "dev",
+      appVersion: kioskAppVersion(),
       consent: {
         version: config.tennisConsentVersion,
         notice: config.tennisConsentNotice,

@@ -3,7 +3,7 @@ import { EXPORT_MIN_ROLE, hasRole } from "@/lib/admin/roles.ts";
 import { requireAdmin } from "@/lib/admin/session.ts";
 import { getAppContext } from "@/lib/context.ts";
 import { recentOpsAlerts } from "@/lib/ops-alerts.ts";
-import { createExportAction } from "../actions.ts";
+import { ExportForm, type ExportOption } from "./export-form.tsx";
 import { when } from "./format.ts";
 
 export const dynamic = "force-dynamic";
@@ -31,6 +31,16 @@ export default async function OverviewPage({
     ops ? recentOpsAlerts(ctx) : Promise.resolve([]),
   ]);
   const { denied } = await searchParams;
+  const exportOptions: ExportOption[] = [
+    { value: "leads", label: "Marketing leads, with consent text" },
+    ...(hasRole(session.role, EXPORT_MIN_ROLE.prize_draw)
+      ? [{ value: "prize_draw", label: "Prize draw entries, with consent text" }]
+      : []),
+    { value: "counts", label: "Counts by day and activation" },
+    ...(hasRole(session.role, EXPORT_MIN_ROLE.sms)
+      ? [{ value: "sms", label: "SMS delivery summary" }]
+      : []),
+  ];
 
   return (
     <>
@@ -79,19 +89,7 @@ export default async function OverviewPage({
       <p className="muted">
         Each export is a one-time link that works for 5 minutes, and is written to the audit log.
       </p>
-      <form action={createExportAction} className="inline-form">
-        <select name="dataset" defaultValue="leads" aria-label="Dataset">
-          <option value="leads">Marketing leads, with consent text</option>
-          {hasRole(session.role, EXPORT_MIN_ROLE.prize_draw) && (
-            <option value="prize_draw">Prize draw entries, with consent text</option>
-          )}
-          <option value="counts">Counts by day and activation</option>
-          {hasRole(session.role, EXPORT_MIN_ROLE.sms) && (
-            <option value="sms">SMS delivery summary</option>
-          )}
-        </select>
-        <button type="submit">Download CSV</button>
-      </form>
+      <ExportForm options={exportOptions} />
     </>
   );
 }

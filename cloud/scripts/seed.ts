@@ -3,15 +3,17 @@
  *
  * - admin users `dev-admin@localhost` (admin), `dev-ops@localhost` (ops), `dev-client@localhost`
  *   (client), or ADMIN_DEV_EMAIL as the admin;
- * - consent texts for the photo delivery and tennis marketing wording;
+ * - consent texts matching the Photo Pi's default (`photo-delivery-v1`) and the tennis kiosk's
+ *   (`tennis-marketing-2027-01`), see src/lib/dev-consents.ts;
  * - devices with fixed, well-known dev tokens (`dev-token-<slug>`), so the Photo Pi, stations and
  *   wrapper can be pointed at a local cloud without copying tokens around.
  *
  * Refuses to run when NODE_ENV=production: real device tokens are made in admin.
  */
 
-import { hashToken, sha256Hex } from "../src/lib/crypto.ts";
+import { hashToken } from "../src/lib/crypto.ts";
 import { createSql } from "../src/lib/db.ts";
+import { DEV_CONSENT_TEXTS, insertConsentTexts } from "../src/lib/dev-consents.ts";
 import { DEFAULT_SCOPES, type DeviceKind } from "../src/lib/devices.ts";
 
 if (process.env.NODE_ENV === "production") {
@@ -31,22 +33,6 @@ const admins: [string, string][] = [
   ["dev-client@localhost", "client"],
 ];
 
-const consents = [
-  {
-    activation: "photo",
-    purpose: "delivery",
-    version: "photo-delivery-2027-01",
-    body: "I am 18 or over and I agree to Haier sending my photo to this number by SMS.",
-  },
-  {
-    activation: "tennis",
-    purpose: "marketing",
-    version: "tennis-marketing-2027-01",
-    // Shown on the bench iPad as the marketing opt-in label (TENNIS_CONSENT_VERSION).
-    body: "Yes, Haier Australia can email me news and offers. Unsubscribe anytime.",
-  },
-];
-
 const devices: [string, DeviceKind, string][] = [
   ["precision-1", "station", "Precision Pi"],
   ["rally-1", "station", "Rally mini PC"],
@@ -64,13 +50,8 @@ try {
       on conflict (email) do update set role = excluded.role, disabled_at = null
     `;
   }
-  for (const c of consents) {
-    await sql`
-      insert into consent_texts (activation, purpose, version, sha256, body)
-      values (${c.activation}, ${c.purpose}, ${c.version}, ${sha256Hex(c.body)}, ${c.body})
-      on conflict (activation, purpose, version) do nothing
-    `;
-  }
+  await insertConsentTexts(sql, DEV_CONSENT_TEXTS);
+  console.log(`Consent texts: ${DEV_CONSENT_TEXTS.map((c) => c.version).join(", ")}`);
   console.log("Dev device tokens:");
   for (const [slug, kind, label] of devices) {
     const token = `dev-token-${slug}`;
