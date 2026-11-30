@@ -35,6 +35,12 @@ pnpm --filter @haier/cloud db:seed          # dev admin users, consent texts, de
 pnpm --filter @haier/cloud dev              # http://localhost:3000/admin
 ```
 
+`next dev` narrows Turbopack's root to `cloud/` (plus `shared/`, `tennis-wrapper/` and the root
+`node_modules`, see `next.config.ts`), so agent worktrees under `.claude/` and other packages'
+build output don't make it recompile. That is also why `cloud/tsconfig.json` is a self-contained
+copy of the base options rather than extending `../tsconfig.base.json`. Import another workspace
+package from cloud? Add its folder to `turbopackAdditionalRoots` too.
+
 The seed prints fixed dev device tokens (`dev-token-photo-1`, `dev-token-bench-1`,
 `dev-token-precision-1`, …) for pointing the Photo Pi, stations and wrapper at a local cloud.
 Nothing is ever sent to ClickSend outside production. The fake SMS provider logs only the
@@ -61,6 +67,19 @@ pnpm --filter @haier/cloud test        # Vitest; Postgres is PGlite in-process, 
 pnpm --filter @haier/cloud typecheck
 pnpm --filter @haier/cloud build
 ```
+
+## Consent texts
+
+Every consent a device records must be on file in `consent_texts`, with the exact wording shown:
+
+- **Photo:** the Photo Pi's `CONSENT_VERSION` and `CONSENT_TEXT` (defaults in
+  `photo/src/photo_station/config.py`) must match a row with activation `photo`, purpose
+  `delivery`. Register refuses an unknown version with a 400, which the Pi shows as needing
+  attention. `db:seed` creates the Pi's default, `photo-delivery-v1`, and a test checks the
+  wording still matches the Pi's.
+- **Tennis:** `TENNIS_CONSENT_VERSION` must match a row with activation `tennis`, purpose
+  `marketing`; its body is the opt-in label on the iPad. `/play` shows "setup needed" without it.
+- New wording means a new version (a new row): existing versions are never edited.
 
 ## How the SMS outbox behaves
 
@@ -109,7 +128,8 @@ pnpm --filter @haier/cloud build
     test samples in `test/review-fixes.test.ts` follow ClickSend's documented fields, but were
     not checked against a live account. Also confirm the SMS history search
     (`GET /v3/sms/history?q=custom_string:<ref>`) and what `DUPLICATE_MESSAGE` means.
-- **Tennis kiosk:** set `TENNIS_GAME_URL`, `TENNIS_CONSENT_*` and keep a `consent_texts` row
+- **Tennis kiosk:** the bench heartbeat's `appVersion` is `APP_VERSION`, else the deployed
+  commit (`VERCEL_GIT_COMMIT_SHA`), else `cloud-<package version>`. Set `TENNIS_GAME_URL`, `TENNIS_CONSENT_*` and keep a `consent_texts` row
   (tennis, marketing) for `TENNIS_CONSENT_VERSION`. Neon Badger's host must send
   `frame-ancestors https://play.<domain>`.
 - **Device tokens:** Admin → Devices → Add a device. The token is shown once.
