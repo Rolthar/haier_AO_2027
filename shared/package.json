@@ -12,6 +12,7 @@
     "./game-api": "./src/game-api.ts",
     "./tennis-contract": "./src/tennis-contract.ts",
     "./display-name": "./src/display-name.ts",
+    "./email": "./src/email.ts",
     "./phone": "./src/phone.ts",
     "./ranking": "./src/ranking.ts",
     "./json-schema/*": "./json-schema/*",

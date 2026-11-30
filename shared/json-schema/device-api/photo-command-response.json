@@ -29,17 +29,18 @@
             "deleted"
           ]
         },
-        "sms": {
+        "delivery": {
           "type": "string",
           "enum": [
             "none",
             "queued",
             "sent",
             "delivered",
+            "bounced",
             "failed"
           ]
         },
-        "phoneMasked": {
+        "emailMasked": {
           "type": [
             "string",
             "null"
@@ -57,8 +58,8 @@
       "required": [
         "photoId",
         "photo",
-        "sms",
-        "phoneMasked",
+        "delivery",
+        "emailMasked",
         "linkActive",
         "updatedAt"
       ]
