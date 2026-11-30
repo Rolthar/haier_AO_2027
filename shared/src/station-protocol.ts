@@ -131,6 +131,11 @@ export const RallySettingsSchema = z.object({
   ...timingSettings,
   /** Ignore a second press of the same panel within this time (bounce). */
   panelLockoutMs: z.number().int().nonnegative().max(500),
+  /**
+   * Steps closer together than this do not count (hand drumming on the panels). Optional within
+   * v1; a game uses 75 when it is missing.
+   */
+  minStepGapMs: z.number().int().nonnegative().max(500).optional(),
   /** Step rate is measured over this sliding window. */
   rateWindowMs: z.number().int().positive().max(10_000),
   /** Required step rate at the start, in steps per second. */

@@ -8,6 +8,7 @@
     "resultMs": 6000,
     "leaderboardMs": 10000,
     "panelLockoutMs": 60,
+    "minStepGapMs": 75,
     "rateWindowMs": 2000,
     "startRequiredHz": 2.0,
     "rampHzPerS": 0.05,
