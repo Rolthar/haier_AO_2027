@@ -20,6 +20,7 @@ The software architecture for the Haier Performance Lab (Australian Open 2027): 
 - [Cloud app](#cloud-app)
 - [Admin and data export](#admin-and-data-export)
 - [Age, consent and data policy](#age-consent-and-data-policy)
+- [Data residency and security](#data-residency-and-security)
 - [Monitoring and on-site operations](#monitoring-and-on-site-operations)
 - [Schedule](#schedule)
 - [What is cut or deferred](#what-is-cut-or-deferred)
@@ -33,7 +34,7 @@ The software architecture for the Haier Performance Lab (Australian Open 2027): 
 | Area | Decision |
 |---|---|
 | Repo | One monorepo. pnpm workspaces (no Turborepo), TypeScript strict, Biome, Vitest, GitHub Actions |
-| Cloud | One Next.js 16 app on Vercel (Sydney, `syd1`), Supabase Postgres and Storage (Sydney, `ap-southeast-2`) |
+| Cloud | One Next.js 16 app on Vercel (Sydney, `syd1`). Everything is set up through Vercel: Neon Postgres from the Vercel Marketplace (AWS Sydney, `aws-ap-southeast-2`) and a private Vercel Blob store (Sydney). No Supabase, no AWS account |
 | Photo queue | A plain Postgres outbox table. Sent straight away after upload, and swept by a per-minute Vercel cron. No separate queue service |
 | SMS | ClickSend, sent from the existing dedicated ClickSend number. No alphanumeric sender ID, so no ACMA registration |
 | Photo delivery | SMS link to a branded download page. A mobile number is required. No QR code, no email |
@@ -45,7 +46,7 @@ The software architecture for the Haier Performance Lab (Australian Open 2027): 
 | Tennis wrapper | A route in the Next.js app. Neon Badger's game in a sandboxed iframe, a 3-message `postMessage` contract, a full reload after each game |
 | Station security | The password-protected booth Wi-Fi only. No logins on the station pages |
 | Device → cloud | One API under `/api/v1/device/*`, with a bearer token per device |
-| Admin | Supabase Auth magic link, an allowlist, MFA, three roles, CSV export |
+| Admin | Better Auth inside the app (data in Neon): email, password and an authenticator code, no public sign-up, three roles, CSV export |
 | Staffing | A docent runs every activation, including the tennis bench. "Ambassador" in this plan and in the code means the docent |
 | Children | One rule everywhere: "Are you 18 or over?". Nobody under 18 gives contact details |
 
@@ -89,7 +90,7 @@ flowchart LR
     Router(["RUTX50 5G router"])
     subgraph Cloud["Cloud (Sydney)"]
         Next["Next.js on Vercel<br/>device API, /p download page,<br/>/play wrapper, /admin, cron"]
-        DB[("Supabase Postgres<br/>+ private Storage")]
+        DB[("Neon Postgres (Sydney)<br/>+ private Vercel Blob (Sydney)")]
         CS["ClickSend SMS"]
     end
     NB["Neon Badger tennis game<br/>(their hosting)"]
@@ -140,7 +141,7 @@ haier_AO_2027/
   photo/           Python photo service (uv); web/ is the photo iPad page
   tennis-wrapper/  the bench iPad kiosk component and a mock game
   cloud/           Next.js: device API, /p download page, /play (mounts the wrapper), /admin, cron;
-                   supabase/migrations/
+                   migrations/
   docs/
 ```
 
@@ -188,9 +189,9 @@ One API, one scheme: `Authorization: Bearer <device token>`, one token per devic
 | `POST /api/webhooks/clicksend/{secret}` | ClickSend delivery receipts |
 | `GET /api/cron/*` | Vercel Cron (with `CRON_SECRET`) |
 
-No Supabase key is ever stored on a booth device. Device tokens are set when each device is set up, never baked into the SD card image.
+No database or storage key is ever stored on a booth device. Device tokens are set when each device is set up, never baked into the SD card image.
 
-### Data model (Supabase)
+### Data model (Neon Postgres)
 
 | Table | Key columns |
 |---|---|
@@ -383,8 +384,8 @@ Staff reset is five taps in the top-right corner.
 
 **Photo pipeline:**
 
-1. The Pi registers the photo. The server inserts it if new (`ON CONFLICT DO NOTHING`) and returns a 2-hour signed upload URL for private Supabase Storage.
-2. The Pi uploads the file straight to Storage. It never passes through Vercel.
+1. The Pi registers the photo. The server inserts it if new (`ON CONFLICT DO NOTHING`) and returns a 2-hour signed upload URL that points at our own API.
+2. The Pi uploads the framed photo (about 500 KB) to that URL, and the app writes it to the private Vercel Blob store in Sydney.
 3. The Pi calls complete. The server checks the file's size and hash, then in one transaction marks it uploaded, creates the download link and inserts the SMS outbox row.
 4. The complete handler sends the SMS straight away using Next.js `after()`. A Vercel cron runs every minute and claims any due rows (`FOR UPDATE SKIP LOCKED`). Retries back off from 30 s up to 2 h for up to 24 h, then the message goes to a "failed" list in admin with Resend and Edit number.
 
@@ -415,13 +416,12 @@ Message (under 160 plain characters, factual only, so it needs no marketing cons
 
 **Other:**
 
-- Sentry for errors, with phone numbers, emails and tokens scrubbed.
-- Supabase phone login disabled.
-- MFA on every platform account (Vercel, Supabase, GitHub, ClickSend, Tailscale, Teltonika RMS).
+- Phone numbers, emails and tokens are kept out of logs.
+- MFA on every platform account (Vercel, Neon, GitHub, ClickSend, Tailscale, Teltonika RMS).
 
 ## Admin and data export
 
-- **Login:** Supabase Auth magic link, an email allowlist, TOTP MFA (built into Supabase). Set up every user before 8 January.
+- **Login:** Better Auth inside the app: email and password plus an authenticator code (TOTP). No public sign-up; an admin creates each user. Set up every user before 8 January.
 - **Roles:**
 
   | Role | Who | Sees |
@@ -466,7 +466,36 @@ One policy for all four activations. Haier's legal team signs it off; this is no
 | Opted-in leads | 30 days after Haier confirms import |
 | Everything | Deletion certificate from Rootech by 31 Mar 2027 |
 
-**Notices.** Haier owns a short on-screen privacy notice at each station, with the full text behind a button and a QR code to Haier's privacy policy. The policy itself must mention the activation, these deletion dates, and that some providers (Sentry, international SMS) are overseas.
+**Notices.** Haier owns a short on-screen privacy notice at each station, with the full text behind a button and a QR code to Haier's privacy policy. The policy itself must mention the activation, these deletion dates, and that SMS goes through ClickSend (international numbers through overseas carriers).
+
+## Data residency and security
+
+**Where data is stored (all in Australia):**
+
+| Data | Where | Region |
+|---|---|---|
+| Phone numbers, emails, consents, leads, SMS queue, audit log | Neon Postgres | AWS Sydney (`aws-ap-southeast-2`); backups stay in region |
+| Photos | Vercel Blob, private store | Sydney (`syd1`) |
+| App code handling the data | Vercel Functions | Sydney (`syd1`) |
+| Photos and numbers before upload | Photo Pi at the booth | Deleted 24 h after the cloud confirms |
+
+The app refuses to run in production if its database is not in `ap-southeast-2`. The Neon project region and the Blob store region and private setting are fixed at creation, so they must be chosen correctly.
+
+**Where data leaves Australia or our control:**
+
+- **ClickSend** receives the phone number and the SMS text with the link. Where it stores message history, and for how long, is to be confirmed in writing. International numbers go through overseas carriers.
+- **Vercel's edge network and logs.** Requests pass through Vercel's global edge (encrypted in transit). Runtime logs may be stored outside Sydney, so personal data is kept out of logs.
+- **CSV exports** sit on the downloader's computer. The final handover goes to one named Haier person.
+- Neon Badger's tennis game only receives an anonymous session id.
+
+**Pre-event security checklist:**
+
+1. ClickSend's written confirmation of where message data is stored and for how long.
+2. Haier's privacy notice names ClickSend and overseas routing for international numbers.
+3. A Vercel Firewall rate-limit rule on the download page and the device API.
+4. Confirm Vercel Blob encryption at rest.
+5. MFA on every platform account, and every admin enrolled in two-factor.
+6. A security review of the deployed configuration (actual env vars, regions, store access mode, firewall rules).
 
 ## Monitoring and on-site operations
 
@@ -490,7 +519,7 @@ About 18 working days before Christmas plus 5 in January, so roughly 70 develope
 
 | Week | Build | Must land from others |
 |---|---|---|
-| W1, 30 Nov to 4 Dec | Repo and shared schemas, Vercel and Supabase projects, station server on a laptop with a keyboard "button", **Unity grey-box with keyboard input**, wrapper form plus mock game, photo capture on any Pi | **Parts ordered Monday** (strip and Plasma first; both are online-only). Domain registered. Contracts sent to Neon Badger. Mini PC spec questions answered |
+| W1, 30 Nov to 4 Dec | Repo and shared schemas, Vercel project with Neon and Blob, station server on a laptop with a keyboard "button", **Unity grey-box with keyboard input**, wrapper form plus mock game, photo capture on any Pi | **Parts ordered Monday** (strip and Plasma first; both are online-only). Domain registered. Contracts sent to Neon Badger. Mini PC spec questions answered |
 | W2, 7 to 11 Dec | Strip test and MicroPython `LAUNCH`; photo end to end (Pi → cloud → SMS on a test sender); outbox and download page; **pad on the bench talking to Unity** | **Mini PC and pad at Rootech by 7 Dec.** Neon Badger tennis staging URL |
 | **Milestone 1, Fri 11 Dec** | Every activation works end to end on the bench, unpolished. Firmware time-box decision | Consent wording from Haier |
 | W3, 14 to 18 Dec | Admin and export, Precision tuning with real people, Rally difficulty curve, Windows hardening, wrapper against Neon Badger's first build | **Neon Badger Rally art drop 1** |
@@ -529,7 +558,7 @@ There is no slack, so the feature freeze is firm.
 | Service worker / offline wrapper shell | Cut | The game can't load offline anyway. The pre-reload connectivity check covers it |
 | Wrapper pairing flow, remote commands, analytics funnel | Cut | A token in the Home Screen URL is enough |
 | C firmware for the Plasma | Only if needed | MicroPython first, time-boxed |
-| XLSX export, live updates over Supabase Realtime, device history charts | Deferred | CSV and 15 s polling are enough |
+| XLSX export, live updates, device history charts | Deferred | CSV and 15 s polling are enough |
 | Single App Mode via Apple supervision | Deferred | Needs Haier's consent to wipe the iPads. Guided Access is the baseline |
 | Countdown monitor under the camera | Optional | Only if Taboo can fit it |
 
@@ -583,7 +612,7 @@ There is no slack, so the feature freeze is firm.
 | Question | Positions | Decision |
 |---|---|---|
 | Security on the station pages | Security reviewer: separate networks, pairing, staff PIN | **Client decision:** the password-protected Wi-Fi is enough. Kept: SMS sending limits, no auto top-up, phone login off |
-| Admin MFA | Delivery: none, to avoid support calls. Security and privacy: required | **Required.** It is built into Supabase and the admin holds children's photo data. Users are set up before 8 Jan |
+| Admin MFA | Delivery: none, to avoid support calls. Security and privacy: required | **Required.** It is built into Better Auth and the admin holds children's photo data. Users are set up before 8 Jan |
 | What Haier sees in admin | Cloud research: everything. Privacy: counts only. Security: counts plus opted-in leads | Counts plus opted-in adult leads. Never photos or photo phone numbers |
 | Cloud sync of leaderboards | Cloud research: sync everything. Delivery: cut it. Privacy: no names | Counts and top scores without names, carried in the heartbeat. No extra pipeline |
 | Plasma firmware | Precision research: C. Delivery: MicroPython. Reliability: arduino-pico | MicroPython with the same commands, time-boxed to 11 Dec, then C if it looks steppy |
