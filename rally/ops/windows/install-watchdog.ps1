@@ -40,8 +40,12 @@ foreach ($dir in @($InstallDir, (Join-Path $UnityRoot 'builds'), $LogDir)) {
   New-Item -ItemType Directory -Path $dir -Force | Out-Null
 }
 Copy-Item -Path (Join-Path $PSScriptRoot 'watchdog.ps1') -Destination $InstallDir -Force
-# The kiosk user writes the watchdog log; everything else stays admin-only to change.
+# The kiosk user writes the watchdog log and last-good.txt; everything else stays admin-only.
 icacls $LogDir /grant "${account}:(OI)(CI)M" | Out-Null
+# (last-good.txt: the build the watchdog has seen run well, for -Rollback.)
+$lastGood = Join-Path $UnityRoot 'last-good.txt'
+if (-not (Test-Path $lastGood)) { New-Item -ItemType File -Path $lastGood | Out-Null }
+icacls $lastGood /grant "${account}:M" | Out-Null
 
 # 3: the logon task.
 $script = Join-Path $InstallDir 'watchdog.ps1'

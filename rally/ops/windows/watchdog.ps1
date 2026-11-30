@@ -9,18 +9,21 @@
 
   The loop, every 500 ms:
     - Unity is not running (exited or crashed): start it again, so it is back within 2 s.
-    - Unity's window has not responded for HangSeconds: kill it (the next pass restarts it).
-    - The station's /health says gameConnected = false (no /game request in the last 3 s) for
-      SilentSeconds (30) in a row while the station is idle: kill it. Only checked while the
-      station is idle, because the game makes no requests during a rally and on its result screens. Skipped if the station is down.
-    - More than 5 restarts in 5 minutes: wait 10 s between restarts (and open FallbackUrl in
-      Edge kiosk mode, if one is set), so a broken build does not spin the CPU.
+    - Unity's window has not responded for HangSeconds (10): kill it; the next pass restarts it.
+    - The station's /health has said gameConnected = false (no /game request in the last 3 s)
+      for SilentSeconds (30) in a row: kill it. The game polls every 500 ms in every state, so
+      this means it is stuck. Skipped while the station is down.
+    - More than 5 starts in 5 minutes: one start every 10 s, so a broken build does not spin.
+    - Once a build has run for GoodAfterMinutes (10) with the game in touch with the station,
+      it is recorded as the last good build.
 
-  Builds live in  <Root>\builds\<name>\Rally.exe . <Root>\current.txt names the build to run and
-  <Root>\previous.txt the one before it.
+  Builds live in  <Root>\builds\<name>\Rally.exe . In <Root>:
+    current.txt    the build to run
+    previous.txt   the one before it
+    last-good.txt  the last build that ran well
 
     watchdog.ps1 -Deploy D:\Rally-1.4.0     copy a build in and switch to it
-    watchdog.ps1 -Rollback                  switch back to the previous build
+    watchdog.ps1 -Rollback                  switch to the last good build (or else the previous one)
     watchdog.ps1 -Status                    show the builds and whether Unity runs
 
   Deploy and Rollback stop Unity; the running watchdog starts the new build within 2 s.
@@ -40,13 +43,14 @@ param(
   [int] $HangSeconds = 10,
   [int] $SilentSeconds = 30,
   [int] $StartupGraceSeconds = 30,
-  [string] $FallbackUrl = '',
+  [int] $GoodAfterMinutes = 10,
   [string] $LogFile = 'C:\ProgramData\HaierStation\rally\logs\watchdog.log'
 )
 
 $ErrorActionPreference = 'Stop'
 $CurrentFile = Join-Path $Root 'current.txt'
 $PreviousFile = Join-Path $Root 'previous.txt'
+$LastGoodFile = Join-Path $Root 'last-good.txt'
 $BuildsDir = Join-Path $Root 'builds'
 
 function Write-Log([string] $Message) {
@@ -71,12 +75,14 @@ function Get-BuildName([string] $File) {
   return $null
 }
 
+function Test-Build([string] $Name) {
+  return [bool] $Name -and (Test-Path (Join-Path (Join-Path $BuildsDir $Name) $ExeName))
+}
+
 function Get-GameExe {
   $name = Get-BuildName $CurrentFile
-  if (-not $name) { return $null }
-  $exe = Join-Path (Join-Path $BuildsDir $name) $ExeName
-  if (Test-Path $exe) { return $exe }
-  return $null
+  if (-not (Test-Build $name)) { return $null }
+  return Join-Path (Join-Path $BuildsDir $name) $ExeName
 }
 
 function Get-GameProcess {
@@ -117,20 +123,22 @@ if ($PSCmdlet.ParameterSetName -eq 'Deploy') {
 }
 
 if ($PSCmdlet.ParameterSetName -eq 'Rollback') {
-  $previous = Get-BuildName $PreviousFile
-  if (-not $previous) { throw 'There is no previous build to roll back to.' }
-  if (-not (Test-Path (Join-Path (Join-Path $BuildsDir $previous) $ExeName))) {
-    throw "The previous build ($previous) is missing."
-  }
-  Set-Build $previous
+  $current = Get-BuildName $CurrentFile
+  $target = Get-BuildName $LastGoodFile
+  if (-not $target -or $target -eq $current) { $target = Get-BuildName $PreviousFile }
+  if (-not $target) { throw 'There is no earlier build to roll back to.' }
+  if ($target -eq $current) { throw "The build to roll back to ($target) is the one running now." }
+  if (-not (Test-Build $target)) { throw "The build to roll back to ($target) is missing." }
+  Set-Build $target
   Stop-Game 'rolling back'
-  Write-Host "Rolled back to $previous. The watchdog starts it within 2 s."
+  Write-Host "Rolled back to $target. The watchdog starts it within 2 s."
   exit 0
 }
 
 if ($PSCmdlet.ParameterSetName -eq 'Status') {
-  Write-Host "Current:  $(Get-BuildName $CurrentFile)"
-  Write-Host "Previous: $(Get-BuildName $PreviousFile)"
+  Write-Host "Current:   $(Get-BuildName $CurrentFile)"
+  Write-Host "Previous:  $(Get-BuildName $PreviousFile)"
+  Write-Host "Last good: $(Get-BuildName $LastGoodFile)"
   Write-Host 'Builds:'
   if (Test-Path $BuildsDir) { Get-ChildItem $BuildsDir -Directory | ForEach-Object { Write-Host "  $($_.Name)" } }
   $running = Get-GameProcess
@@ -154,7 +162,7 @@ $restarts = New-Object System.Collections.Generic.List[datetime]
 $startedAt = [datetime]::MinValue
 $notRespondingSince = $null
 $silentSince = $null
-$fallbackOpen = $false
+$markedGood = $false
 
 while ($true) {
   try {
@@ -165,12 +173,7 @@ while ($true) {
       $restarts = New-Object System.Collections.Generic.List[datetime]
       foreach ($r in $recent) { $restarts.Add($r) }
       if ($restarts.Count -ge 5 -and $now -lt $startedAt.AddSeconds(10)) {
-        # Crash loop: slow down, and show something on TV 2 if we can.
-        if ($FallbackUrl -and -not $fallbackOpen) {
-          Write-Log "crash loop: opening $FallbackUrl in Edge"
-          Start-Process 'msedge.exe' "--kiosk $FallbackUrl --edge-kiosk-type=fullscreen --no-first-run"
-          $fallbackOpen = $true
-        }
+        # Crash loop: one start every 10 s. watchdog.ps1 -Rollback is the way out.
         Start-Sleep -Milliseconds 500
         continue
       }
@@ -180,16 +183,13 @@ while ($true) {
         Start-Sleep -Seconds 5
         continue
       }
-      if ($fallbackOpen) {
-        Get-Process -Name 'msedge' -ErrorAction SilentlyContinue | ForEach-Object { $_.Kill() }
-        $fallbackOpen = $false
-      }
       Write-Log "starting $exe"
       Start-Process -FilePath $exe -ArgumentList $GameArgs -WorkingDirectory (Split-Path $exe) | Out-Null
       $startedAt = Get-Date
       $restarts.Add($startedAt)
       $notRespondingSince = $null
       $silentSince = $null
+      $markedGood = $false
     } else {
       $p = $procs[0]
       $p.Refresh()
@@ -206,17 +206,28 @@ while ($true) {
         }
       } else { $notRespondingSince = $null }
 
-      # 2. The station says the game has gone quiet while it should be polling.
+      # 2. The station has not heard from the game (it polls every 500 ms in every state).
       $health = $null
       try { $health = Invoke-RestMethod -Uri $HealthUrl -TimeoutSec 1 } catch { $health = $null }
-      if ($health -and $health.state -eq 'idle' -and $health.health.gameConnected -eq $false -and -not $inGrace) {
+      if ($health -and $health.health.gameConnected -eq $false -and -not $inGrace) {
         if (-not $silentSince) { $silentSince = $now }
         elseif ($now -gt $silentSince.AddSeconds($SilentSeconds)) {
-          Stop-Game "no contact with the station for $SilentSeconds s while idle"
+          Stop-Game "no contact with the station for $SilentSeconds s"
           $silentSince = $null
           continue
         }
       } else { $silentSince = $null }
+
+      # 3. A build that has run well for a while is the one to roll back to.
+      if (-not $markedGood -and $health -and $health.health.gameConnected -and
+          $now -gt $startedAt.AddMinutes($GoodAfterMinutes)) {
+        $current = Get-BuildName $CurrentFile
+        if ($current -and $current -ne (Get-BuildName $LastGoodFile)) {
+          Set-Content -Path $LastGoodFile -Value $current -Encoding ASCII
+          Write-Log "last good build: $current"
+        }
+        $markedGood = $true
+      }
     }
   } catch {
     Write-Log "watchdog error: $_"

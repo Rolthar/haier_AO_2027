@@ -7,7 +7,7 @@ the ambassador iPad page.
 
 | Folder | What |
 |---|---|
-| `src/` | `app.ts` and `main.ts` (start the generic server for Rally), and `rules.ts` (a TypeScript copy of the Unity step and difficulty rules) |
+| `src/` | `app.ts`, `serve.ts` and `main.ts` (start the generic server for Rally; `main.ts` is the packaged entry), `demo.ts` (the same plus the mock game), and `rules.ts` (a TypeScript copy of the Unity step and difficulty rules) |
 | `mock/` | a mock Unity game (Node) that uses the game API and plays simulated rallies |
 | `scripts/package.ts` | the esbuild package for Windows |
 | `service/rally-station.xml` | the WinSW service config |
@@ -50,6 +50,7 @@ settings, the UI location and the Windows packaging.
 | `staminaMs` | 1500 | time allowed under the required rate |
 | `maxDurationMs` | 90 000 | hard cap |
 | `panelLockoutMs` | 60 | same-panel bounce lockout |
+| `minStepGapMs` | 75 | steps closer than this do not count (hand drumming) |
 | `rateWindowMs` | 2000 | sliding window for the step rate |
 | `countdownMs`, `resultMs`, `leaderboardMs` | 3000, 6000, 10 000 | screen times |
 
@@ -78,8 +79,10 @@ cd rally/unity/Tests/Rootech.Rally.Tests && dotnet test     # the C#, with the .
 
 - `rules.test.ts`: step counting and difficulty, against `test/vectors/rules.json`.
 - `mock-unity.test.ts`: the mock game against a fake game API: a full game, a result retried
-  until 200, 409 handling, a result kept through a station outage and a Unity restart, and
-  backoff while the station is down.
+  on 5xx until 200, a 409 on start, an abort mid-rally (the session leaves the poll), results
+  dropped on 409, 404 and 400 (never retried), the same session played again after a crash, a
+  result kept through a station outage and a Unity restart, and backoff while the station is down.
 - `station.test.ts`: the real station server with an ambassador on `/ws`: a full game, a result
-  retried across a station restart, a Unity crash followed by the docent's abort and Replay, and a
-  saved result sent after Unity restarts.
+  retried across a station restart, a Unity crash followed by the docent's abort and Replay, a
+  restart mid-game (the same session played again, the iPad showing it playing), an abort
+  mid-rally, and a saved result sent after Unity restarts.

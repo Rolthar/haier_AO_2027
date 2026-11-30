@@ -64,7 +64,7 @@ All in an elevated PowerShell unless it says otherwise.
    ```
 
    For the cloud heartbeat, set `CLOUD_URL` and `DEVICE_TOKEN` as machine environment variables
-   (never in the XML), then `.\rally-station.exe restart`.
+   (never in the XML), then **reboot**: a service only sees machine variables set before boot.
 7. **Watchdog and first Unity build.**
 
    ```powershell
@@ -102,11 +102,15 @@ Never during session hours.
 C:\HaierStation\rally\ops\watchdog.ps1 -Deploy D:\Rally-0.4.0
 ```
 
-**Roll Unity back** to the build before, in one command:
+**Roll Unity back** in one command:
 
 ```powershell
 C:\HaierStation\rally\ops\watchdog.ps1 -Rollback
 ```
+
+It goes to the **last good** build (the last one that ran for 10 minutes with the game in touch
+with the station), or, if that is the one running, to the previous build. It refuses if there is
+nothing different to go back to. `-Status` shows all three.
 
 Old builds stay in `unity\builds\`; delete the oldest by hand when the disk needs it.
 
@@ -130,11 +134,16 @@ Every 500 ms:
 
 - Unity not running: start it (`Rally.exe -screen-fullscreen 1 -window-mode borderless`).
 - Unity's window not responding for 10 s: kill it, start again.
-- `/health` says the game has not been in touch for 30 s while the station is idle: kill it,
-  start again. (The game makes no requests during a rally, so this is only checked while the
-  station is idle. If the station is down, Unity is left alone.)
-- More than 5 starts in 5 minutes: one start every 10 s, and, with `-FallbackUrl`, Edge in kiosk
-  mode on that page.
+- `/health` has said `gameConnected: false` for 30 s in a row: kill it, start again. The game
+  polls the station every 500 ms in every state, rally included, so 30 s of silence means it is
+  stuck. If the station itself is down, Unity is left alone.
+- More than 5 starts in 5 minutes: one start every 10 s. Roll back with `-Rollback`.
+- After 10 minutes of a build running well, it becomes the last good build.
+
+**If Unity restarts mid-rally** (a crash, or the watchdog), the station is still playing that
+session, so the restarted game picks it up again and the same player plays again from the
+countdown. The iPad shows the session as playing throughout. If the player has walked off, the
+docent presses Abort.
 
 ## Problems
 

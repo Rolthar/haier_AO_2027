@@ -6,13 +6,14 @@
   Run elevated, after Windows is fully updated (bench week) and the kiosk user exists. Each step
   says what it did; steps that cannot be scripted print what to do by hand.
 
-    1. Power: never sleep, hibernate or turn off the display or disk on AC; Fast Startup off;
-       USB selective suspend off, and USB hubs may not be turned off to save power.
-    2. Windows Update: notify only, no automatic restart with a user logged on, active hours
-       06:00 to 24:00, updates paused for 35 days, Delivery Optimisation and Store auto-updates
-       off, and the Ethernet connection marked as metered.
-    3. Notifications and nags off: toasts, tips, "finish setting up", consumer features,
-       lock-screen spotlight. Machine policies, plus the kiosk user's own settings.
+    1. Power: never sleep, hibernate or turn off the display or disk on AC; hibernation off
+       (which also turns off Fast Startup, so every boot is a cold boot); USB selective suspend
+       off, and USB hubs may not be turned off to save power.
+    2. Windows Update: notify before download, active hours 06:00 to 24:00, updates paused for
+       35 days, Delivery Optimisation and Store auto-updates off, and the Ethernet connection
+       marked as metered.
+    3. Notifications and nags off: consumer features, spotlight and OneDrive (machine policies),
+       and the kiosk user's own toasts, tips, "finish setting up" and screen saver.
     4. Crash dialogs: Windows Error Reporting DontShowUI = 1, so a Unity crash never leaves a
        dialog that blocks the restart.
     5. Network: the Ethernet profile set to Private, and an inbound firewall rule for TCP 8080 on
@@ -60,12 +61,9 @@ powercfg /change standby-timeout-ac 0
 powercfg /change hibernate-timeout-ac 0
 powercfg /change monitor-timeout-ac 0
 powercfg /change disk-timeout-ac 0
+# Fast Startup is a half-hibernate; with hibernation off there is no Fast Startup either.
 powercfg /hibernate off
-Done 'no sleep, hibernate, display or disk timeout on AC'
-
-# Fast Startup is a half-hibernate: turn it off so every boot is a clean cold boot.
-Set-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power' 'HiberbootEnabled' 0
-Done 'Fast Startup off'
+Done 'no sleep, hibernate, display or disk timeout on AC; hibernation and Fast Startup off'
 
 # USB selective suspend (subgroup "USB settings", setting "USB selective suspend"): 0 = disabled.
 powercfg /setacvalueindex SCHEME_CURRENT 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 0
@@ -83,22 +81,19 @@ Get-CimInstance -Namespace root\wmi -ClassName MSPower_DeviceEnable -ErrorAction
   }
 Done "USB power saving off on $hubs device(s)"
 
-# The screen saver, for every user (machine policy).
-Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Control Panel\Desktop' 'ScreenSaveActive' '0' 'String'
-Done 'screen saver off'
-
 # ---------------------------------------------------------------------------------------------
 Step '2. Windows Update'
 
 $wu = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate'
 $au = "$wu\AU"
 Set-Reg $au 'NoAutoUpdate' 0
-Set-Reg $au 'AUOptions' 2                       # notify before download
-Set-Reg $au 'NoAutoRebootWithLoggedOnUsers' 1
+# 2 = notify before download, so nothing installs (or restarts) by itself. (The policy
+# NoAutoRebootWithLoggedOnUsers only matters with AUOptions 4, so it is not set.)
+Set-Reg $au 'AUOptions' 2
 Set-Reg $wu 'SetActiveHours' 1
 Set-Reg $wu 'ActiveHoursStart' 6
 Set-Reg $wu 'ActiveHoursEnd' 0                  # midnight
-Done 'notify only, no auto-restart while logged on, active hours 06:00 to 24:00'
+Done 'notify before download, active hours 06:00 to 24:00'
 
 # Pause feature and quality updates (the same values Settings > Windows Update > Pause writes).
 $start = (Get-Date).ToUniversalTime()
@@ -132,13 +127,11 @@ try {
 # ---------------------------------------------------------------------------------------------
 Step '3. Notifications and nags'
 
-Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\CurrentVersion\PushNotifications' 'NoToastApplicationNotification' 1
 Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\CloudContent' 'DisableWindowsConsumerFeatures' 1
 Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\CloudContent' 'DisableSoftLanding' 1
 Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\CloudContent' 'DisableWindowsSpotlightFeatures' 1
-Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' 'DisableNotificationCenter' 1
 Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\OneDrive' 'DisableFileSyncNGSC' 1
-Done 'toasts, consumer features, spotlight, notification centre and OneDrive off (machine)'
+Done 'consumer features, spotlight and OneDrive off (machine)'
 
 # The kiosk user's own settings: load their registry hive if they are not logged in.
 $sid = (New-Object Security.Principal.NTAccount("$env:COMPUTERNAME\$KioskUser")).Translate([Security.Principal.SecurityIdentifier]).Value
@@ -164,10 +157,17 @@ if (Test-Path "Registry::HKEY_USERS\$sid") {
   }
   # Focus assist / Do Not Disturb on: no banners at all.
   Set-Reg "$hkcu\Microsoft\Windows\CurrentVersion\Notifications\Settings" 'NOC_GLOBAL_SETTING_TOASTS_ENABLED' 0
-  Done "tips, 'finish setting up', suggestions and toasts off for $KioskUser"
+  # No screen saver for the kiosk user.
+  Set-Reg "Registry::HKEY_USERS\$sid\Control Panel\Desktop" 'ScreenSaveActive' '0' 'String'
+  Done "tips, 'finish setting up', suggestions, toasts and screen saver off for $KioskUser"
   if ($loaded) {
+    # Release PowerShell's handles on the hive first, or the unload fails.
     [GC]::Collect()
+    [GC]::WaitForPendingFinalizers()
     reg unload "HKU\$sid" | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+      Write-Warning "Could not unload $KioskUser's registry hive (reg exit $LASTEXITCODE). Reboot before $KioskUser logs in, or the profile may load as a temporary one."
+    }
   }
 }
 
@@ -184,9 +184,14 @@ Done 'Windows Error Reporting DontShowUI = 1'
 # ---------------------------------------------------------------------------------------------
 Step '5. Network and firewall'
 
-Get-NetConnectionProfile | Where-Object { $_.InterfaceAlias -like 'Ethernet*' } | ForEach-Object {
-  Set-NetConnectionProfile -InterfaceIndex $_.InterfaceIndex -NetworkCategory Private
-  Done "network profile of $($_.InterfaceAlias) is Private"
+$ethernet = @(Get-NetConnectionProfile | Where-Object { $_.InterfaceAlias -like 'Ethernet*' })
+if ($ethernet.Count -eq 0) {
+  Write-Warning 'No connected adapter named Ethernet*: plug in the Ethernet lead and run this again, or set the profile by hand.'
+  Manual 'Settings > Network & internet > Ethernet > Network profile type: Private'
+}
+foreach ($connection in $ethernet) {
+  Set-NetConnectionProfile -InterfaceIndex $connection.InterfaceIndex -NetworkCategory Private
+  Done "network profile of $($connection.InterfaceAlias) is Private"
 }
 $ruleName = "Haier Rally station (TCP $Port)"
 Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue | Remove-NetFirewallRule
