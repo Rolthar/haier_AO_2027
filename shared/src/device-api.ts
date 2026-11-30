@@ -180,7 +180,7 @@ export const PhotoStatusSchema = z.object({
 });
 export type PhotoStatus = z.infer<typeof PhotoStatusSchema>;
 
-/** A Supabase Storage signed upload URL, valid for 2 hours. Upload with a single PUT. */
+/** A signed upload URL on the cloud app, valid for 2 hours. Upload with a single PUT (no device token needed). */
 export const SignedUploadSchema = z.object({
   signedUrl: z.url(),
   token: z.string().min(1),

@@ -15,7 +15,7 @@ The plan is in [docs/PLAN.md](docs/PLAN.md), with the architecture diagram in [d
 | `rally/` | `@haier/rally`: Rally station config and Windows service files. `rally/unity/` is the C# client for Unity |
 | `photo/` | Photo station service in Python (uv). `photo/web/` is `@haier/photo-web`, the photo iPad page in React |
 | `tennis-wrapper/` | `@haier/tennis-wrapper`: the bench iPad wrapper around Neon Badger's tennis game |
-| `cloud/` | `@haier/cloud`: Next.js 16 app (device API, photo download page, admin, cron). `cloud/supabase/migrations/` holds the database migrations |
+| `cloud/` | `@haier/cloud`: Next.js 16 app (device API, photo download page, admin, cron). `cloud/migrations/` holds the database migrations (Neon Postgres) |
 | `docs/` | Plan, activations, hardware and planning notes |
 
 ## Set up

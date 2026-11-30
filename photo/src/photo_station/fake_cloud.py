@@ -204,7 +204,7 @@ def create_fake_cloud_app(cloud: FakeCloud) -> FastAPI:
             if photo is None:
                 return JSONResponse({"error": "not found"}, status_code=404)
             if photo.stored is not None:
-                # What Supabase Storage answers for an existing object without upsert.
+                # What the cloud answers for an object that already exists (no overwrite).
                 return JSONResponse(
                     {
                         "statusCode": "409",
