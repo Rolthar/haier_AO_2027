@@ -72,6 +72,8 @@ pnpm runs no install scripts for this: `better-sqlite3` 13 and `serialport` 13 s
 - `journalctl -u precision-station -f` and `journalctl -u precision-game -f`; `journalctl --user -u precision-kiosk` for Chromium.
 - gpiomon finds the button by its line name `GPIO21`. If that fails it falls back to `gpiochip0` line 21; `gpiodetect` should list `gpiochip0 [pinctrl-rp1]`. Override with `BUTTON_LINE_NAME`, `BUTTON_CHIP` and `BUTTON_LINE` in `/etc/haier/precision-game.env`; `PLASMA_PATH` (default `/dev/plasma`) too.
 - Kill Chromium (`pkill chromium`): the kiosk must come back within a few seconds.
+- If the game restarts mid-game (crash or deploy), it finds the session still playing and runs it again from the countdown: the player gets a fresh go. The game logs "session was already playing; starting it again".
+- If the LED controller is missing at launch, the iPad shows "LED controller disconnected" as the last result. Check the USB cable to the Plasma, then Replay.
 - Stop the game (`sudo systemctl stop precision-game`): the LED strip must blank within 2 s (no heartbeat).
 - Firmware timing on the bench: with the game stopped, `printf 'STATS\n' > /dev/plasma; timeout 1 cat /dev/plasma` prints the slowest firmware loop since the last `STATS`.
 

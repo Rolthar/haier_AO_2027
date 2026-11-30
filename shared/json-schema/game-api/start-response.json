@@ -6,9 +6,13 @@
     "ok": {
       "type": "boolean",
       "const": true
+    },
+    "alreadyStarted": {
+      "type": "boolean"
     }
   },
   "required": [
-    "ok"
+    "ok",
+    "alreadyStarted"
   ]
 }

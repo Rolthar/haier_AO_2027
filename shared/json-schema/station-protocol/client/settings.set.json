@@ -1,5 +1,5 @@
 {
-  "title": "settings.update",
+  "title": "settings.set",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "properties": {
@@ -9,7 +9,7 @@
     },
     "type": {
       "type": "string",
-      "const": "settings.update"
+      "const": "settings.set"
     },
     "id": {
       "type": "string",

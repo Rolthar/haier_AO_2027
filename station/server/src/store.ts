@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import {
   LEADERBOARD_SIZE,
   type LeaderboardEntry,
-  type ResultOutcome,
+  type Outcome,
   rankEntries,
   STATION_SCORE_DIRECTION,
   type StationId,
@@ -16,7 +16,8 @@ import {
 } from "@haier/shared";
 import Database from "better-sqlite3";
 
-export type { ResultOutcome };
+/** A game outcome, or the docent's Abort. */
+export type ResultOutcome = Outcome | "aborted";
 
 export interface StoredSession {
   sessionId: string;
@@ -42,8 +43,13 @@ export interface SettingsVersion {
   settings: StationSettings;
 }
 
-const MIGRATIONS = [
-  `
+/**
+ * The schema version in SQLite's `user_version`. Nothing is migrated: nothing is deployed yet, so
+ * a database with another version is refused, and the fix is to delete it.
+ */
+export const SCHEMA_VERSION = 2;
+
+const SCHEMA = `
   CREATE TABLE settings (
     version INTEGER PRIMARY KEY,
     json TEXT NOT NULL,
@@ -67,8 +73,7 @@ const MIGRATIONS = [
     settings_version INTEGER NOT NULL
   );
   CREATE INDEX results_by_day ON results(day, score);
-  `,
-];
+`;
 
 interface ResultRow {
   session_id: string;
@@ -87,6 +92,16 @@ interface SessionRow {
   settings_version: number;
   created_at: string;
   started_at: string | null;
+}
+
+function toSession(row: SessionRow): StoredSession {
+  return {
+    sessionId: row.session_id,
+    displayName: row.display_name,
+    settingsVersion: row.settings_version,
+    createdAt: row.created_at,
+    startedAt: row.started_at,
+  };
 }
 
 function toResult(row: ResultRow): StoredResult {
@@ -117,7 +132,7 @@ export class Store {
     this.db.pragma("journal_mode = WAL");
     this.db.pragma("synchronous = FULL");
     this.db.pragma("foreign_keys = ON");
-    this.migrate();
+    this.createOrCheckSchema();
     const lower = STATION_SCORE_DIRECTION[station] === "lower_better";
     this.order = `score ${lower ? "ASC" : "DESC"}, played_at ASC, entry_id ASC`;
     // A row ranks above (?score, ?playedAt, ?entryId) when it is better, or equal and earlier.
@@ -126,14 +141,23 @@ export class Store {
         OR (played_at = @playedAt AND entry_id < @entryId))))`;
   }
 
-  private migrate(): void {
+  private createOrCheckSchema(): void {
     const version = this.db.pragma("user_version", { simple: true }) as number;
-    for (let i = version; i < MIGRATIONS.length; i++) {
-      this.db.transaction(() => {
-        this.db.exec(MIGRATIONS[i] as string);
-        this.db.pragma(`user_version = ${i + 1}`);
-      })();
+    if (version === SCHEMA_VERSION) return;
+    const tables = this.db.prepare("SELECT COUNT(*) AS n FROM sqlite_master").get() as {
+      n: number;
+    };
+    if (version !== 0 || tables.n > 0) {
+      this.db.close();
+      throw new Error(
+        `${this.path}: database schema version ${version}, expected ${SCHEMA_VERSION}. ` +
+          "Delete DATA_DIR/station.db; schema changed.",
+      );
     }
+    this.db.transaction(() => {
+      this.db.exec(SCHEMA);
+      this.db.pragma(`user_version = ${SCHEMA_VERSION}`);
+    })();
   }
 
   close(): void {
@@ -202,14 +226,19 @@ export class Store {
     const row = this.db.prepare("SELECT * FROM sessions WHERE session_id = ?").get(sessionId) as
       | SessionRow
       | undefined;
-    if (!row) return null;
-    return {
-      sessionId: row.session_id,
-      displayName: row.display_name,
-      settingsVersion: row.settings_version,
-      createdAt: row.created_at,
-      startedAt: row.started_at,
-    };
+    return row ? toSession(row) : null;
+  }
+
+  /** Sessions with no result, newest started first, then the never-started ones. */
+  unfinishedSessions(): StoredSession[] {
+    const rows = this.db
+      .prepare(
+        `SELECT s.* FROM sessions s LEFT JOIN results r ON r.session_id = s.session_id
+         WHERE r.session_id IS NULL
+         ORDER BY s.started_at IS NULL, s.started_at DESC, s.created_at DESC`,
+      )
+      .all() as SessionRow[];
+    return rows.map(toSession);
   }
 
   getResult(sessionId: string): StoredResult | null {

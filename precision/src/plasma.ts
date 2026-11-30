@@ -146,7 +146,8 @@ export class SerialPlasmaLink implements PlasmaLink {
 
 /** Development link: logs every command except the heartbeat, and tells listeners. */
 export class MockPlasmaLink implements PlasmaLink {
-  readonly connected = true;
+  /** Set false to simulate a missing controller: commands then fail like the real link's. */
+  connected = true;
   readonly sent: string[] = [];
   private readonly lineListeners = new Set<(line: string) => void>();
   private hbTimer: NodeJS.Timeout | null = null;
@@ -174,6 +175,7 @@ export class MockPlasmaLink implements PlasmaLink {
   }
 
   async send(command: PlasmaCommand): Promise<boolean> {
+    if (!this.connected) return false;
     if (command.type === "hb") return true;
     const line = encodeCommand(command).trim();
     this.sent.push(line);

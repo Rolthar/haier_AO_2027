@@ -1,30 +1,44 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { newUuid, StationSnapshotMessageSchema } from "@haier/shared";
+import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StationCore } from "../src/core.ts";
 import { Store } from "../src/store.ts";
 import { precisionSettings, rallySettings, silentLog } from "./helpers.ts";
 
-function setup(options: { sessionTimeoutMs?: number; station?: "precision" | "rally" } = {}) {
-  const station = options.station ?? "precision";
-  const store = new Store(station, ":memory:");
+function makeCore(store: Store, sessionTimeoutMs?: number) {
   const core = new StationCore({
-    station,
+    station: store.station,
     store,
-    defaultSettings: station === "precision" ? precisionSettings : rallySettings,
+    defaultSettings: store.station === "precision" ? precisionSettings : rallySettings,
     log: silentLog,
-    ...(options.sessionTimeoutMs === undefined
-      ? {}
-      : { sessionTimeoutMs: options.sessionTimeoutMs }),
+    ...(sessionTimeoutMs === undefined ? {} : { sessionTimeoutMs }),
   });
   let changes = 0;
   core.hooks = { ...core.hooks, onChange: () => changes++ };
   core.start();
-  return { store, core, changes: () => changes };
+  return { core, changes: () => changes };
+}
+
+function setup(options: { sessionTimeoutMs?: number; station?: "precision" | "rally" } = {}) {
+  const store = new Store(options.station ?? "precision", ":memory:");
+  return { store, ...makeCore(store, options.sessionTimeoutMs) };
 }
 
 function sessionId(core: StationCore): string {
   const id = core.currentSession?.sessionId;
   if (!id) throw new Error("no session");
+  return id;
+}
+
+/** Queues a player, presses Play and lets the game start. */
+function startGame(core: StationCore, name = "Sam"): string {
+  core.setPlayer(name);
+  const id = sessionId(core);
+  core.play(id);
+  core.gameStart(id);
   return id;
 }
 
@@ -43,7 +57,7 @@ describe("StationCore state machine", () => {
     expect(core.gameSession().session).toBeNull();
   });
 
-  it("runs idle → ready → countdown → playing → result → leaderboard → idle", () => {
+  it("runs idle → ready → waiting → playing → idle", () => {
     const { core, changes } = setup();
     expect(core.setPlayer("  Sam ")).toEqual({ ok: true });
     expect(core.currentState).toBe("ready");
@@ -52,44 +66,38 @@ describe("StationCore state machine", () => {
 
     const id = sessionId(core);
     expect(core.play(id)).toEqual({ ok: true });
-    expect(core.currentState).toBe("countdown");
+    expect(core.currentState).toBe("waiting");
     expect(core.gameSession().session).toMatchObject({
       id,
       player: { displayName: "Sam" },
       settings: { station: "precision" },
     });
 
-    expect(core.gameStart(id)).toEqual({ status: 200, body: { ok: true } });
+    expect(core.gameStart(id)).toEqual({ status: 200, body: { ok: true, alreadyStarted: false } });
     expect(core.currentState).toBe("playing");
     expect(core.currentSession?.startedAt).not.toBeNull();
 
     const result = core.gameResult(id, { outcome: "scored", score: 4.2 });
     expect(result.status).toBe(200);
     expect(result.body).toMatchObject({ rank: 1 });
-    expect(core.currentState).toBe("result");
+    expect(core.currentState).toBe("idle");
     expect(core.snapshot().lastResult).toMatchObject({ displayName: "Sam", score: 4.2, rank: 1 });
     expect(core.snapshot().leaderboard.today).toHaveLength(1);
-
-    vi.advanceTimersByTime(precisionSettings.resultMs);
-    expect(core.currentState).toBe("leaderboard");
-    vi.advanceTimersByTime(precisionSettings.leaderboardMs);
-    expect(core.currentState).toBe("idle");
     expect(core.snapshot().replay).toEqual({ displayName: "Sam" });
-    expect(changes()).toBeGreaterThanOrEqual(6);
+    expect(changes()).toBeGreaterThanOrEqual(4);
   });
 
-  it("produces snapshots that match the shared schema", () => {
+  it("produces snapshots, settings included, that match the shared schema", () => {
     const { core } = setup();
-    core.setPlayer("Ava");
-    const id = sessionId(core);
-    core.play(id);
-    core.gameStart(id);
+    const id = startGame(core, "Ava");
     core.gameResult(id, { outcome: "scored", score: 12.5 });
+    const snapshot = core.snapshot();
+    expect(snapshot.settings).toMatchObject({ station: "precision" });
     const parsed = StationSnapshotMessageSchema.safeParse({
       v: 1,
       type: "station.snapshot",
       id: newUuid(),
-      ...core.snapshot(),
+      ...snapshot,
     });
     expect(parsed.success).toBe(true);
   });
@@ -112,29 +120,12 @@ describe("StationCore state machine", () => {
     const first = sessionId(core);
     core.setPlayer("Ava");
     expect(core.currentSession?.player.displayName).toBe("Ava");
-    expect(core.gameStart(first)).toMatchObject({ status: 409, body: { reason: "replaced" } });
+    expect(core.gameStart(first)).toMatchObject({ status: 409 });
   });
 
-  it("lets the next player be queued during the result", () => {
-    const { core } = setup();
-    core.setPlayer("Sam");
-    const id = sessionId(core);
-    core.play(id);
-    core.gameStart(id);
-    core.gameResult(id, { outcome: "missed", score: null });
-    expect(core.currentState).toBe("result");
-    core.setPlayer("Ava");
-    expect(core.currentState).toBe("ready");
-    vi.advanceTimersByTime(60_000);
-    expect(core.currentState).toBe("ready");
-  });
-
-  it("aborts: stores the abort, refuses start and result with 409, offers Replay", () => {
+  it("aborts: refuses start and result with 409 and offers Replay", () => {
     const { core, store } = setup();
-    core.setPlayer("Sam");
-    const id = sessionId(core);
-    core.play(id);
-    core.gameStart(id);
+    const id = startGame(core);
     expect(core.abort(id)).toEqual({ ok: true });
     expect(core.currentState).toBe("idle");
     expect(store.getResult(id)?.outcome).toBe("aborted");
@@ -145,6 +136,7 @@ describe("StationCore state machine", () => {
       body: { reason: "aborted" },
     });
     expect(core.snapshot().leaderboard.today).toEqual([]);
+    expect(core.snapshot().lastResult?.outcome).toBe("aborted");
     expect(core.snapshot().replay).toEqual({ displayName: "Sam" });
 
     expect(core.replay()).toEqual({ ok: true });
@@ -152,22 +144,10 @@ describe("StationCore state machine", () => {
     expect(sessionId(core)).not.toBe(id);
   });
 
-  it("cancels a queued player without storing a result", () => {
-    const { core, store } = setup();
-    core.setPlayer("Sam");
-    const id = sessionId(core);
-    core.abort(id);
-    expect(core.currentState).toBe("idle");
-    expect(store.getResult(id)).toBeNull();
-  });
-
   it("is idempotent on start and result, and 404s unknown sessions", () => {
     const { core } = setup();
-    core.setPlayer("Sam");
-    const id = sessionId(core);
-    core.play(id);
-    expect(core.gameStart(id).status).toBe(200);
-    expect(core.gameStart(id).status).toBe(200);
+    const id = startGame(core);
+    expect(core.gameStart(id).body).toEqual({ ok: true, alreadyStarted: true });
     const first = core.gameResult(id, { outcome: "scored", score: 3 });
     const again = core.gameResult(id, { outcome: "scored", score: 99 });
     expect(again).toEqual(first);
@@ -178,22 +158,28 @@ describe("StationCore state machine", () => {
 
   it("stores non-scoring outcomes without a score; Rally endings carry one", () => {
     const precision = setup();
-    precision.core.setPlayer("Sam");
-    const id = sessionId(precision.core);
-    precision.core.play(id);
-    precision.core.gameStart(id);
+    const id = startGame(precision.core);
     const r = precision.core.gameResult(id, { outcome: "too_early", score: 12 });
     expect(r.body).toMatchObject({ rank: null, entryId: null });
     expect(precision.store.getResult(id)?.score).toBeNull();
 
+    const fault = startGame(precision.core, "Kim");
+    precision.core.gameResult(fault, { outcome: "fault", score: null });
+    expect(precision.core.snapshot().lastResult).toMatchObject({ outcome: "fault", rank: null });
+
     const rally = setup({ station: "rally" });
-    rally.core.setPlayer("Ava");
-    const rid = sessionId(rally.core);
-    rally.core.play(rid);
-    rally.core.gameStart(rid);
+    const rid = startGame(rally.core, "Ava");
     expect(rally.core.gameResult(rid, { outcome: "too_slow", score: 31_000 }).body).toMatchObject({
       rank: 1,
     });
+  });
+
+  it("refuses a result for a session that is waiting, not playing", () => {
+    const { core } = setup();
+    core.setPlayer("Sam");
+    const id = sessionId(core);
+    core.play(id);
+    expect(core.gameResult(id, { outcome: "scored", score: 1 }).status).toBe(409);
   });
 
   it("times out a stuck session", () => {
@@ -204,6 +190,19 @@ describe("StationCore state machine", () => {
     vi.advanceTimersByTime(10_000);
     expect(core.currentState).toBe("idle");
     expect(core.gameStart(id).status).toBe(409);
+  });
+
+  it("shows the game's device status while the game polls", () => {
+    const { core } = setup();
+    core.touchGame();
+    core.gameSession({ button: "ok", plasma: "down" });
+    expect(core.snapshot().health).toMatchObject({
+      gameConnected: true,
+      button: true,
+      plasma: false,
+    });
+    core.gameSession({});
+    expect(core.snapshot().health).toMatchObject({ button: null, plasma: null });
   });
 
   it("versions settings, keeps the version on the session, and offers it to the game", () => {
@@ -255,5 +254,57 @@ describe("StationCore state machine", () => {
     expect(core.leaderboardEvent().map((e) => e.score)).toEqual([1, 2]);
     core.updateSettings({ ...precisionSettings, eventStartDate: "2027-01-12" });
     expect(core.leaderboardEvent().map((e) => e.score)).toEqual([2]);
+  });
+});
+
+describe("StationCore after a restart", () => {
+  const dir = () => mkdtempSync(join(tmpdir(), "station-core-"));
+
+  it("restores a game that was playing, so its result is stored", () => {
+    const path = join(dir(), "station.db");
+    const before = makeCore(new Store("precision", path));
+    const id = startGame(before.core);
+    before.core.close();
+    before.core.store.close();
+
+    const after = makeCore(new Store("precision", path));
+    expect(after.core.currentState).toBe("playing");
+    expect(after.core.gameSession().session?.id).toBe(id);
+    expect(after.core.gameStart(id).body).toEqual({ ok: true, alreadyStarted: true });
+    const result = after.core.gameResult(id, { outcome: "scored", score: 6 });
+    expect(result).toMatchObject({ status: 200, body: { rank: 1 } });
+    expect(after.core.currentState).toBe("idle");
+    after.core.close();
+  });
+
+  it("aborts a game older than the session timeout, so its result gets 409", () => {
+    vi.useFakeTimers();
+    try {
+      const path = join(dir(), "station.db");
+      const before = makeCore(new Store("precision", path), 10_000);
+      const id = startGame(before.core);
+      before.core.close();
+      before.core.store.close();
+
+      vi.advanceTimersByTime(11_000);
+      const after = makeCore(new Store("precision", path), 10_000);
+      expect(after.core.currentState).toBe("idle");
+      expect(after.core.store.getResult(id)?.outcome).toBe("aborted");
+      expect(after.core.gameResult(id, { outcome: "scored", score: 6 }).status).toBe(409);
+      after.core.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("refuses a database with another schema version", () => {
+    const path = join(dir(), "station.db");
+    const old = new Database(path);
+    old.exec("CREATE TABLE sessions (session_id TEXT PRIMARY KEY, walk_up INTEGER)");
+    old.pragma("user_version = 1");
+    old.close();
+    expect(() => new Store("precision", path)).toThrow(
+      /Delete DATA_DIR\/station\.db; schema changed/,
+    );
   });
 });

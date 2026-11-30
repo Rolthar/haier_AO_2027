@@ -10,7 +10,8 @@
         "too_slow",
         "cap",
         "too_early",
-        "missed"
+        "missed",
+        "fault"
       ]
     },
     "score": {

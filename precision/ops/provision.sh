@@ -52,7 +52,9 @@ chmod 600 /etc/haier/precision.env /etc/haier/precision-game.env
 echo "== udev rule for /dev/plasma"
 install -m 644 "${HERE}/99-plasma.rules" /etc/udev/rules.d/99-plasma.rules
 udevadm control --reload-rules
+# tty for the /dev/plasma link, usb for the autosuspend setting.
 udevadm trigger --subsystem-match=tty
+udevadm trigger --subsystem-match=usb
 
 echo "== Station server and game services"
 install -m 644 "${HERE}/precision-station.service" /etc/systemd/system/precision-station.service
@@ -79,6 +81,11 @@ systemctl --user restart precision-kiosk.service &
 EOF
 chown "${APP_USER}:${APP_USER}" "${home}/.config/labwc/autostart"
 loginctl enable-linger "${APP_USER}"
+# When re-provisioning, the user's systemd must reread the kiosk unit.
+uid="$(id -u "${APP_USER}")"
+if [[ -S "/run/user/${uid}/bus" ]]; then
+  sudo -u "${APP_USER}" XDG_RUNTIME_DIR="/run/user/${uid}" systemctl --user daemon-reload
+fi
 
 echo "== Desktop auto-login, no blanking"
 raspi-config nonint do_boot_behaviour B4

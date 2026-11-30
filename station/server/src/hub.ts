@@ -1,7 +1,7 @@
 /**
- * The WebSocket hub for ambassador iPads and display pages, on `/ws`.
+ * The WebSocket hub for ambassador iPads, on `/ws`.
  *
- * Every client sends `hello` first. The hub answers `welcome`, then sends a `station.snapshot`
+ * Every client sends `hello` first. The hub then sends a `station.snapshot` (settings included)
  * on connect and on every change. The game does not connect here: it uses the HTTP game API.
  */
 import {
@@ -52,21 +52,15 @@ export class Hub {
     return n;
   }
 
-  /** Sends a fresh snapshot to every client, once per tick at most. */
+  /** Sends a fresh snapshot to every client that has said hello, once per tick at most. */
   queueSnapshot(): void {
     if (this.snapshotQueued) return;
     this.snapshotQueued = true;
     queueMicrotask(() => {
       this.snapshotQueued = false;
-      this.broadcast(this.snapshotMessage(), ["ambassador", "display"]);
+      const text = JSON.stringify(this.snapshotMessage());
+      for (const client of this.clients) if (client.role) this.sendText(client, text);
     });
-  }
-
-  broadcast(message: ServerMessage, roles: readonly ClientRole[]): void {
-    const text = JSON.stringify(message);
-    for (const client of this.clients) {
-      if (client.role && roles.includes(client.role)) this.sendText(client, text);
-    }
   }
 
   accept(socket: WebSocket): void {
@@ -82,7 +76,17 @@ export class Hub {
     this.log.info({ client: client.id, role: client.role }, "client disconnected");
   }
 
+  /** Never throws: a failing command is answered with an `internal` error, not a crash. */
   private onMessage(client: Client, text: string): void {
+    try {
+      this.handle(client, text);
+    } catch (err) {
+      this.log.error({ err, client: client.id }, "message handler failed");
+      this.sendError(client, replyToOf(text), "internal", "The station could not do that.");
+    }
+  }
+
+  private handle(client: Client, text: string): void {
     client.lastSeen = Date.now();
     const parsed = parseMessage(text, "client");
     if (!parsed.ok) {
@@ -106,7 +110,7 @@ export class Hub {
       this.onHello(client, message);
       return;
     }
-    if (client.role === "ambassador") this.onAmbassador(client, message);
+    this.onAmbassador(client, message);
   }
 
   private onHello(client: Client, hello: ClientMessage & { type: "hello" }): void {
@@ -118,17 +122,6 @@ export class Hub {
     }
     client.role = hello.role;
     this.log.info({ client: client.id, role: hello.role, build: hello.build }, "client connected");
-    const { version, settings } = this.core.settings;
-    this.send(
-      client,
-      serverMessage("welcome", {
-        station: this.core.station,
-        settingsVersion: version,
-        settings,
-        leaderboard: this.core.leaderboardToday(),
-        session: this.core.currentSession,
-      }),
-    );
     this.send(client, this.snapshotMessage());
   }
 
@@ -147,7 +140,7 @@ export class Hub {
       case "game.replay":
         result = this.core.replay();
         break;
-      case "settings.update":
+      case "settings.set":
         result = this.core.updateSettings(message.settings);
         break;
       default:

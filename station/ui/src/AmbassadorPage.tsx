@@ -34,27 +34,33 @@ export function outcomeText(station: StationId, result: LastResult): string {
       return "Too early!";
     case "missed":
       return "Missed";
+    case "fault":
+      return station === "precision" ? "LED controller disconnected" : "The game could not run";
     case "aborted":
       return "Aborted";
   }
 }
 
-function HealthChips({ station, health }: { station: StationId; health: Snapshot["health"] }) {
+function HealthChips({ health }: { health: Snapshot["health"] }) {
+  // Button and LED chips appear only when the game reports them (Precision).
   const chips: [string, boolean | null][] = [
-    [station === "precision" ? "TV screen" : "Game", health.gameConnected],
-    [station === "precision" ? "Button and lights" : "Dance pad", health.inputConnected],
+    ["Game", health.gameConnected],
+    ["Button", health.button],
+    ["LED controller", health.plasma],
     ["Cloud", health.cloudReachable],
   ];
   return (
     <ul className="hpl-chips">
-      {chips.map(([label, ok]) => (
-        <li
-          key={label}
-          className={`hpl-chip ${ok === null ? "is-unknown" : ok ? "is-ok" : "is-bad"}`}
-        >
-          {label}
-        </li>
-      ))}
+      {chips
+        .filter(([, ok]) => ok !== null)
+        .map(([label, ok]) => (
+          <li
+            key={label}
+            className={`hpl-chip ${ok === null ? "is-unknown" : ok ? "is-ok" : "is-bad"}`}
+          >
+            {label}
+          </li>
+        ))}
     </ul>
   );
 }
@@ -65,16 +71,15 @@ function LiveState({ snapshot }: { snapshot: Snapshot }) {
   let headline: string = state === "idle" ? "Enter the next player" : STATE_LABELS[state];
   let detail: string | null = null;
   if (state === "ready" && name) headline = `Next up: ${name}`;
-  if (state === "countdown" && name) {
+  if (state === "waiting" && name) {
     headline = `${name} is up`;
     detail = snapshot.health.gameConnected
       ? "Waiting for the game to start…"
       : "The game is not responding. Abort if it does not start.";
   }
   if (state === "playing" && name) headline = `${name} is playing`;
-  if ((state === "result" || state === "leaderboard" || state === "idle") && lastResult) {
-    if (state !== "idle") headline = lastResult.displayName;
-    detail = `${state === "idle" ? `Last: ${lastResult.displayName}, ` : ""}${outcomeText(station, lastResult)}`;
+  if (state === "idle" && lastResult) {
+    detail = `Last: ${lastResult.displayName}, ${outcomeText(station, lastResult)}`;
   }
   return (
     <section className={`hpl-live hpl-live--${state}`}>
@@ -110,9 +115,9 @@ export function AmbassadorPage({ view }: { view: UseStation }) {
   }
 
   const { state, station } = snapshot;
-  const canSetPlayer = ["idle", "ready", "result", "leaderboard"].includes(state);
-  const canAbort = ["ready", "countdown", "playing"].includes(state) && sessionId !== null;
-  const canReplay = snapshot.replay !== null && ["idle", "result", "leaderboard"].includes(state);
+  const canSetPlayer = state === "idle" || state === "ready";
+  const canAbort = state !== "idle" && sessionId !== null;
+  const canReplay = snapshot.replay !== null && state === "idle";
   const nameError = lastError && lastError.replyTo === nameRequest ? lastError.message : null;
   const otherError =
     lastError && lastError.replyTo !== nameRequest && Date.now() - lastError.at < 8000
@@ -130,7 +135,7 @@ export function AmbassadorPage({ view }: { view: UseStation }) {
       <ConnectionBanner status={view.status} downSince={view.downSince} />
       <header className="hpl-header">
         <span className="hpl-header__title">{STATION_NAMES[station]}</span>
-        <HealthChips station={station} health={snapshot.health} />
+        <HealthChips health={snapshot.health} />
       </header>
 
       {view.clockSynced === false ? (

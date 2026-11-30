@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   GameResultRequestSchema,
+  GameSessionQuerySchema,
   GameSessionResponseSchema,
   gameApiPaths,
-  outcomeHasScore,
 } from "../src/game-api.ts";
+import { outcomeHasScore } from "../src/station-protocol.ts";
 
 describe("game API", () => {
   it("builds the three paths", () => {
@@ -28,7 +29,14 @@ describe("game API", () => {
     expect(GameResultRequestSchema.safeParse({ outcome: "aborted", score: null }).success).toBe(
       false,
     );
+    expect(GameResultRequestSchema.safeParse({ outcome: "fault", score: null }).success).toBe(true);
     expect(GameResultRequestSchema.safeParse({ outcome: "scored", score: -1 }).success).toBe(false);
+  });
+
+  it("takes optional device status in the session query", () => {
+    expect(GameSessionQuerySchema.safeParse({}).success).toBe(true);
+    expect(GameSessionQuerySchema.safeParse({ button: "ok", plasma: "down" }).success).toBe(true);
+    expect(GameSessionQuerySchema.safeParse({ plasma: "maybe" }).success).toBe(false);
   });
 
   it("accepts an empty session with a leaderboard", () => {

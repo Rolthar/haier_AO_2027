@@ -63,7 +63,6 @@ async function start(overrides: Partial<PrecisionSettings> = {}) {
   const amb = await TestClient.open(`${stationUrl.replace(/^http/, "ws")}/ws`);
   clients.push(amb);
   amb.send({ type: "hello", role: "ambassador", station: "precision", build: "test", protocol: 1 });
-  await amb.next("welcome");
   await amb.next("station.snapshot");
 
   const tv = async () => (await (await fetch(`${gameUrl}/state`)).json()) as TvState;
@@ -97,7 +96,11 @@ describe("Precision game against the station server (mock hardware)", () => {
     const launched = nextLine(plasma, "LAUNCH");
     const sessionId = await play("Sam");
     // The game polls, starts the session, and the station moves to playing.
-    await amb.next("station.snapshot", (m) => m.state === "playing" && m.health.gameConnected);
+    const playing = await amb.next(
+      "station.snapshot",
+      (m) => m.state === "playing" && m.health.gameConnected,
+    );
+    expect(playing.health).toMatchObject({ button: true, plasma: true });
     expect((await tv()).phase).toBe("countdown");
     expect((await tv()).player).toBe("Sam");
     expect(await launched).toBe("LAUNCH 20000 150");
@@ -106,7 +109,10 @@ describe("Precision game against the station server (mock hardware)", () => {
     await sleep(90);
     button.press();
 
-    const result = await amb.next("station.snapshot", (m) => m.state === "result");
+    const result = await amb.next(
+      "station.snapshot",
+      (m) => m.state === "idle" && m.lastResult?.sessionId === sessionId,
+    );
     expect(result.lastResult).toMatchObject({
       sessionId,
       displayName: "Sam",
@@ -159,7 +165,7 @@ describe("Precision game against the station server (mock hardware)", () => {
     await sleep(1150);
     expect(plasma.sent.filter((l) => l === "IDLE").length).toBeGreaterThan(idlesBefore);
     button.press(5);
-    const result = await amb.next("station.snapshot", (m) => m.state === "result");
+    const result = await amb.next("station.snapshot", (m) => m.lastResult?.sessionId === sessionId);
     expect(result.lastResult).toMatchObject({ outcome: "too_early", score: null, rank: null });
     expect(station.store.getResult(sessionId)?.outcome).toBe("too_early");
     expect(result.leaderboard.today).toEqual([]);
@@ -168,8 +174,22 @@ describe("Precision game against the station server (mock hardware)", () => {
   it("calls a game with no press missed", async () => {
     const { amb, play } = await start();
     await play("Kim");
-    const result = await amb.next("station.snapshot", (m) => m.state === "result", 3000);
+    const result = await amb.next("station.snapshot", (m) => m.lastResult !== null, 3000);
     expect(result.lastResult?.outcome).toBe("missed");
+  });
+
+  it("reports a fault when the LED controller is missing at launch", async () => {
+    const { plasma, amb, play } = await start();
+    const sessionId = await play("Max");
+    await amb.next("station.snapshot", (m) => m.state === "playing");
+    plasma.connected = false;
+    const shown = await amb.next(
+      "station.snapshot",
+      (m) => m.lastResult?.sessionId === sessionId && m.health.plasma === false,
+      3000,
+    );
+    expect(shown.lastResult).toMatchObject({ outcome: "fault", score: null, rank: null });
+    expect(shown.state).toBe("idle");
   });
 
   it("stops the run when the docent aborts, and posts nothing", async () => {

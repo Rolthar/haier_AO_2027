@@ -8,7 +8,7 @@ import {
   GameStartResponseSchema,
   gameApiPaths,
 } from "@haier/shared";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createStation, type Station } from "../src/station.ts";
 import { precisionSettings, silentLog } from "./helpers.ts";
 import { TestClient } from "./ws-client.ts";
@@ -25,7 +25,7 @@ afterEach(async () => {
 async function start() {
   station = await createStation({
     station: "precision",
-    defaultSettings: { ...precisionSettings, resultMs: 100, leaderboardMs: 100 },
+    defaultSettings: precisionSettings,
     config: { port: 0, host: "127.0.0.1", dataDir: ":memory:", cloudUrl: null },
     staticRoots: [],
     logger: silentLog,
@@ -34,7 +34,6 @@ async function start() {
   const amb = await TestClient.open(`${http.replace(/^http/, "ws")}/ws`);
   clients.push(amb);
   amb.send({ type: "hello", role: "ambassador", station: "precision", build: "test", protocol: 1 });
-  await amb.next("welcome");
   await amb.next("station.snapshot");
 
   const call = async (method: "GET" | "POST", path: string, body?: unknown) => {
@@ -56,7 +55,7 @@ async function start() {
     );
     const id = ready.session?.sessionId as string;
     amb.send({ type: "game.play", sessionId: id });
-    await amb.next("station.snapshot", (m) => m.state === "countdown");
+    await amb.next("station.snapshot", (m) => m.state === "waiting");
     return id;
   };
   return { http, amb, call, queueAndPlay, station };
@@ -80,7 +79,10 @@ describe("game API", () => {
 
     const started = await call("POST", gameApiPaths.start(id));
     expect(started.status).toBe(200);
-    expect(GameStartResponseSchema.parse(started.body)).toEqual({ ok: true });
+    expect(GameStartResponseSchema.parse(started.body)).toEqual({
+      ok: true,
+      alreadyStarted: false,
+    });
     await amb.next("station.snapshot", (m) => m.state === "playing" && m.health.gameConnected);
 
     const result = await call("POST", gameApiPaths.result(id), { outcome: "scored", score: 4.7 });
@@ -91,7 +93,10 @@ describe("game API", () => {
       expect.objectContaining({ rank: 1, displayName: "Sam", score: 4.7, entryId: reply.entryId }),
     ]);
 
-    const snap = await amb.next("station.snapshot", (m) => m.state === "result");
+    const snap = await amb.next(
+      "station.snapshot",
+      (m) => m.state === "idle" && m.lastResult?.sessionId === id,
+    );
     expect(snap.lastResult).toMatchObject({ sessionId: id, outcome: "scored", rank: 1 });
     expect(snap.leaderboard.today).toHaveLength(1);
 
@@ -152,6 +157,26 @@ describe("game API", () => {
       remoteAddress: "127.0.0.1",
     });
     expect(local.statusCode).toBe(200);
+  });
+
+  it("passes the game's device status to the iPad", async () => {
+    const { amb, call } = await start();
+    await call("GET", `${gameApiPaths.session}?button=ok&plasma=down`);
+    const snap = await amb.next("station.snapshot", (m) => m.health.plasma === false);
+    expect(snap.health).toMatchObject({ gameConnected: true, button: true, plasma: false });
+    expect((await call("GET", `${gameApiPaths.session}?plasma=maybe`)).status).toBe(400);
+  });
+
+  it("answers a failing command with an internal error and keeps running", async () => {
+    const { amb, station } = await start();
+    vi.spyOn(station.core, "setPlayer").mockImplementation(() => {
+      throw new Error("boom");
+    });
+    const id = amb.send({ type: "player.set", displayName: "Sam" });
+    const error = await amb.next("error");
+    expect(error).toMatchObject({ code: "internal", replyTo: id });
+    amb.send({ type: "game.replay" });
+    expect((await amb.next("error")).code).toBe("invalid_state");
   });
 
   it("reports gameConnected and clockSynced on /health", async () => {
