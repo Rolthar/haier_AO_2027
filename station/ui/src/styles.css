@@ -132,14 +132,9 @@ input {
   border-left-color: var(--hpl-gold);
 }
 
-.hpl-live--countdown,
+.hpl-live--waiting,
 .hpl-live--playing {
   border-left-color: var(--hpl-play);
-}
-
-.hpl-live--result,
-.hpl-live--leaderboard {
-  border-left-color: var(--hpl-accent);
 }
 
 .hpl-live__state {

@@ -67,7 +67,7 @@ export function SettingsPage({ view }: { view: UseStation }) {
     }
     setProblem(null);
     setSavedVersion(current.version);
-    setRequest(view.send({ type: "settings.update", settings: parsed.data }));
+    setRequest(view.send({ type: "settings.set", settings: parsed.data }));
   };
 
   const saved = savedVersion !== null && current.version > savedVersion && !problem;

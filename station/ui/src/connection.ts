@@ -1,6 +1,6 @@
 /**
  * The station WebSocket client, without React. It learns the station id from `/health`, sends
- * `hello`, keeps the latest welcome, snapshot and settings, answers pings, and reconnects:
+ * `hello`, keeps the latest snapshot (settings included), answers pings, and reconnects:
  *
  * - with backoff (0.5 s doubling to 5 s) after the socket closes, or if it has not opened
  *   within 5 s (the `/health` check before it times out after 3 s);
@@ -221,22 +221,17 @@ export class StationConnection {
     if (!parsed.ok) return;
     const m = parsed.message;
     switch (m.type) {
-      case "welcome":
+      case "station.snapshot": {
+        const { v: _v, id: _id, type: _type, ...snapshot } = m;
         this.backoff = MIN_BACKOFF_MS;
         this.update({
           station,
-          settings: { version: m.settingsVersion, settings: m.settings },
+          snapshot,
+          settings: { version: snapshot.settingsVersion, settings: snapshot.settings },
         });
         this.setStatus("open");
         break;
-      case "station.snapshot": {
-        const { v: _v, id: _id, type: _type, ...snapshot } = m;
-        this.update({ snapshot });
-        break;
       }
-      case "settings.update":
-        this.update({ settings: { version: m.settingsVersion, settings: m.settings } });
-        break;
       case "error":
         this.update({
           lastError: { code: m.code, message: m.message, replyTo: m.replyTo, at: Date.now() },
