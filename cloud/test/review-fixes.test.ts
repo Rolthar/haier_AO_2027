@@ -206,7 +206,9 @@ describe("production misconfiguration", () => {
         "SMS_PROVIDER must be clicksend",
         "STORAGE_DRIVER must be vercel-blob",
         "BLOB_READ_WRITE_TOKEN is required",
-        "BETTER_AUTH_SECRET is required",
+        "BETTER_AUTH_SECRET must be at least 32 characters",
+        "UPLOAD_SIGNING_SECRET must be at least 32 characters",
+        "APP_BASE_URL must be set to the https:// admin origin",
         "CRON_SECRET is required",
       ]),
     );
@@ -221,7 +223,9 @@ describe("production misconfiguration", () => {
       CLICKSEND_FROM: "+61400000000",
       STORAGE_DRIVER: "vercel-blob",
       BLOB_READ_WRITE_TOKEN: "vercel_blob_rw_x",
-      BETTER_AUTH_SECRET: "s",
+      BETTER_AUTH_SECRET: "b".repeat(32),
+      UPLOAD_SIGNING_SECRET: "u".repeat(32),
+      APP_BASE_URL: "https://admin.example.com.au",
       CRON_SECRET: "c",
     });
     expect(productionConfigProblems(good)).toEqual([]);

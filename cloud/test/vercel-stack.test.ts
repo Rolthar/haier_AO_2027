@@ -82,15 +82,10 @@ describe("upload route", () => {
     expect(await ctx.storage.getObject(upload.path)).toEqual(file);
   });
 
-  it("accepts the device's bearer token instead of the signature", async () => {
+  it("the signed URL is the only way in: a device bearer token alone is refused", async () => {
     const { device, file, upload } = await registered();
     const bare = upload.signedUrl.split("?")[0] ?? "";
-    expect((await put(bare, file, { Authorization: `Bearer ${device.token}` })).status).toBe(200);
-    const other = await makeDevice(db.sql, "photo");
-    const { upload: second, file: f2 } = await registered();
-    const bare2 = second.signedUrl.split("?")[0] ?? "";
-    // Another device's token can't upload this photo.
-    expect((await put(bare2, f2, { Authorization: `Bearer ${other.token}` })).status).toBe(404);
+    expect((await put(bare, file, { Authorization: `Bearer ${device.token}` })).status).toBe(401);
   });
 
   it("refuses a missing, tampered, wrong-photo or expired signature", async () => {
@@ -110,29 +105,39 @@ describe("upload route", () => {
     ctx.clock.advance(-(2 * 60 * 60 + 1));
   });
 
-  it("refuses a body larger than the registered size", async () => {
+  it("refuses with 400 (so the Pi registers again) a file of the wrong size or hash", async () => {
     const { file, upload } = await registered();
     const bigger = new Uint8Array(file.byteLength + 1);
-    const response = await put(upload.signedUrl, bigger);
-    expect(response.status).toBe(413);
+    const smaller = file.slice(0, file.byteLength - 1);
+    const wrongHash = new Uint8Array(file);
+    wrongHash[10] = (wrongHash[10] ?? 0) ^ 0xff;
+    for (const body of [bigger, smaller, wrongHash]) {
+      const response = await put(upload.signedUrl, body);
+      expect(response.status).toBe(400);
+      // The Pi reads a 400 mentioning "Duplicate" or "already exists" as success: never say so.
+      expect(await response.text()).not.toMatch(/Duplicate|already exists/);
+    }
     expect(await ctx.storage.getObject(upload.path)).toBeNull();
+    expect((await put(upload.signedUrl, file)).status).toBe(200);
   });
 
-  it("never overwrites: a repeat PUT is fine, a different file doesn't replace the first", async () => {
+  it("never overwrites: a repeat PUT is fine, a different file is refused", async () => {
     const { file, upload } = await registered();
     expect((await put(upload.signedUrl, file)).status).toBe(200);
+    const repeat = await put(upload.signedUrl, file);
+    expect(repeat.status).toBe(200);
+    expect(await repeat.json()).toMatchObject({ stored: "exists" });
     const other = fakeJpeg("other").slice(0, file.byteLength);
-    const second = await put(upload.signedUrl, other);
-    expect(second.status).toBe(200);
-    expect(await second.json()).toMatchObject({ stored: "exists" });
+    expect((await put(upload.signedUrl, other)).status).toBe(400);
     expect(await ctx.storage.getObject(upload.path)).toEqual(file);
   });
 
-  it("complete rejects a wrong hash, deletes the file, and the Pi can upload again", async () => {
+  it("complete still rejects a bad stored file, deletes it, and the Pi can upload again", async () => {
     const { device, file, req, upload } = await registered();
     const wrong = new Uint8Array(file);
     wrong[10] = (wrong[10] ?? 0) ^ 0xff;
-    expect((await put(upload.signedUrl, wrong)).status).toBe(200);
+    // A file damaged in storage (the upload route itself would refuse it).
+    await ctx.storage.putObject(upload.path, wrong);
     await expect(
       completePhoto(ctx, device, req.photoId, { sha256: req.sha256, bytes: req.bytes }),
     ).rejects.toThrow(/upload it again/);
@@ -211,9 +216,25 @@ describe("Sydney region check", () => {
   it("accepts a Neon host in ap-southeast-2 and refuses any other", () => {
     expect(databaseRegionProblem(sydney)).toBeNull();
     expect(
-      databaseRegionProblem("postgres://u:p@ep-x-pooler.us-east-1.aws.neon.tech/neondb"),
-    ).toMatch(/Sydney/);
-    expect(databaseRegionProblem("not a url")).toMatch(/valid URL/);
+      databaseRegionProblem(
+        "postgresql://u:p@ep-cool-name-a1b2c3d4.ap-southeast-2.aws.neon.tech:5432/db",
+      ),
+    ).toBeNull();
+    for (const bad of [
+      "postgres://u:p@ep-x-pooler.us-east-1.aws.neon.tech/neondb",
+      "postgres://u:p@ap-southeast-2.evil.example.com/db",
+      "postgres://u:p@ep-ap-southeast-2-x.us-east-1.aws.neon.tech/db",
+      "postgres://u:p@x.ap-southeast-2.aws.neon.tech.evil.example.com/db",
+      "postgres://u:p@user@evil.example.com/ep-x.ap-southeast-2.aws.neon.tech",
+    ]) {
+      expect(databaseRegionProblem(bad), bad).toMatch(/Sydney/);
+    }
+    expect(
+      databaseRegionProblem(
+        "postgres://u:p@ep-a.ap-southeast-2.aws.neon.tech:5432,evil.example.com:5432/db",
+      ),
+    ).toMatch(/single host/);
+    expect(databaseRegionProblem("not a url")).toMatch(/postgres:\/\//);
     expect(databaseRegionProblem(undefined)).toMatch(/not set/);
   });
 

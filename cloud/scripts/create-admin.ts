@@ -6,8 +6,10 @@
  * ADMIN_PASSWORD, or a random one is made and printed once. The person sets up their
  * authenticator app on first sign-in. An existing login only gets its role updated.
  *
- * Needs DATABASE_URL, BETTER_AUTH_SECRET and APP_BASE_URL (for production, `vercel env pull`
- * them into cloud/.env.local first).
+ * Needs DATABASE_URL, BETTER_AUTH_SECRET and APP_BASE_URL. For production, pass them inline on
+ * the command line (never write production secrets into .env.local or a file on a laptop):
+ *   DATABASE_URL='…' BETTER_AUTH_SECRET='…' APP_BASE_URL=https://admin.<domain> \
+ *     pnpm --filter @haier/cloud admin:create -- --email you@example.com
  */
 import { parseArgs } from "node:util";
 import { createAdminAccount } from "../src/lib/admin/accounts.ts";

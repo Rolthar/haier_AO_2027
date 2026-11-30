@@ -165,7 +165,7 @@ export async function putToUploadUrl(ctx: TestContext, signedUrl: string, data: 
   ) {
     throw new Error("upload URL signature did not verify");
   }
-  return receiveUpload(ctx, photoId, { kind: "signed" }, bodyOf(data), String(data.byteLength));
+  return receiveUpload(ctx, photoId, bodyOf(data), String(data.byteLength));
 }
 
 export function registerRequest(

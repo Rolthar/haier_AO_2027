@@ -25,8 +25,10 @@ export interface AppConfig {
   /** Vercel Blob read-write token for the private store (set by the Vercel integration). */
   blobReadWriteToken: string | undefined;
 
-  /** Better Auth's secret (admin sessions), also the key the photo upload URLs are signed with. */
+  /** Better Auth's secret: admin sessions and the encrypted two-factor secrets. */
   betterAuthSecret: string | undefined;
+  /** The key the Pi's photo upload URLs are signed with (HMAC). */
+  uploadSigningSecret: string | undefined;
 
   smsProvider: SmsProviderName;
   clicksendUsername: string | undefined;
@@ -105,6 +107,7 @@ export function loadConfig(env: Env = process.env): AppConfig {
     blobReadWriteToken: blankToUndefined(env.BLOB_READ_WRITE_TOKEN),
 
     betterAuthSecret: blankToUndefined(env.BETTER_AUTH_SECRET),
+    uploadSigningSecret: blankToUndefined(env.UPLOAD_SIGNING_SECRET),
 
     smsProvider,
     clicksendUsername: blankToUndefined(env.CLICKSEND_USERNAME),
@@ -157,25 +160,35 @@ export function adminDevBypassActive(config: AppConfig): boolean {
 
 /** The key photo upload URLs are signed with. Development falls back to a fixed key. */
 export function uploadSigningSecret(config: AppConfig): string {
-  if (config.betterAuthSecret) return `photo-upload-url:${config.betterAuthSecret}`;
-  if (config.nodeEnv === "production") throw new Error("BETTER_AUTH_SECRET is not set");
-  return "photo-upload-url:dev-only";
+  if (config.uploadSigningSecret) return config.uploadSigningSecret;
+  if (config.nodeEnv === "production") throw new Error("UPLOAD_SIGNING_SECRET is not set");
+  return "dev-only-upload-signing-secret";
 }
+
+/** Secrets must be long enough to resist guessing: `openssl rand -base64 32` gives 44. */
+export const SECRET_MIN_LENGTH = 32;
 
 /** The Neon project must be in AWS Sydney; its host names the region. */
 export const REQUIRED_DB_REGION = "ap-southeast-2";
 
+/** A Neon endpoint in AWS Sydney, pooled or direct, e.g. `ep-x-123-pooler.ap-southeast-2.aws.neon.tech`. */
+const NEON_SYDNEY_HOST = /^[a-z0-9-]+(-pooler)?\.ap-southeast-2\.aws\.neon\.tech$/;
+
+/**
+ * The database must be Neon in Sydney. The host is read from the raw URL (the `postgres` driver
+ * accepts several comma-separated hosts, which are refused), then matched exactly, so a name
+ * that merely contains the region (`ap-southeast-2.evil.example.com`) doesn't pass.
+ */
 export function databaseRegionProblem(databaseUrl: string | undefined): string | null {
   if (!databaseUrl) return "DATABASE_URL is not set";
-  let host: string;
-  try {
-    host = new URL(databaseUrl).hostname;
-  } catch {
-    return "DATABASE_URL is not a valid URL";
-  }
-  return host.includes(REQUIRED_DB_REGION)
+  const authority = /^postgres(?:ql)?:\/\/([^/?#]*)/i.exec(databaseUrl)?.[1];
+  if (authority === undefined) return "DATABASE_URL is not a postgres:// URL";
+  const hostPort = authority.slice(authority.lastIndexOf("@") + 1);
+  if (hostPort.includes(",")) return "DATABASE_URL must name a single host";
+  const host = hostPort.replace(/:\d+$/, "").toLowerCase();
+  return NEON_SYDNEY_HOST.test(host)
     ? null
-    : `DATABASE_URL must point at a database in Sydney (${REQUIRED_DB_REGION}), not ${host}`;
+    : `DATABASE_URL must point at a Neon database in Sydney (${REQUIRED_DB_REGION}), not ${host}`;
 }
 
 /**
@@ -194,7 +207,15 @@ export function productionConfigProblems(config: AppConfig): string[] {
   }
   if (config.storageDriver !== "vercel-blob") problems.push("STORAGE_DRIVER must be vercel-blob");
   if (!config.blobReadWriteToken) problems.push("BLOB_READ_WRITE_TOKEN is required");
-  if (!config.betterAuthSecret) problems.push("BETTER_AUTH_SECRET is required");
+  if ((config.betterAuthSecret ?? "").length < SECRET_MIN_LENGTH) {
+    problems.push(`BETTER_AUTH_SECRET must be at least ${SECRET_MIN_LENGTH} characters`);
+  }
+  if ((config.uploadSigningSecret ?? "").length < SECRET_MIN_LENGTH) {
+    problems.push(`UPLOAD_SIGNING_SECRET must be at least ${SECRET_MIN_LENGTH} characters`);
+  }
+  if (!config.appBaseUrl.startsWith("https://")) {
+    problems.push("APP_BASE_URL must be set to the https:// admin origin");
+  }
   if (!config.cronSecret) problems.push("CRON_SECRET is required");
   return problems;
 }

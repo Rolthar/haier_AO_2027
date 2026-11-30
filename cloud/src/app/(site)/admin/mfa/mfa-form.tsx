@@ -55,11 +55,12 @@ export function MfaVerifyForm() {
   );
 }
 
-type Enrolment = { qr: string; uri: string; backupCodes: string[] };
+type Enrolment = { qr: string; uri: string };
 
 /**
  * First sign-in: confirm the password, scan the QR code into an authenticator app, then enter a
- * code to switch two-factor on. Backup codes are shown once.
+ * code to switch two-factor on. There are no backup codes: a lost phone is fixed by an admin's
+ * "Reset two-step".
  */
 export function MfaSetupForm() {
   const router = useRouter();
@@ -81,7 +82,6 @@ export function MfaSetupForm() {
     setEnrolment({
       uri: data.totpURI,
       qr: await QRCode.toDataURL(data.totpURI, { margin: 1, width: 220 }),
-      backupCodes: data.backupCodes,
     });
   }
 
@@ -129,9 +129,8 @@ export function MfaSetupForm() {
         <code style={{ wordBreak: "break-all" }}>{enrolment.uri}</code>
       </details>
       <p className="muted">
-        Backup codes (each works once if you lose your phone). Keep them somewhere safe:
+        Lost your phone later? Ask a Rootech admin to reset two-step, then set it up again.
       </p>
-      <code className="token">{enrolment.backupCodes.join("  ")}</code>
       <CodeInput />
       <button type="submit" disabled={busy}>
         {busy ? "Checking…" : "Turn on and continue"}

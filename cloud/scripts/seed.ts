@@ -28,7 +28,8 @@ if (!url) {
 }
 // Dev tokens are well known: never put them in a real database by accident.
 const host = new URL(url).hostname;
-if (!["localhost", "127.0.0.1", "::1"].includes(host) && process.env.SEED_ALLOW_REMOTE !== "1") {
+// URL.hostname keeps the brackets on IPv6: postgres://[::1]:5432/haier gives "[::1]".
+if (!["localhost", "127.0.0.1", "[::1]"].includes(host) && process.env.SEED_ALLOW_REMOTE !== "1") {
   console.error(
     `db:seed only runs against a local database, not ${host} (SEED_ALLOW_REMOTE=1 to override)`,
   );

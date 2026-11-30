@@ -47,8 +47,8 @@ pnpm --filter @haier/cloud dev              # http://localhost:3000/admin
 ```
 
 Photos go to the local storage fake (`.data/storage`); nothing calls Vercel. `/admin` opens
-through the dev bypass. To try the real login locally instead, set `BETTER_AUTH_SECRET` in
-`.env.local` and create a login:
+through the dev bypass. To try the real login locally instead, set a local-only
+`BETTER_AUTH_SECRET` in `.env.local` and create a login:
 `ADMIN_PASSWORD='a long password' pnpm --filter @haier/cloud admin:create -- --email you@example.com`.
 
 `next dev` narrows Turbopack's root to `cloud/` (plus `shared/`, `tennis-wrapper/` and the root
@@ -128,7 +128,8 @@ laptop with this repo checked out (`pnpm install` done).
 2. **Database: Neon.** Project > Storage > Create Database > **Neon** (Vercel Marketplace).
    Region: **AWS Asia Pacific (Sydney), `aws-ap-southeast-2`**. Connect it to the project for
    Production and Preview. The integration sets `DATABASE_URL` (the pooled host). Production
-   refuses to serve unless that host contains `ap-southeast-2`.
+   refuses to serve unless it is a single Neon host in Sydney
+   (`<endpoint>[-pooler].ap-southeast-2.aws.neon.tech`).
 3. **Photos: Vercel Blob.** Project > Storage > Create Database > **Blob**. Access: **Private**.
    Region: **Sydney (`syd1`)**. **Neither can be changed after the store is created**: a public
    store or another region means making a new store. Connect it to the project; the integration
@@ -136,6 +137,8 @@ laptop with this repo checked out (`pnpm install` done).
 4. **Environment variables** (Project > Settings > Environment Variables, Production):
    - `STORAGE_DRIVER=vercel-blob`
    - `BETTER_AUTH_SECRET`: `openssl rand -base64 32`
+   - `UPLOAD_SIGNING_SECRET`: another `openssl rand -base64 32` (a different value)
+   - `NEXT_TELEMETRY_DISABLED=1`
    - `APP_BASE_URL=https://admin.<domain>`, `DOWNLOAD_BASE_URL=https://p.<domain>`,
      `PLAY_BASE_URL=https://play.<domain>`, `PRIVACY_POLICY_URL`, `PHOTO_EXPIRES_AT`
    - `SMS_PROVIDER=clicksend`, `CLICKSEND_USERNAME`, `CLICKSEND_API_KEY`, `CLICKSEND_FROM`,
@@ -145,15 +148,15 @@ laptop with this repo checked out (`pnpm install` done).
      `TENNIS_CONSENT_FULL_TEXT`, and `TENNIS_PRIZE_DRAW`/`TENNIS_PRIZE_DRAW_LABEL` if there is a draw
    - Leave `ADMIN_DEV_BYPASS` unset.
    Then Settings > Domains: add `admin.<domain>`, `p.<domain>` and `play.<domain>`, and deploy.
-5. **Migrate.** Copy the database URL (Neon dashboard, or `vercel env pull`) and run, from the
-   repo root:
-   `DATABASE_URL='postgres://…ap-southeast-2…' pnpm --filter @haier/cloud db:migrate`.
+5. **Migrate.** Copy the database URL from the Neon dashboard and pass it inline, from the repo
+   root. Never write production secrets into `.env.local` or any file on the laptop:
+   `DATABASE_URL='postgres://…ap-southeast-2.aws.neon.tech/…' pnpm --filter @haier/cloud db:migrate`.
    `scripts/migrate.ts` is the one way to migrate; it records what ran in `_migrations`.
-6. **Consent texts and the first admin**, same `DATABASE_URL`:
+6. **Consent texts and the first admin**, with the same inline `DATABASE_URL='…'` in front of each:
    - `pnpm --filter @haier/cloud consent:add -- --activation photo --purpose delivery --version <Pi CONSENT_VERSION> --text '<Pi CONSENT_TEXT, exactly>'`
    - `pnpm --filter @haier/cloud consent:add -- --activation tennis --purpose marketing --version <TENNIS_CONSENT_VERSION> --text '<opt-in label>'`
    - `BETTER_AUTH_SECRET='<same as Vercel>' APP_BASE_URL=https://admin.<domain> pnpm --filter @haier/cloud admin:create -- --email <you> --role admin`
-     prints a starting password once (or set `ADMIN_PASSWORD`).
+     prints a starting password once (or set `ADMIN_PASSWORD` inline too).
 7. **Sign in** at `https://admin.<domain>/admin/login`, and scan the QR code into an
    authenticator app (two-step sign in is required for every admin). Then Users: add the other
    admins with a starting password each (give it to them in person or by phone). Have everyone
@@ -168,23 +171,35 @@ laptop with this repo checked out (`pnpm install` done).
    checked against a live account. Also confirm the SMS history search
    (`GET /v3/sms/history?q=custom_string:<ref>`) and what `DUPLICATE_MESSAGE` means.
 10. **Neon Badger's host** must send `frame-ancestors https://play.<domain>` for the tennis game.
+11. **Go-live check: the Blob store.** The app cannot see the store's settings. In the Vercel
+    dashboard (Project > Storage > the Blob store), confirm it shows **Private** and **Sydney
+    (syd1)**. If either is wrong, create a new store and connect that one instead.
 
 **Fail-safe config:** with `NODE_ENV=production`, every route that touches the database or
 providers answers 500 "Server misconfigured: …" (`/api/v1/health` still answers 200) unless
-`DATABASE_URL` is in Sydney, `STORAGE_DRIVER=vercel-blob` with `BLOB_READ_WRITE_TOKEN`,
-`SMS_PROVIDER=clicksend` with its credentials, `BETTER_AUTH_SECRET` and `CRON_SECRET` are set.
+`DATABASE_URL` is a single Neon host in Sydney, `APP_BASE_URL` starts with `https://`,
+`STORAGE_DRIVER=vercel-blob` with `BLOB_READ_WRITE_TOKEN`, `SMS_PROVIDER=clicksend` with its
+credentials, `BETTER_AUTH_SECRET` and `UPLOAD_SIGNING_SECRET` (32+ characters each) and
+`CRON_SECRET` are set.
+
+**Rotating `BETTER_AUTH_SECRET`** signs everyone out and also breaks every stored two-factor
+secret (they are encrypted with it). Either rotate with Better Auth's versioned
+`BETTER_AUTH_SECRETS` (`"2:<new>,1:<old>"`, newest first; old values still decrypt), or change
+the secret and then reset two-step for every admin (Users screen) so they enrol again.
 
 ## How photos move
 
 - **Upload.** Register returns a `SignedUpload` whose URL is our own
-  `PUT /api/v1/device/photos/<id>/upload?exp=…&sig=…` (HMAC with `BETTER_AUTH_SECRET`, 2 hours),
-  so the Pi's contract and code are unchanged and the Blob token never leaves the server. The Pi
-  sends no device token on that PUT; the route also accepts the device's bearer token. The body
-  may not be larger than the registered size (413). It is written with
-  `put(path, body, {access: "private", addRandomSuffix: false, allowOverwrite: false})`; a file
-  that is already there counts as success. `complete` re-checks size and SHA-256 and deletes a
-  bad file so the Pi uploads again. Vercel limits a request body to 4.5 MB; the framed JPEG is
-  about 500 KB.
+  `PUT /api/v1/device/photos/<id>/upload?exp=…&sig=…` (HMAC with `UPLOAD_SIGNING_SECRET`,
+  2 hours), so the Pi's contract and code are unchanged and the Blob token never leaves the
+  server. The Pi sends no device token on that PUT; the signature is the only way in. The body
+  must be exactly the registered file (size and SHA-256) before anything is stored; otherwise
+  the answer is **400**, which makes the Pi register again and re-upload (it reads a 409 as
+  "already stored"). It is then written with
+  `put(path, body, {access: "private", addRandomSuffix: false, allowOverwrite: false})`; since
+  only exact files are stored, one that is already there counts as success. `complete` still
+  re-checks size and SHA-256 and deletes a bad file. Vercel limits a request body to 4.5 MB; the
+  framed JPEG is about 500 KB.
 - **Read.** The download page loads `<token>/image`, which checks the token again and streams the
   private blob with `Cache-Control: private, no-store` and `Referrer-Policy: no-referrer`.
   Revoked, expired, deleted or unknown tokens get 404.
@@ -195,14 +210,20 @@ providers answers 500 "Server misconfigured: …" (`/api/v1/health` still answer
 
 - Better Auth with email and password, no public sign-up (`disableSignUp`), and TOTP two-factor
   (its two-factor plugin). `/admin` needs a session whose user has two-factor on: a first sign-in
-  goes to `/admin/mfa` to enrol an authenticator app (with backup codes); later sign-ins ask for
-  the code before a session exists.
+  goes to `/admin/mfa` to enrol an authenticator app; later sign-ins ask for the code before a
+  session exists. Completing the code check signs that admin out of every other session, so a
+  password-only session elsewhere can't linger. No backup codes: a lost phone is an `admin`'s
+  "Reset two-step" (the plugin's backup-code routes are turned off).
+- Only active admins (on `admin_users`, not disabled) get a session at all
+  (`session.create.before` hook).
+- Rate limits (sign-in and two-factor attempts) are stored in Postgres (`auth_rate_limits`), so
+  they hold across Vercel instances.
 - The allowlist and the roles (`client`, `ops`, `admin`) stay in `admin_users`. Disabling a user
   signs them out everywhere.
 - Admins are made by an `admin` in Users (with a starting password), or by `admin:create`.
   An `admin` can also set a new password (signs them out) and reset two-step for a lost phone.
-- Its tables are `auth_users`, `auth_sessions`, `auth_accounts`, `auth_verifications` and
-  `auth_two_factors` (`migrations/20261202000000_admin_auth.sql`, generated by
+- Its tables are `auth_users`, `auth_sessions`, `auth_accounts`, `auth_verifications`,
+  `auth_two_factors` and `auth_rate_limits` (`migrations/2026120[23]*`, generated by
   `pnpm --filter @haier/cloud auth:schema`; run that again after a Better Auth upgrade).
 - Dev bypass: unchanged. Only with `NODE_ENV=development`, `ADMIN_DEV_BYPASS=1` and no
   `BETTER_AUTH_SECRET`.
