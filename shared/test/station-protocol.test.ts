@@ -152,3 +152,29 @@ describe("settings", () => {
     );
   });
 });
+
+describe("Rally minStepGapMs", () => {
+  const rally = {
+    station: "rally",
+    countdownMs: 3000,
+    resultMs: 6000,
+    leaderboardMs: 10000,
+    eventStartDate: null,
+    panelLockoutMs: 60,
+    rateWindowMs: 2000,
+    startRequiredHz: 2.5,
+    rampHzPerS: 0.125,
+    staminaMs: 1500,
+    maxDurationMs: 90000,
+  };
+
+  it("is optional, so settings stored before it still parse", () => {
+    expect(StationSettingsSchema.safeParse(rally).success).toBe(true);
+    expect(StationSettingsSchema.safeParse({ ...rally, minStepGapMs: 75 }).success).toBe(true);
+  });
+
+  it("is a whole number of ms up to 500", () => {
+    expect(StationSettingsSchema.safeParse({ ...rally, minStepGapMs: 501 }).success).toBe(false);
+    expect(StationSettingsSchema.safeParse({ ...rally, minStepGapMs: 7.5 }).success).toBe(false);
+  });
+});

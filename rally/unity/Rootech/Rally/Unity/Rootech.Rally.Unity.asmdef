@@ -1,0 +1,17 @@
+{
+    "name": "Rootech.Rally.Unity",
+    "rootNamespace": "Rootech.Rally.Unity",
+    "references": [
+        "Rootech.Rally.Core",
+        "Unity.InputSystem"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

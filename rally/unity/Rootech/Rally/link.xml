@@ -1,0 +1,4 @@
+<!-- Keeps the message types from being stripped in IL2CPP builds: Newtonsoft creates them by reflection. -->
+<linker>
+  <assembly fullname="Rootech.Rally.Core" preserve="all" />
+</linker>

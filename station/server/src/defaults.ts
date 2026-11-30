@@ -21,9 +21,10 @@ export const RALLY_DEFAULTS: RallySettings = {
   leaderboardMs: 10_000,
   eventStartDate: null,
   panelLockoutMs: 60,
+  minStepGapMs: 75,
   rateWindowMs: 2000,
-  startRequiredHz: 2,
-  rampHzPerS: 0.05,
+  startRequiredHz: 2.5,
+  rampHzPerS: 0.125,
   staminaMs: 1500,
   maxDurationMs: 90_000,
 };
