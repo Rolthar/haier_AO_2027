@@ -6,7 +6,6 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { getAppContext } from "@/lib/context.ts";
 import { type DownloadView, recordOpen, resolveDownloadToken } from "@/lib/download.ts";
-import { READ_URL_TTL_S } from "@/lib/storage/types.ts";
 import { PhotoActions, RemoveButtons } from "./photo-actions.tsx";
 
 export const dynamic = "force-dynamic";
@@ -104,12 +103,10 @@ export default async function DownloadPage({
   let body: ReactNode;
   if (view.state === "ready") {
     await recordOpen(ctx, view.linkId);
-    const [imageUrl, downloadUrl] = await Promise.all([
-      ctx.storage.createSignedReadUrl(view.storagePath, READ_URL_TTL_S),
-      ctx.storage.createSignedReadUrl(view.storagePath, READ_URL_TTL_S, {
-        downloadName: "haier-performance-lab.jpg",
-      }),
-    ]);
+    // Our own route streams the private file after checking the token again. Relative, so it
+    // works on both `/p/<token>` and the download host's `/<token>`.
+    const imageUrl = `${token}/image`;
+    const downloadUrl = `${token}/image?download=1`;
     body = (
       <>
         <div className="card">

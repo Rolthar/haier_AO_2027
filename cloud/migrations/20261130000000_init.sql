@@ -1,7 +1,6 @@
 -- Haier Performance Lab cloud schema (docs/PLAN.md, "Data model").
 --
--- The app connects as the database owner through DATABASE_URL. Row level security is turned on
--- for every table with no policies, so Supabase's public API keys (PostgREST) can read nothing.
+-- The app connects through DATABASE_URL (Neon, Sydney); nothing else reads these tables.
 --
 -- Deleting personal data clears the personal fields and sets deleted_at, but keeps the row id,
 -- so a device re-sending an old record can never bring it back.
@@ -171,7 +170,7 @@ create table play_stats (
 );
 create index play_stats_day_idx on play_stats (day);
 
--- Admin users: the email allowlist for Supabase Auth, with a role.
+-- Admin users: the allowlist for the admin login (Better Auth), with a role.
 create table admin_users (
   id uuid primary key default gen_random_uuid(),
   email text not null unique check (email = lower(email)),
@@ -221,15 +220,3 @@ create trigger audit_log_no_update_delete
 create trigger audit_log_no_truncate
   before truncate on audit_log
   for each statement execute function audit_log_insert_only();
-
-alter table devices enable row level security;
-alter table consent_texts enable row level security;
-alter table photos enable row level security;
-alter table download_links enable row level security;
-alter table messages enable row level security;
-alter table photo_commands enable row level security;
-alter table entries enable row level security;
-alter table play_stats enable row level security;
-alter table admin_users enable row level security;
-alter table export_links enable row level security;
-alter table audit_log enable row level security;

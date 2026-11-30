@@ -2,7 +2,6 @@
 import { maskPhone, parsePhone } from "@haier/shared";
 import { audit } from "../audit.ts";
 import type { AppContext } from "../context.ts";
-import { isUniqueViolation } from "../db.ts";
 import { AppError } from "../errors.ts";
 import { SMS_TIME_ZONE, sentToday } from "../sms/outbox.ts";
 import { type AdminRole, type AdminSession, actorOf, isAdminRole } from "./roles.ts";
@@ -406,18 +405,36 @@ export interface AdminUserRow {
   role: AdminRole;
   createdAt: Date;
   disabled: boolean;
+  /** Has a Better Auth login (password). */
+  hasLogin: boolean;
+  twoFactorEnabled: boolean;
 }
 
 export async function listAdminUsers(ctx: AppContext): Promise<AdminUserRow[]> {
   const rows = await ctx.sql<
-    { id: string; email: string; role: AdminRole; created_at: Date; disabled_at: Date | null }[]
-  >`select id, email, role, created_at, disabled_at from admin_users order by email`;
+    {
+      id: string;
+      email: string;
+      role: AdminRole;
+      created_at: Date;
+      disabled_at: Date | null;
+      has_login: boolean;
+      two_factor: boolean | null;
+    }[]
+  >`
+    select a.id, a.email, a.role, a.created_at, a.disabled_at,
+      u.id is not null as has_login, u."twoFactorEnabled" as two_factor
+    from admin_users a left join auth_users u on u.email = a.email
+    order by a.email
+  `;
   return rows.map((r) => ({
     id: r.id,
     email: r.email,
     role: r.role,
     createdAt: r.created_at,
     disabled: r.disabled_at !== null,
+    hasLogin: r.has_login,
+    twoFactorEnabled: r.two_factor === true,
   }));
 }
 
@@ -427,35 +444,6 @@ export async function findAdminRole(ctx: AppContext, email: string): Promise<Adm
     select role from admin_users where email = ${email.trim().toLowerCase()} and disabled_at is null
   `;
   return row && isAdminRole(row.role) ? row.role : null;
-}
-
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-export async function upsertAdminUser(
-  ctx: AppContext,
-  session: AdminSession,
-  emailRaw: string,
-  role: AdminRole,
-): Promise<void> {
-  const email = emailRaw.trim().toLowerCase();
-  if (!EMAIL_PATTERN.test(email)) throw new AppError("bad_request", "Enter a valid email");
-  if (!isAdminRole(role)) throw new AppError("bad_request", "Unknown role");
-  try {
-    await ctx.sql`
-      insert into admin_users (email, role, created_by) values (${email}, ${role}, ${actorOf(session)})
-      on conflict (email) do update set role = excluded.role, disabled_at = null
-    `;
-  } catch (error) {
-    if (isUniqueViolation(error)) throw new AppError("conflict", "User exists");
-    throw error;
-  }
-  await audit(ctx.sql, {
-    actor: actorOf(session),
-    action: "admin_user.upsert",
-    targetType: "admin_user",
-    targetId: email,
-    detail: { role },
-  });
 }
 
 export async function disableAdminUser(
@@ -469,6 +457,10 @@ export async function disableAdminUser(
     returning email
   `;
   if (!row) throw new AppError("not_found", "No such user (or it is you)");
+  // Sign them out everywhere straight away.
+  await ctx.sql`
+    delete from auth_sessions where "userId" in (select id from auth_users where email = ${row.email})
+  `;
   await audit(ctx.sql, {
     actor: actorOf(session),
     action: "admin_user.disable",

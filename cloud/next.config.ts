@@ -47,11 +47,11 @@ const nextConfig: NextConfig = {
         ],
       },
       {
-        // The download page: never indexed, never cached, no referrer to the storage host.
+        // The download page and its image route: never indexed, never cached, no referrer.
         source: "/p/:path*",
         headers: [
           { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" },
-          { key: "Cache-Control", value: "no-store" },
+          { key: "Cache-Control", value: "private, no-store" },
         ],
       },
       {

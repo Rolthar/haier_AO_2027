@@ -74,7 +74,7 @@ How the pieces talk:
 - **Ambassador iPads** open a web page served by their station's own computer. Each station computer has a fixed address on the router, so the iPad always finds it.
 - **The photo iPad** opens a web page served by the photo Pi. It only sends the trigger; the Pi does the upload.
 - **The bench iPads** open the hosted tennis wrapper over the internet, like any website.
-- **Cloud stack:** Vercel hosts the tennis wrapper and the photo service, Supabase stores photos and entries, and Resend sends the photo emails.
+- **Cloud stack:** Vercel hosts the tennis wrapper and the photo service, Neon (Sydney) stores entries, a private Vercel Blob store (Sydney) holds photos, and ClickSend sends the photo SMS. See [PLAN.md](PLAN.md).
 
 ## 1. Precision Game
 
@@ -197,7 +197,7 @@ sequenceDiagram
 - **The iPad is only the remote control.** It collects the email address and sends the trigger to the Pi over the booth Wi-Fi.
 - **Focus and exposure are locked in software,** so every guest's photo looks the same.
 - **Photos are saved on the Pi first, then sent.** If the 5G link drops, photos queue and go out when it returns. A dropout delays an email but does not lose a photo.
-- **The cloud stores the photo and sends the email,** using Supabase for storage and Resend for email.
+- **The cloud stores the photo and sends an SMS with a download link,** using a private Vercel Blob store and ClickSend.
 
 ### Things to know
 

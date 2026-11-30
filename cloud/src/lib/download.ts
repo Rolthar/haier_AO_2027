@@ -9,6 +9,7 @@ import { hashToken } from "./crypto.ts";
 import { AppError } from "./errors.ts";
 import { logError } from "./log.ts";
 import { purgePhoto, type RemoveReason, requestPhotoRemoval } from "./photos.ts";
+import type { StoredObject } from "./storage/types.ts";
 
 export type DownloadView =
   | { state: "not_found" }
@@ -115,4 +116,11 @@ export async function purgeInBackground(ctx: AppContext, photoId: string): Promi
   } catch (error) {
     logError("Photo purge failed; the cleanup cron will retry", error);
   }
+}
+
+/** The photo's file for the image route, only while its link is live; otherwise null. */
+export async function openPhotoImage(ctx: AppContext, token: string): Promise<StoredObject | null> {
+  const view = await resolveDownloadToken(ctx, token);
+  if (view.state !== "ready") return null;
+  return ctx.storage.openObject(view.storagePath);
 }

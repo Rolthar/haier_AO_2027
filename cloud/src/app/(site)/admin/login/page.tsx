@@ -6,8 +6,7 @@ export const dynamic = "force-dynamic";
 export const metadata = { title: "Admin sign in" };
 
 const REASONS: Record<string, string> = {
-  not_allowed: "That account is not on the admin list.",
-  link: "That sign-in link has expired. Ask for a new one.",
+  not_allowed: "That account is not on the admin list, or it has been disabled.",
 };
 
 export default async function LoginPage({
@@ -25,9 +24,8 @@ export default async function LoginPage({
       <h1>Haier Performance Lab admin</h1>
       {check.reason === "not_configured" ? (
         <p className="error">
-          Admin sign-in is not configured. Set NEXT_PUBLIC_SUPABASE_URL and
-          NEXT_PUBLIC_SUPABASE_ANON_KEY, or for local development only, NODE_ENV=development with
-          ADMIN_DEV_BYPASS=1.
+          Admin sign-in is not configured. Set BETTER_AUTH_SECRET, or for local development only,
+          NODE_ENV=development with ADMIN_DEV_BYPASS=1.
         </p>
       ) : (
         <>

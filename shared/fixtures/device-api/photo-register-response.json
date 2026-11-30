@@ -8,7 +8,7 @@
     "updatedAt": "2027-01-20T03:15:11.000Z"
   },
   "upload": {
-    "signedUrl": "https://example.supabase.co/storage/v1/object/upload/sign/photos/019ad3c4-0a11-7d42-8b3e-5c6d7e8f9a0b/web.jpg?token=abc",
+    "signedUrl": "https://admin.example.com/api/v1/device/photos/019ad3c4-0a11-7d42-8b3e-5c6d7e8f9a0b/upload?exp=1768200000&sig=abc",
     "token": "abc",
     "path": "photos/019ad3c4-0a11-7d42-8b3e-5c6d7e8f9a0b/web.jpg",
     "expiresAt": "2027-01-20T05:15:11.000Z"

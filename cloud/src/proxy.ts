@@ -9,9 +9,7 @@
  * - On `/play` (either way), the kiosk headers: no referrer (the URL carries the device token),
  *   no-store, and a CSP that only lets the game origin (TENNIS_GAME_URL) be framed. Read at
  *   request time, so changing TENNIS_GAME_URL needs no rebuild.
- * - On `/admin`, refreshes the Supabase Auth session cookie.
  */
-import { createServerClient } from "@supabase/ssr";
 import { type NextRequest, NextResponse } from "next/server";
 
 function bareHost(base: string | undefined): string | null {
@@ -53,7 +51,7 @@ function withHeaders(response: NextResponse, headers: Record<string, string>): N
   return response;
 }
 
-export async function proxy(request: NextRequest) {
+export function proxy(request: NextRequest) {
   const host = request.headers.get("host");
   const { pathname } = request.nextUrl;
 
@@ -64,7 +62,7 @@ export async function proxy(request: NextRequest) {
     return withHeaders(NextResponse.rewrite(url), {
       "X-Robots-Tag": "noindex, nofollow, noarchive",
       "Referrer-Policy": "no-referrer",
-      "Cache-Control": "no-store",
+      "Cache-Control": "private, no-store",
     });
   }
 
@@ -78,26 +76,6 @@ export async function proxy(request: NextRequest) {
     return withHeaders(NextResponse.next(), playHeaders(process.env.TENNIS_GAME_URL));
   }
 
-  if (pathname.startsWith("/admin")) {
-    const supabaseUrl = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-    if (!supabaseUrl || !anonKey) return NextResponse.next();
-    let response = NextResponse.next({ request });
-    const supabase = createServerClient(supabaseUrl, anonKey, {
-      cookies: {
-        getAll: () => request.cookies.getAll(),
-        setAll(cookiesToSet) {
-          for (const { name, value } of cookiesToSet) request.cookies.set(name, value);
-          response = NextResponse.next({ request });
-          for (const { name, value, options } of cookiesToSet) {
-            response.cookies.set(name, value, options);
-          }
-        },
-      },
-    });
-    await supabase.auth.getUser();
-    return response;
-  }
   return NextResponse.next();
 }
 

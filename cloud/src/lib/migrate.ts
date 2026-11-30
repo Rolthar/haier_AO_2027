@@ -1,6 +1,6 @@
 /**
- * Applies `supabase/migrations/*.sql` in name order, each in its own transaction, and records
- * them in `_migrations`. Use this or `supabase db push`, not both, on the same database.
+ * Applies `cloud/migrations/*.sql` in name order, each in its own transaction, and records them
+ * in `_migrations`. `pnpm --filter @haier/cloud db:migrate` is the one way to migrate.
  */
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
@@ -9,7 +9,7 @@ import type { Sql } from "./db.ts";
 
 export const MIGRATIONS_DIR = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
-  "../../supabase/migrations",
+  "../../migrations",
 );
 
 export async function migrate(sql: Sql, dir = MIGRATIONS_DIR): Promise<string[]> {

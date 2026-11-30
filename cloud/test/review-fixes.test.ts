@@ -204,21 +204,28 @@ describe("production misconfiguration", () => {
     expect(productionConfigProblems(fakes)).toEqual(
       expect.arrayContaining([
         "SMS_PROVIDER must be clicksend",
-        "STORAGE_DRIVER must be supabase",
+        "STORAGE_DRIVER must be vercel-blob",
+        "BLOB_READ_WRITE_TOKEN is required",
+        "BETTER_AUTH_SECRET must be at least 32 characters",
+        "UPLOAD_SIGNING_SECRET must be at least 32 characters",
+        "APP_BASE_URL must be set to the https:// admin origin",
         "CRON_SECRET is required",
       ]),
     );
     expect(() => createContext({ config: fakes, sql: db.sql })).toThrow(/Server misconfigured/);
     const good = loadConfig({
       NODE_ENV: "production",
-      DATABASE_URL: "postgres://x",
+      DATABASE_URL:
+        "postgres://u:p@ep-cool-name-a1b2c3d4-pooler.ap-southeast-2.aws.neon.tech/neondb?sslmode=require",
       SMS_PROVIDER: "clicksend",
       CLICKSEND_USERNAME: "u",
       CLICKSEND_API_KEY: "k",
       CLICKSEND_FROM: "+61400000000",
-      STORAGE_DRIVER: "supabase",
-      SUPABASE_URL: "https://x.supabase.co",
-      SUPABASE_SERVICE_ROLE_KEY: "service",
+      STORAGE_DRIVER: "vercel-blob",
+      BLOB_READ_WRITE_TOKEN: "vercel_blob_rw_x",
+      BETTER_AUTH_SECRET: "b".repeat(32),
+      UPLOAD_SIGNING_SECRET: "u".repeat(32),
+      APP_BASE_URL: "https://admin.example.com.au",
       CRON_SECRET: "c",
     });
     expect(productionConfigProblems(good)).toEqual([]);

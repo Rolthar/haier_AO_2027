@@ -9,8 +9,8 @@ import { ClickSendProvider } from "./sms/clicksend.ts";
 import { FakeSmsProvider } from "./sms/fake.ts";
 import type { SmsProvider } from "./sms/types.ts";
 import { LocalPhotoStorage } from "./storage/local.ts";
-import { SupabasePhotoStorage } from "./storage/supabase.ts";
 import type { PhotoStorage } from "./storage/types.ts";
+import { VercelBlobPhotoStorage } from "./storage/vercel-blob.ts";
 
 export interface AppContext {
   config: AppConfig;
@@ -45,26 +45,14 @@ export function createSmsProvider(
   return new FakeSmsProvider({ log: !env.VITEST && config.nodeEnv === "development" });
 }
 
-export function createStorage(config: AppConfig, now: () => Date): PhotoStorage {
-  if (config.storageDriver === "supabase") {
-    if (!config.supabaseUrl || !config.supabaseServiceRoleKey) {
-      throw new Error(
-        "SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required for Supabase storage",
-      );
+export function createStorage(config: AppConfig): PhotoStorage {
+  if (config.storageDriver === "vercel-blob") {
+    if (!config.blobReadWriteToken) {
+      throw new Error("BLOB_READ_WRITE_TOKEN is required for Vercel Blob storage");
     }
-    return new SupabasePhotoStorage({
-      url: config.supabaseUrl,
-      serviceRoleKey: config.supabaseServiceRoleKey,
-      bucket: config.storageBucket,
-      now,
-    });
+    return new VercelBlobPhotoStorage({ token: config.blobReadWriteToken });
   }
-  return new LocalPhotoStorage({
-    rootDir: config.localStorageDir,
-    secret: config.localStorageSecret,
-    baseUrl: config.appBaseUrl,
-    now,
-  });
+  return new LocalPhotoStorage({ rootDir: config.localStorageDir });
 }
 
 /** Throws a clear error when production would run on the fake SMS provider or local storage. */
@@ -88,7 +76,7 @@ export function createContext(overrides: Partial<AppContext> = {}): AppContext {
     config,
     sql,
     now,
-    storage: overrides.storage ?? createStorage(config, now),
+    storage: overrides.storage ?? createStorage(config),
     sms: overrides.sms ?? createSmsProvider(config),
   };
 }

@@ -1,9 +1,9 @@
 import { listAdminUsers } from "@/lib/admin/queries.ts";
 import { requireAdmin } from "@/lib/admin/session.ts";
 import { getAppContext } from "@/lib/context.ts";
-import { disableUserAction } from "../../actions.ts";
+import { disableUserAction, resetTwoFactorAction } from "../../actions.ts";
 import { when } from "../format.ts";
-import { AddUserForm } from "./add-user-form.tsx";
+import { AddUserForm, SetPasswordForm } from "./add-user-form.tsx";
 
 export const dynamic = "force-dynamic";
 
@@ -14,8 +14,8 @@ export default async function UsersPage() {
     <>
       <h1>Users</h1>
       <p className="muted">
-        The admin allowlist. People sign in with a magic link to this email, then set up an
-        authenticator app (MFA is required).
+        The admin allowlist. People sign in with this email and their password, then set up an
+        authenticator app on first sign-in (two-step sign in is required).
       </p>
       <div className="table-wrap">
         <table>
@@ -23,6 +23,7 @@ export default async function UsersPage() {
             <tr>
               <th>Email</th>
               <th>Role</th>
+              <th>Login</th>
               <th>Added</th>
               <th />
             </tr>
@@ -32,19 +33,39 @@ export default async function UsersPage() {
               <tr key={u.id}>
                 <td>{u.email}</td>
                 <td>{u.role}</td>
+                <td>
+                  {!u.hasLogin ? (
+                    <span className="muted">no password yet</span>
+                  ) : u.twoFactorEnabled ? (
+                    <span className="pill sent">two-step on</span>
+                  ) : (
+                    <span className="pill">two-step not set up</span>
+                  )}
+                </td>
                 <td>{when(u.createdAt)}</td>
                 <td>
                   {u.disabled ? (
                     <span className="pill failed">disabled</span>
                   ) : (
-                    u.email !== session.email && (
-                      <form action={disableUserAction}>
-                        <input type="hidden" name="userId" value={u.id} />
-                        <button type="submit" className="small danger">
-                          Disable
-                        </button>
-                      </form>
-                    )
+                    <div className="stack">
+                      {u.hasLogin && <SetPasswordForm email={u.email} />}
+                      {u.hasLogin && u.twoFactorEnabled && (
+                        <form action={resetTwoFactorAction}>
+                          <input type="hidden" name="email" value={u.email} />
+                          <button type="submit" className="small secondary">
+                            Reset two-step (lost phone)
+                          </button>
+                        </form>
+                      )}
+                      {u.email !== session.email && (
+                        <form action={disableUserAction}>
+                          <input type="hidden" name="userId" value={u.id} />
+                          <button type="submit" className="small danger">
+                            Disable
+                          </button>
+                        </form>
+                      )}
+                    </div>
                   )}
                 </td>
               </tr>

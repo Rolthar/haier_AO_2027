@@ -51,8 +51,7 @@ describe("download page token states", () => {
     expect(view).toMatchObject({ state: "ready", photoId: req.photoId });
     if (view.state !== "ready") throw new Error("not ready");
     expect(view.expiresAt.toISOString()).toBe("2027-02-28T12:59:59.000Z");
-    const url = await ctx.storage.createSignedReadUrl(view.storagePath, 300);
-    expect(url).toMatch(/^http:\/\/localhost:3000\/api\/dev\/storage\/read\/photos\//);
+    expect(view.storagePath).toMatch(/^photos\/2027-01-20\/[0-9a-f-]{36}\.jpg$/);
   });
 
   it("revoked after Fix number", async () => {

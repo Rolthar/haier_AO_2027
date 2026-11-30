@@ -9,8 +9,8 @@ export interface CreateSqlOptions {
 }
 
 /**
- * Opens a pool on `DATABASE_URL`. `prepare: false` keeps it working through Supabase's
- * transaction pooler (port 6543) as well as a direct connection.
+ * Opens a pool on `DATABASE_URL`. `prepare: false` keeps it working through Neon's pooled
+ * (PgBouncer, transaction mode) host as well as a direct connection.
  */
 export function createSql(url: string, options: CreateSqlOptions = {}): Sql {
   return postgres(url, {
