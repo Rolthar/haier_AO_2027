@@ -17,7 +17,6 @@ import { DEFAULT_SETTINGS } from "./defaults.ts";
 import { registerGameRoutes } from "./game-routes.ts";
 import { CloudHeartbeat } from "./heartbeat.ts";
 import { Hub } from "./hub.ts";
-import { serverMessage } from "./messages.ts";
 import { Store } from "./store.ts";
 import { systemdNotifier } from "./systemd.ts";
 
@@ -104,18 +103,12 @@ export async function createStation(options: StationOptions): Promise<Station> {
 
   core.hooks = {
     onChange: () => hub.queueSnapshot(),
-    onSettings: ({ version, settings }) =>
-      hub.broadcast(serverMessage("settings.update", { settingsVersion: version, settings }), [
-        "ambassador",
-        "display",
-      ]),
-    broadcast: (message, roles) => hub.broadcast(message, roles),
     cloudReachable: () => heartbeat?.reachable ?? false,
   };
 
+  // At warn level, so the game's polls are not logged as requests.
   const app = Fastify({
-    loggerInstance: log.child({ component: "http" }) as FastifyBaseLogger,
-    disableRequestLogging: true,
+    loggerInstance: log.child({ component: "http" }, { level: "warn" }) as FastifyBaseLogger,
   });
   await app.register(fastifyWebsocket, { options: { maxPayload: WS_MAX_PAYLOAD } });
 
@@ -130,7 +123,7 @@ export async function createStation(options: StationOptions): Promise<Station> {
       state: snapshot.state,
       settingsVersion: snapshot.settingsVersion,
       clockSynced: clockSynced(),
-      clients: { ambassador: hub.count("ambassador"), display: hub.count("display") },
+      ambassadors: hub.count("ambassador"),
       health: snapshot.health,
     };
   });

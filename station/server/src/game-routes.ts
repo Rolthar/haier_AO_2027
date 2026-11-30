@@ -3,7 +3,13 @@
  * the same machine only. Requests from any other address get 403, checked on the socket's real
  * remote address (no proxy headers are trusted).
  */
-import { type GameError, GameResultRequestSchema, gameApiPaths, UuidSchema } from "@haier/shared";
+import {
+  type GameError,
+  GameResultRequestSchema,
+  GameSessionQuerySchema,
+  gameApiPaths,
+  UuidSchema,
+} from "@haier/shared";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import type { GameReply, StationCore } from "./core.ts";
 
@@ -30,7 +36,12 @@ export function registerGameRoutes(app: FastifyInstance, core: StationCore): voi
       core.touchGame();
     });
 
-    game.get(gameApiPaths.session, async () => core.gameSession());
+    game.get(gameApiPaths.session, async (req, reply) => {
+      const query = GameSessionQuerySchema.safeParse(req.query);
+      if (!query.success)
+        return error(reply, 400, "invalid_request", "Bad button or plasma value.");
+      return core.gameSession(query.data);
+    });
 
     game.post<{ Params: { id: string } }>("/game/session/:id/start", async (req, reply) => {
       const id = UuidSchema.safeParse(req.params.id);

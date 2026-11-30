@@ -1,33 +1,34 @@
 /**
  * The session state machine:
  *
- *   idle → ready → countdown → playing → result → leaderboard → idle
+ *   idle → ready → waiting → playing → idle
  *
- * - `player.set` (or Replay) queues a player: idle, ready, result or leaderboard → ready.
- * - Play: ready → countdown. The session is now waiting for the game, which sees it on
- *   `GET /game/session`.
- * - The game's `start`: countdown → playing. Its `result`: playing → result.
- * - result → leaderboard → idle run on the `resultMs` and `leaderboardMs` timers.
- * - Abort: ready, countdown or playing → idle. A started session is stored as aborted, so the
- *   game's `start` and `result` get a 409, and the player is offered for Replay.
+ * - `player.set` (or Replay) queues a player: idle or ready → ready.
+ * - Play: ready → waiting. The game sees the session on `GET /game/session`.
+ * - The game's `start`: waiting → playing. Its `result`: playing → idle, with the result in
+ *   `lastResult`. The game owns the result and leaderboard screens.
+ * - Abort: ready, waiting or playing → idle. A waiting or playing session is stored as aborted,
+ *   so the game's `start` and `result` get a 409, and the player is offered for Replay.
+ * - A session waiting or playing for `sessionTimeoutMs` is aborted.
+ * - On startup, the newest started session with no result, younger than `sessionTimeoutMs`, is
+ *   restored as playing, so a station restart mid-game loses nothing. Every other unfinished
+ *   session is stored as aborted.
  *
- * The core is transport-free: the server turns `onChange` and `onSettings` into WebSocket
- * messages, and the game routes call `gameSession`, `gameStart` and `gameResult`.
+ * The core is transport-free: the server turns `onChange` into snapshots, and the game routes
+ * call `gameSession`, `gameStart` and `gameResult`.
  */
 import {
-  type ClientRole,
   checkDisplayName,
   type GameError,
   type GameResultRequest,
   type GameResultResponse,
+  type GameSessionQuery,
   type GameSessionResponse,
   type LastResult,
   type LeaderboardEntry,
   newUuid,
   outcomeHasScore,
   type Player,
-  SCORING_OUTCOMES,
-  type ServerMessage,
   type Session,
   type StationId,
   type StationSettings,
@@ -69,8 +70,6 @@ export interface StationCoreOptions {
 export interface CoreHooks {
   /** The snapshot changed. */
   onChange(): void;
-  onSettings(settings: SettingsVersion): void;
-  broadcast(message: ServerMessage, roles: readonly ClientRole[]): void;
   /** Whether the cloud answered lately. */
   cloudReachable(): boolean;
 }
@@ -91,24 +90,22 @@ export class StationCore {
   readonly station: StationId;
   readonly store: Store;
   readonly log: Logger;
-  hooks: CoreHooks = {
-    onChange: () => {},
-    onSettings: () => {},
-    broadcast: () => {},
-    cloudReachable: () => false,
-  };
+  hooks: CoreHooks = { onChange: () => {}, cloudReachable: () => false };
 
   private state: StationState = "idle";
   private session: Session | null = null;
   private lastResult: LastResult | null = null;
   private replayPlayer: Player | null = null;
   private settingsVersion: SettingsVersion;
-  private timer: NodeJS.Timeout | null = null;
   private sessionTimer: NodeJS.Timeout | null = null;
   private tickTimer: NodeJS.Timeout | null = null;
   private day: string;
   private gameSeenAt = 0;
-  private gameWasConnected = false;
+  private devices: { button: boolean | null; plasma: boolean | null } = {
+    button: null,
+    plasma: null,
+  };
+  private lastHealthKey = "";
   private readonly sessionTimeoutMs: number;
   private readonly now: () => Date;
 
@@ -120,16 +117,17 @@ export class StationCore {
     this.sessionTimeoutMs = options.sessionTimeoutMs ?? DEFAULT_SESSION_TIMEOUT_MS;
     this.settingsVersion = this.store.currentSettings(options.defaultSettings);
     this.day = todayKey(this.now());
+    this.restore();
   }
 
-  /** Starts the once-a-second check for a new leaderboard day and for game connection changes. */
+  /** Starts the once-a-second check for a new leaderboard day and for game health changes. */
   start(): void {
     this.tickTimer = setInterval(() => {
       const day = todayKey(this.now());
-      const connected = this.gameConnected;
-      if (day !== this.day || connected !== this.gameWasConnected) {
+      const key = JSON.stringify(this.health());
+      if (day !== this.day || key !== this.lastHealthKey) {
         this.day = day;
-        this.gameWasConnected = connected;
+        this.lastHealthKey = key;
         this.changed();
       }
     }, 1000);
@@ -137,7 +135,6 @@ export class StationCore {
   }
 
   close(): void {
-    this.clearTimer();
     this.clearSessionTimer();
     if (this.tickTimer) clearInterval(this.tickTimer);
   }
@@ -169,6 +166,17 @@ export class StationCore {
     return this.store.leaderboard(null, this.settingsVersion.settings.eventStartDate ?? null);
   }
 
+  health(): SnapshotBody["health"] {
+    const connected = this.gameConnected;
+    return {
+      gameConnected: connected,
+      // Device status is only as fresh as the game's last poll.
+      button: connected ? this.devices.button : null,
+      plasma: connected ? this.devices.plasma : null,
+      cloudReachable: this.hooks.cloudReachable(),
+    };
+  }
+
   snapshot(): SnapshotBody {
     return {
       station: this.station,
@@ -182,11 +190,8 @@ export class StationCore {
         event: this.leaderboardEvent(),
       },
       settingsVersion: this.settingsVersion.version,
-      health: {
-        gameConnected: this.gameConnected,
-        inputConnected: null,
-        cloudReachable: this.hooks.cloudReachable(),
-      },
+      settings: this.settingsVersion.settings,
+      health: this.health(),
     };
   }
 
@@ -211,19 +216,16 @@ export class StationCore {
     if (this.session.sessionId !== sessionId) {
       return fail("stale_session", "That player is no longer queued.");
     }
-    this.clearTimer();
     this.replayPlayer = null;
-    this.armSessionTimer(this.session);
-    this.transition("countdown");
+    this.armSessionTimer(this.session, this.sessionTimeoutMs);
+    this.transition("waiting");
     this.log.info({ sessionId }, "play: waiting for the game");
     return ok;
   }
 
   abort(sessionId: string): CommandResult {
     const session = this.session;
-    if (!session || !["ready", "countdown", "playing"].includes(this.state)) {
-      return fail("invalid_state", "Nothing to abort.");
-    }
+    if (!session || this.state === "idle") return fail("invalid_state", "Nothing to abort.");
     if (session.sessionId !== sessionId) {
       return fail("stale_session", "That session is no longer current.");
     }
@@ -239,7 +241,6 @@ export class StationCore {
     }
     this.settingsVersion = this.store.saveSettings(parsed.data);
     this.log.info({ version: this.settingsVersion.version }, "settings updated");
-    this.hooks.onSettings(this.settingsVersion);
     this.changed();
     return ok;
   }
@@ -249,17 +250,23 @@ export class StationCore {
 
   /** Records a game request, for `gameConnected`. */
   touchGame(): void {
+    const was = this.gameConnected;
     this.gameSeenAt = Date.now();
-    if (!this.gameWasConnected) {
-      this.gameWasConnected = true;
-      this.changed();
-    }
+    if (!was) this.changed();
   }
 
   /** `GET /game/session`: the waiting or playing session, and today's board. */
-  gameSession(): GameSessionResponse {
+  gameSession(query: GameSessionQuery = {}): GameSessionResponse {
+    const devices = {
+      button: query.button === undefined ? null : query.button === "ok",
+      plasma: query.plasma === undefined ? null : query.plasma === "ok",
+    };
+    if (devices.button !== this.devices.button || devices.plasma !== this.devices.plasma) {
+      this.devices = devices;
+      this.changed();
+    }
     const s = this.session;
-    const live = s && (this.state === "countdown" || this.state === "playing");
+    const live = s && (this.state === "waiting" || this.state === "playing");
     return {
       session: live
         ? {
@@ -273,84 +280,96 @@ export class StationCore {
   }
 
   /** `POST /game/session/{id}/start`. */
-  gameStart(sessionId: string): GameReply<{ ok: true }> {
+  gameStart(sessionId: string): GameReply<{ ok: true; alreadyStarted: boolean }> {
     const done = this.store.getResult(sessionId);
-    if (done?.outcome === "aborted")
+    if (done?.outcome === "aborted") {
       return refuse(409, "aborted", "The docent aborted this session.");
-    if (done) return { status: 200, body: { ok: true } };
-    const stored = this.store.getSession(sessionId);
-    if (!stored) return refuse(404, "unknown_session", "No such session.");
-
+    }
+    if (done) return { status: 200, body: { ok: true, alreadyStarted: true } };
+    if (!this.store.getSession(sessionId)) {
+      return refuse(404, "unknown_session", "No such session.");
+    }
     const current = this.session?.sessionId === sessionId ? this.session : null;
-    if (current && this.state === "playing") return { status: 200, body: { ok: true } };
-    if (current && this.state === "countdown") {
+    if (current && this.state === "playing") {
+      return { status: 200, body: { ok: true, alreadyStarted: true } };
+    }
+    if (current && this.state === "waiting") {
       const startedAt = this.now().toISOString();
       this.store.markStarted(sessionId, startedAt);
       this.session = { ...current, startedAt };
-      this.armSessionTimer(this.session);
+      this.armSessionTimer(this.session, this.sessionTimeoutMs);
       this.transition("playing");
       this.log.info({ sessionId }, "game started");
-      return { status: 200, body: { ok: true } };
+      return { status: 200, body: { ok: true, alreadyStarted: false } };
     }
-    // A session started before a station restart can still be finished.
-    if (!current && stored.startedAt) return { status: 200, body: { ok: true } };
     return refuse(409, "replaced", "Another player is queued now.");
   }
 
-  /** `POST /game/session/{id}/result`. Stored once; repeats get the same answer. */
+  /** `POST /game/session/{id}/result`. Stored once; a repeat returns the current rank. */
   gameResult(sessionId: string, request: GameResultRequest): GameReply<GameResultResponse> {
     const done = this.store.getResult(sessionId);
     if (done?.outcome === "aborted") {
       return refuse(409, "aborted", "The docent aborted this session.");
     }
     if (done) return { status: 200, body: this.resultReply(done) };
-    const stored = this.store.getSession(sessionId);
-    if (!stored) return refuse(404, "unknown_session", "No such session.");
-
-    const current =
-      this.session?.sessionId === sessionId &&
-      (this.state === "countdown" || this.state === "playing");
-    if (!current && !stored.startedAt) {
-      return refuse(409, "replaced", "Another player is queued now.");
+    if (!this.store.getSession(sessionId)) {
+      return refuse(404, "unknown_session", "No such session.");
+    }
+    const session = this.session;
+    if (session?.sessionId !== sessionId || this.state !== "playing") {
+      return refuse(409, "replaced", "This session is not playing.");
     }
 
-    const scored = outcomeHasScore(request.outcome);
-    if (scored && request.score === null) {
-      return refuse(400, "invalid_request", "A scoring outcome needs a score.");
-    }
     const playedAt = this.now();
     const saved = this.store.insertResult({
       sessionId,
       entryId: newUuid(),
-      displayName: stored.displayName,
+      displayName: session.player.displayName,
       outcome: request.outcome,
-      score: scored ? request.score : null,
+      score: outcomeHasScore(request.outcome) ? request.score : null,
       playedAt: playedAt.toISOString(),
       day: todayKey(playedAt),
-      settingsVersion: stored.settingsVersion,
+      settingsVersion: session.settingsVersion,
     });
     const reply = this.resultReply(saved);
     this.log.info(
       { sessionId, outcome: saved.outcome, score: saved.score, rank: reply.rank },
       "result",
     );
-
-    if (current && this.session) {
-      this.clearSessionTimer();
-      this.lastResult = this.lastResultFor(saved, reply.rank);
-      this.replayPlayer = this.session.player;
-      this.showResult();
-    } else {
-      this.changed();
-    }
+    this.clearSessionTimer();
+    this.lastResult = this.lastResultFor(saved, reply.rank);
+    this.replayPlayer = session.player;
+    this.session = null;
+    this.transition("idle");
     return { status: 200, body: reply };
   }
 
   // -------------------------------------------------------------------------------------------
   // Internals
 
+  /** Restores a game that was playing when the station stopped; aborts every other leftover. */
+  private restore(): void {
+    const unfinished = this.store.unfinishedSessions();
+    const newest = unfinished.find((s) => s.startedAt !== null);
+    const age = newest?.startedAt ? this.now().getTime() - Date.parse(newest.startedAt) : Infinity;
+    const restore = newest && age < this.sessionTimeoutMs ? newest : null;
+    for (const s of unfinished) {
+      if (s !== restore) this.storeAbort(s.sessionId, s.displayName, s.settingsVersion);
+    }
+    if (!restore) return;
+    this.session = {
+      sessionId: restore.sessionId,
+      player: { displayName: restore.displayName },
+      settingsVersion: restore.settingsVersion,
+      startedAt: restore.startedAt,
+    };
+    this.state = "playing";
+    this.armSessionTimer(this.session, this.sessionTimeoutMs - age);
+    this.log.warn({ sessionId: restore.sessionId }, "restored a game that was playing at restart");
+  }
+
   private resultReply(result: StoredResult): GameResultResponse {
-    const scored = SCORING_OUTCOMES.includes(result.outcome) && result.score !== null;
+    const scored = result.score !== null;
     return {
       rank: scored ? this.store.rankOf(result, result.day) : null,
       entryId: scored ? result.entryId : null,
@@ -359,7 +378,7 @@ export class StationCore {
   }
 
   private queuePlayer(displayName: string): CommandResult {
-    if (!["idle", "ready", "result", "leaderboard"].includes(this.state)) {
+    if (this.state !== "idle" && this.state !== "ready") {
       return fail("invalid_state", "Wait for the current game to finish.");
     }
     const session: Session = {
@@ -375,58 +394,61 @@ export class StationCore {
       createdAt: this.now().toISOString(),
       startedAt: null,
     });
-    this.clearTimer();
+    // A replaced queued player is finished as aborted, so it can never be started.
+    if (this.session) {
+      const old = this.session;
+      this.storeAbort(old.sessionId, old.player.displayName, old.settingsVersion);
+    }
     this.session = session;
     this.replayPlayer = null;
     this.transition("ready");
     return ok;
   }
 
+  private storeAbort(
+    sessionId: string,
+    displayName: string,
+    settingsVersion: number,
+  ): StoredResult {
+    const playedAt = this.now();
+    return this.store.insertResult({
+      sessionId,
+      entryId: newUuid(),
+      displayName,
+      outcome: "aborted",
+      score: null,
+      playedAt: playedAt.toISOString(),
+      day: todayKey(playedAt),
+      settingsVersion,
+    });
+  }
+
   private endWithAbort(session: Session, reason: "ambassador" | "timeout"): void {
-    const wasLive = this.state !== "ready";
-    this.clearTimer();
     this.clearSessionTimer();
-    if (wasLive) {
-      const playedAt = this.now();
-      const saved = this.store.insertResult({
-        sessionId: session.sessionId,
-        entryId: newUuid(),
-        displayName: session.player.displayName,
-        outcome: "aborted",
-        score: null,
-        playedAt: playedAt.toISOString(),
-        day: todayKey(playedAt),
-        settingsVersion: session.settingsVersion,
-      });
-      this.lastResult = this.lastResultFor(saved, null);
-    }
+    const saved = this.storeAbort(
+      session.sessionId,
+      session.player.displayName,
+      session.settingsVersion,
+    );
+    // A queued player who never played leaves no result on the iPad.
+    if (this.state !== "ready") this.lastResult = this.lastResultFor(saved, null);
     this.log.info({ sessionId: session.sessionId, reason }, "session aborted");
     this.replayPlayer = session.player;
     this.session = null;
     this.transition("idle");
   }
 
-  private showResult(): void {
-    const { resultMs, leaderboardMs } = this.settingsVersion.settings;
-    this.transition("result");
-    this.timer = setTimeout(() => {
-      this.transition("leaderboard");
-      this.timer = setTimeout(() => {
-        this.timer = null;
-        this.session = null;
-        this.transition("idle");
-      }, leaderboardMs);
-    }, resultMs);
-  }
-
-  private armSessionTimer(session: Session): void {
+  private armSessionTimer(session: Session, ms: number): void {
     this.clearSessionTimer();
-    this.sessionTimer = setTimeout(() => {
-      this.sessionTimer = null;
-      if (this.session?.sessionId !== session.sessionId) return;
-      this.log.warn({ sessionId: session.sessionId }, "session timed out");
-      this.endWithAbort(this.session, "timeout");
-    }, this.sessionTimeoutMs);
+    this.sessionTimer = setTimeout(
+      () => {
+        this.sessionTimer = null;
+        if (this.session?.sessionId !== session.sessionId) return;
+        this.log.warn({ sessionId: session.sessionId }, "session timed out");
+        this.endWithAbort(this.session, "timeout");
+      },
+      Math.max(0, ms),
+    );
   }
 
   private lastResultFor(result: StoredResult, rank: number | null): LastResult {
@@ -448,11 +470,6 @@ export class StationCore {
 
   private changed(): void {
     this.hooks.onChange();
-  }
-
-  private clearTimer(): void {
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = null;
   }
 
   private clearSessionTimer(): void {
