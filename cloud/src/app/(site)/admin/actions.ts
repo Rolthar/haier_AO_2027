@@ -6,7 +6,6 @@
  */
 import { parsePhone } from "@haier/shared";
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { createExportLink, isExportDataset } from "@/lib/admin/exports.ts";
 import {
@@ -246,11 +245,28 @@ export async function disableUserAction(form: FormData): Promise<void> {
 
 // ---- Export ----------------------------------------------------------------------------------
 
-/** Makes a one-time, 5-minute link and sends the browser straight to it. */
-export async function createExportAction(form: FormData): Promise<void> {
-  const session = await requireAdminOrThrow("client");
-  const dataset = text(form, "dataset");
-  if (!isExportDataset(dataset)) throw new AppError("bad_request", "Unknown dataset");
-  const token = await createExportLink(getAppContext(), session, dataset);
-  redirect(`/api/admin/export/${token}`);
+export interface ExportState {
+  ok: boolean;
+  message: string | null;
+  /** Where the browser downloads the CSV, once. */
+  downloadUrl: string | null;
+}
+
+/**
+ * Makes a one-time, 5-minute export link and returns it; the form's client component then
+ * navigates the browser to it. A `redirect()` here would not work: Next follows it on the
+ * server while handling the action, which would use the one-time link up before the browser
+ * ever sees it.
+ */
+export async function createExportAction(_prev: ExportState, form: FormData): Promise<ExportState> {
+  try {
+    const session = await requireAdminOrThrow("client");
+    const dataset = text(form, "dataset");
+    if (!isExportDataset(dataset))
+      return { ok: false, message: "Unknown dataset", downloadUrl: null };
+    const token = await createExportLink(getAppContext(), session, dataset);
+    return { ok: true, message: null, downloadUrl: `/api/admin/export/${token}` };
+  } catch (error) {
+    return { ...fail(error), downloadUrl: null };
+  }
 }

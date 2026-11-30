@@ -148,7 +148,16 @@ export async function registerPhoto(
     throw new AppError("bad_request", "phoneE164: a phone number from an adult is required");
   }
   const phone = req.phoneE164;
+  // The consent the guest ticked must be on record: an unknown version is a misconfigured Pi
+  // (its CONSENT_VERSION and CONSENT_TEXT must match a consent_texts row). The Pi shows a 4xx as
+  // needing attention, so this is refused rather than stored without its wording.
   const consentId = await consentTextId(ctx.sql, "photo", "delivery", req.consentVersion);
+  if (!consentId) {
+    throw new AppError(
+      "bad_request",
+      `consentVersion: unknown photo consent version "${req.consentVersion}"; add it to consent_texts`,
+    );
+  }
 
   let inserted: { id: string }[];
   try {

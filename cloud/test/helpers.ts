@@ -12,6 +12,7 @@ import { type AppConfig, loadConfig } from "../src/lib/config.ts";
 import type { AppContext } from "../src/lib/context.ts";
 import { sha256Hex } from "../src/lib/crypto.ts";
 import { createSql, type Sql } from "../src/lib/db.ts";
+import { DEV_CONSENT_TEXTS, insertConsentTexts } from "../src/lib/dev-consents.ts";
 import { type AuthedDevice, createDevice, type DeviceKind } from "../src/lib/devices.ts";
 import { migrate } from "../src/lib/migrate.ts";
 import { FakeSmsProvider } from "../src/lib/sms/fake.ts";
@@ -31,6 +32,7 @@ export async function createTestDb(): Promise<TestDb> {
   ).server.address();
   const sql = createSql(`postgres://postgres@127.0.0.1:${address.port}/postgres`, { max: 4 });
   await migrate(sql);
+  await insertConsentTexts(sql, DEV_CONSENT_TEXTS);
   return {
     sql,
     async close() {
@@ -164,7 +166,7 @@ export function registerRequest(
     phoneE164: "+61412345678",
     adultConfirmed: true,
     minorInPhoto: false,
-    consentVersion: "photo-delivery-2027-01",
+    consentVersion: "photo-delivery-v1",
     sha256: sha256Hex(file),
     bytes: file.byteLength,
     frameVersion: "frame-1",
