@@ -37,10 +37,10 @@ The software architecture for the Haier Performance Lab (Australian Open 2027): 
 | Photo queue | A plain Postgres outbox table. Sent straight away after upload, and swept by a per-minute Vercel cron. No separate queue service |
 | SMS | ClickSend, sent from the existing dedicated ClickSend number. No alphanumeric sender ID, so no ACMA registration |
 | Photo delivery | SMS link to a branded download page. A mobile number is required. No QR code, no email |
-| Game stations | One shared station server: Node 24 LTS, Fastify, WebSocket, `better-sqlite3`, zod. It runs on the Precision Pi and, as a Windows service, on the Rally mini PC |
-| Ambassador and TV pages | One React + Vite front end, served by each station. Precision's TV is a web page; Rally's TV is Unity |
+| Game stations | One generic station server (Node 24 LTS, Fastify, `better-sqlite3`, zod) per game station. It owns players, sessions and the leaderboard, and serves the docent's iPad page. Each game is a separate program that **polls** it over three local HTTP calls |
+| Docent and TV pages | One React + Vite docent page, served by each station server. Precision's TV is a web page served by its game program; Rally's TV is Unity |
 | Precision LEDs | The Pi sends a single `LAUNCH` command; the Plasma animates the light on its own clock; the Pi judges the hit. Firmware in MicroPython first, with C as the fallback |
-| Rally | Unity is a WebSocket client of the station server on the same PC. Unity shows attract mode, the game and the leaderboard |
+| Rally | Unity polls the station server on the same PC. Unity shows attract mode, the game and the leaderboard |
 | Photo station | One Python process (FastAPI + Picamera2). Its iPad page is built from the shared React code |
 | Tennis wrapper | A route in the Next.js app. Neon Badger's game in a sandboxed iframe, a 3-message `postMessage` contract, a full reload after each game |
 | Station security | The password-protected booth Wi-Fi only. No logins on the station pages |
@@ -81,8 +81,8 @@ Optional, only if Taboo can fit it: a 13 to 16 inch monitor under the camera len
 ```mermaid
 flowchart LR
     subgraph Booth["Booth Wi-Fi (password protected)"]
-        AmbA["Ambassador iPad"] -. "http :8080" .-> PrecPi["Precision Pi<br/>station server + TV page"]
-        AmbB["Ambassador iPad"] -. "http :8080" .-> RallyPC["Rally mini PC<br/>station server + Unity"]
+        AmbA["Docent iPad"] -. "http :8080" .-> PrecPi["Precision Pi<br/>station server + game program"]
+        AmbB["Docent iPad"] -. "http :8080" .-> RallyPC["Rally mini PC<br/>station server + Unity"]
         PhotoiPad["Photo iPad"] -. "http :8080" .-> PhotoPi["Photo Pi<br/>Python + camera + upload queue"]
         Bench["3 bench iPads<br/>tennis wrapper"]
     end
@@ -131,20 +131,16 @@ Neon Badger's game stays on Neon Badger's own domain.
 
 ```
 haier_AO_2027/
-  packages/
-    shared/          zod schemas for the cloud API, station WebSocket and Unity messages;
-                     ranking, profanity filter, phone helpers; exported as JSON Schema
-    station-server/  Fastify + WebSocket + better-sqlite3 + session state machine (Precision and Rally)
-    station-ui/      React (Vite): ambassador page, leaderboard, settings page
-  apps/
-    cloud/           Next.js: /api/v1/device/*, /p/[token], /play, /admin, cron, mock tennis game
-    precision/       station config, button reader, Plasma serial link, TV game page
-    rally/           station config, Windows service files, watchdog script
-    photo-pi/        Python (uv); its iPad page is built from station-ui
-  firmware/plasma/   MicroPython main.py (C version only if needed)
-  unity-client/      C# WebSocket client and message types, copied into Neon Badger's Unity repo
-  supabase/migrations/
-  ops/pi/  ops/windows/
+  shared/          zod schemas: cloud device API, game API, docent page messages, tennis contract;
+                   ranking, profanity filter, phone helpers; exported as JSON Schema with fixtures
+  station/server/  generic station server: sessions, leaderboard (SQLite), docent page, game API
+  station/ui/      React (Vite): docent page and settings page
+  precision/       Precision game program: button, LED serial link, judging, TV page; firmware/; ops/
+  rally/           Rally station config and packaging; unity/ (C# for Neon Badger); ops/windows/
+  photo/           Python photo service (uv); web/ is the photo iPad page
+  tennis-wrapper/  the bench iPad kiosk component and a mock game
+  cloud/           Next.js: device API, /p download page, /play (mounts the wrapper), /admin, cron;
+                   supabase/migrations/
   docs/
 ```
 
@@ -156,15 +152,24 @@ haier_AO_2027/
   - Rally: a zip with a portable `node.exe` and the bundled server, copied over Tailscale.
   - **No production deploys during session hours** once the event starts.
 
-### Station server (Precision and Rally)
+### Station server and game API (Precision and Rally)
 
-One codebase with per-station config. It owns the players, the session state machine, the leaderboard (SQLite), settings and the profanity filter, and it serves the ambassador page and a TV leaderboard page.
+One generic station server, identical at both game stations. It owns players, sessions, results and the leaderboard (SQLite), settings and the profanity filter, and it serves the docent's iPad page. It has no game logic.
 
-- **State machine:** `idle → ready (player entered) → playing → result → leaderboard → idle`. The server sends a full state snapshot to every client on connect and on every change, so a reconnecting iPad or a restarted kiosk catches up straight away.
-- **Clients over WebSocket:** the ambassador iPad, the TV page (Precision) or Unity (Rally). Unity and the TV page connect only from the same machine.
-- **Ambassador page:** display name (first name or nickname, at most 12 characters, checked by the profanity filter), Play, Abort, Replay, and the live state. No age question, because the games collect no contact details. There is a simple settings page for tuning. Saved to the Home Screen and locked with Guided Access.
-- **Walk-up mode:** if the iPad or Wi-Fi is down, holding the Precision button for 3 s, or standing on the Rally pad for 3 s, starts a game as "Guest". The station keeps working.
-- **Storage:** SQLite in WAL mode, `synchronous=FULL`, a nightly backup on the device. The leaderboard has "today" (from 5 am Melbourne time, so late night sessions count as the same day) and "event" views. Results store the settings version they were played under.
+- **Docent page:** display name (first name or nickname, at most 12 characters, checked by the profanity filter), Play, Abort, Replay, and the live state, kept up to date over a WebSocket. A simple settings page for tuning. Saved to the Home Screen and locked with Guided Access. No age question, because the games collect no contact details.
+- **States:** `idle → ready (name entered) → waiting (Play pressed) → playing → idle`, with the last result shown on the iPad.
+- **Game API.** Each game is a separate program on the same machine that polls the station server. Three calls, accepted from the same machine only:
+
+  | Call | What it does |
+  |---|---|
+  | `GET /game/session` | Polled about every 500 ms. Returns the waiting or playing session (player name, settings) or nothing, plus today's top 10 |
+  | `POST /game/session/{id}/start` | Marks the session in play in the database. Safe to repeat |
+  | `POST /game/session/{id}/result` | Saves `{score, outcome}` and returns the rank and top 10. Refused (409) if the docent pressed Abort |
+
+  Precision's game also reports whether the button and LED controller are working on each poll, so the docent sees it.
+- **Restarts:** if the station server restarts mid-game, it restores the game in progress. If a game program restarts, it picks the session up again on its next poll.
+- **No walk-up mode.** A docent runs every station.
+- **Storage:** SQLite in WAL mode, `synchronous=FULL`, a nightly backup on the device. The leaderboard has "today" (from 5 am Melbourne time, so late night sessions count as the same day) and "event" views (from a settable event start date).
 - **Cloud link:** a heartbeat every 60 s with health and the day's play counts and top scores, without names. The game never waits on the cloud.
 
 ### Device → cloud API
@@ -202,7 +207,7 @@ Deletion clears the personal fields and sets `deleted_at`, but keeps the row id.
 
 ## 1. Precision Game
 
-**Stack:** Raspberry Pi OS Trixie (64-bit desktop), the station server, the TV page in a Chromium kiosk, and Plasma firmware.
+**Stack:** Raspberry Pi OS Trixie (64-bit desktop) running two services: the station server, and the Precision game program (button, LEDs, judging, and the TV page it serves to a Chromium kiosk, which polls it for state). Plus the Plasma firmware.
 
 **Button timing.** The Pi reads GPIO 21 through libgpiod v2's `gpiomon` with kernel timestamps on the same monotonic clock as Node. It takes the first edge and ignores the next 80 ms; kernel debounce is not used because it makes every press look late. Expected jitter is under 0.1 ms. The hit is judged on the Pi.
 
@@ -237,7 +242,7 @@ The firmware animates the run from its own clock. The Pi records the launch time
 - systemd service with restart and watchdog. Wi-Fi power saving off. Tailscale for remote access.
 - At code freeze, turn on the read-only root (overlayfs) with a separate writable `/data` partition, and clone the golden SD card.
 
-**MVP:** launch, judge, result, leaderboard, attract mode, settings page, walk-up mode, spare SD card.
+**MVP:** launch, judge, result, leaderboard, attract mode, settings page, spare SD card.
 
 ## 2. Rally
 
@@ -245,23 +250,11 @@ The firmware animates the run from its own clock. The Pi records the launch time
 
 **Split of responsibility.** The station server owns who is playing and the leaderboard. Unity owns what happened.
 
-- Unity shows attract mode, "Next up: Sam", countdown, rally, result and leaderboard in one scene flow on TV 2.
-- Unity receives leaderboard data from the server and never touches the database.
-- If Unity crashes, the leaderboard and iPad page carry on. If the server restarts, Unity carries on and resends its result.
-
-**Protocol (JSON over WebSocket, `ws://127.0.0.1:8080/game`):**
-
-| Direction | Message |
-|---|---|
-| Unity → server | `hello` (with any unacknowledged result) |
-| Server → Unity | `welcome`, `session.ready`, `session.start`, `session.abort`, `leaderboard.update`, `settings.update`, `result.ack` |
-| Unity → server | `game.state`, `game.result`, `device.status` |
-| Both | `ping` every 2 s |
-
-- Results are keyed by session id and resent until acknowledged, so nothing is lost if either side restarts.
-- A rally interrupted by a Unity crash is never resumed. The iPad offers "Replay Sam?".
-- Unity uses .NET's built-in `ClientWebSocket` plus Newtonsoft JSON (about 150 lines).
-- Rootech commits its code into Neon Badger's Unity repo under `Assets/Rootech/`, in its own assembly.
+- Unity polls the [game API](#station-server-and-game-api-precision-and-rally) every 500 ms in every state. When a session appears it calls start and runs countdown, rally, result and leaderboard in one scene flow on TV 2. The attract leaderboard comes from the poll.
+- Unity saves each result to a small file first and sends it until the station accepts it. A refused result (the docent aborted) is dropped.
+- If the session disappears from the poll mid-rally (the docent pressed Abort), Unity ends the rally.
+- If Unity crashes, the leaderboard and iPad page carry on, and Unity picks the session up again when it restarts.
+- Rootech's C# (a small HTTP poller, the result file, step counter and difficulty) lives in Neon Badger's Unity repo under `Assets/Rootech/`, in its own assembly.
 
 **Dance pad.** The L-TEK pad appears in Windows as a generic HID joystick. Read it with Unity Input System event callbacks, with "ignore focus" set so a stray popup cannot freeze it. Step-counting rules:
 
@@ -283,7 +276,7 @@ The firmware animates the run from its own clock. The Pi records the launch time
 - Ethernet to the router. Tailscale for remote access.
 - The watchdog keeps the last good Unity build so it can be rolled back with one command.
 
-**MVP:** grey-box mechanic with Neon Badger art, leaderboard in Unity, iPad start and abort, walk-up mode, watchdog.
+**MVP:** grey-box mechanic with Neon Badger art, leaderboard in Unity, iPad start and abort, watchdog.
 
 ## 3. Photo moment
 
@@ -578,7 +571,7 @@ There is no slack, so the feature freeze is firm.
 |---|---|
 | Carriers filtering SMS with links from a number as spam | Factual wording, "Haier:" prefix, a branded established domain (register it now), tests on all three networks. |
 | Rally is the critical path: Unity, Neon Badger art and the mini PC all have to land | Grey-box with keyboard this week; hardware by 7 Dec; firm art dates |
-| No spare dance pad (8 to 12 working days to replace from Europe) | Walk-up mode doesn't help here. Protect the cable; ask L-TEK for a spare controller board |
+| No spare dance pad (8 to 12 working days to replace from Europe) | Protect the cable; ask L-TEK for a spare controller board |
 | 5G in a steel container | External antennas, two carriers, early signal test, venue line asked about; photos queue safely and send when the link returns |
 | Neon Badger tennis build crashes Safari or won't implement the contract | Mock and contract this week, 100-game soak by 5 Jan, reload after each game |
 | Photo quality depends on lighting | Get Taboo's lighting plan and a light reading at the chair early |
