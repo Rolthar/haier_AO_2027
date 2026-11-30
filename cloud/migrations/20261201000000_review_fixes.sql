@@ -1,5 +1,4 @@
--- Review fixes: SMS outcome lookups, link rotation on Resend, prize-draw export, ops alerts,
--- and Supabase API hardening.
+-- Review fixes: SMS outcome lookups, link rotation on Resend, prize-draw export and ops alerts.
 
 -- The reference (custom_string) of an attempt whose outcome was lost (timeout, abort, 5xx). The
 -- next attempt looks it up at the provider before sending again.
@@ -26,21 +25,3 @@ create table ops_alerts (
   error text
 );
 create index ops_alerts_created_at_idx on ops_alerts (created_at desc);
-alter table ops_alerts enable row level security;
-
--- Supabase's API roles get nothing in public: the app connects as the owner through
--- DATABASE_URL, and RLS with no policies is a second lock. Skipped where the roles don't exist
--- (plain Postgres, PGlite).
-do $$
-begin
-  if exists (select 1 from pg_roles where rolname = 'anon')
-     and exists (select 1 from pg_roles where rolname = 'authenticated') then
-    execute 'revoke all on all tables in schema public from anon, authenticated';
-    execute 'revoke all on all sequences in schema public from anon, authenticated';
-    execute 'revoke all on all functions in schema public from anon, authenticated';
-    execute 'alter default privileges in schema public revoke all on tables from anon, authenticated';
-    execute 'alter default privileges in schema public revoke all on sequences from anon, authenticated';
-    execute 'alter default privileges in schema public revoke all on functions from anon, authenticated';
-  end if;
-end;
-$$;

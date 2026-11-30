@@ -7,19 +7,19 @@
 import { parsePhone } from "@haier/shared";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
+import { createAdminAccount, resetAdminTwoFactor, setAdminPassword } from "@/lib/admin/accounts.ts";
+import { getAuth } from "@/lib/admin/auth.ts";
 import { createExportLink, isExportDataset } from "@/lib/admin/exports.ts";
 import {
   deleteEntry,
   disableAdminUser,
-  findAdminRole,
   type PhotoQueueRow,
   parsePhotoSearch,
   searchPhotoQueue,
-  upsertAdminUser,
 } from "@/lib/admin/queries.ts";
 import { actorOf, isAdminRole } from "@/lib/admin/roles.ts";
-import { createSupabaseServerClient, requireAdminOrThrow } from "@/lib/admin/session.ts";
-import { audit } from "@/lib/audit.ts";
+import { requireAdminOrThrow } from "@/lib/admin/session.ts";
+import { adminAuthConfigured } from "@/lib/config.ts";
 import { getAppContext } from "@/lib/context.ts";
 import {
   createDevice,
@@ -53,36 +53,15 @@ function text(form: FormData, name: string): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-// ---- Login -----------------------------------------------------------------------------------
+/** Passwords are taken as typed (no trimming). */
+function password(form: FormData, name: string): string {
+  const value = form.get(name);
+  return typeof value === "string" ? value : "";
+}
 
-export async function sendMagicLink(_prev: ActionState, form: FormData): Promise<ActionState> {
-  const ctx = getAppContext();
-  const email = text(form, "email").toLowerCase();
-  const done: ActionState = {
-    ok: true,
-    message: "If this email is on the admin list, a sign-in link is on its way.",
-  };
-  if (!email) return { ok: false, message: "Enter your email" };
-  try {
-    const role = await findAdminRole(ctx, email);
-    if (!role) return done;
-    const supabase = await createSupabaseServerClient();
-    const { error } = await supabase.auth.signInWithOtp({
-      email,
-      options: {
-        emailRedirectTo: `${ctx.config.appBaseUrl}/admin/auth/callback`,
-        shouldCreateUser: true,
-      },
-    });
-    if (error) {
-      logError("Magic link failed", error);
-      return { ok: false, message: "Could not send the link. Try again in a minute." };
-    }
-    await audit(ctx.sql, { actor: `admin:${email}`, action: "admin.login_link" });
-    return done;
-  } catch (error) {
-    return fail(error);
-  }
+/** The Better Auth instance, or null in the dev bypass (no logins exist then). */
+function authOrNull() {
+  return adminAuthConfigured(getAppContext().config) ? getAuth() : null;
 }
 
 // ---- Photos & SMS (ops) ----------------------------------------------------------------------
@@ -224,17 +203,59 @@ export async function revokeDeviceAction(form: FormData): Promise<void> {
 
 // ---- Users (admin) ---------------------------------------------------------------------------
 
+/**
+ * Adds an admin with a role and a starting password (give it to them in person or by phone).
+ * They set up their authenticator app on first sign-in. For an existing login, only the role
+ * changes.
+ */
 export async function addUserAction(_prev: ActionState, form: FormData): Promise<ActionState> {
   try {
     const session = await requireAdminOrThrow("admin");
     const role = text(form, "role");
     if (!isAdminRole(role)) return { ok: false, message: "Choose a role" };
-    await upsertAdminUser(getAppContext(), session, text(form, "email"), role);
+    const auth = authOrNull();
+    const { created } = await createAdminAccount(getAppContext().sql, auth, actorOf(session), {
+      email: text(form, "email"),
+      role,
+      password: password(form, "password") || undefined,
+    });
     revalidatePath("/admin/users");
-    return { ok: true, message: "Saved. They can now sign in with a magic link and set up MFA." };
+    return {
+      ok: true,
+      message: created
+        ? "Saved. They sign in with this email and password, then set up an authenticator app."
+        : auth
+          ? "Role saved."
+          : "Saved (dev bypass: no login is created).",
+    };
   } catch (error) {
     return fail(error);
   }
+}
+
+export async function setPasswordAction(_prev: ActionState, form: FormData): Promise<ActionState> {
+  try {
+    const session = await requireAdminOrThrow("admin");
+    const auth = authOrNull();
+    if (!auth) return { ok: false, message: "Admin login is not configured" };
+    await setAdminPassword(
+      getAppContext().sql,
+      auth,
+      actorOf(session),
+      text(form, "email"),
+      password(form, "password"),
+    );
+    revalidatePath("/admin/users");
+    return { ok: true, message: "Password set; they were signed out everywhere." };
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+export async function resetTwoFactorAction(form: FormData): Promise<void> {
+  const session = await requireAdminOrThrow("admin");
+  await resetAdminTwoFactor(getAppContext().sql, actorOf(session), text(form, "email"));
+  revalidatePath("/admin/users");
 }
 
 export async function disableUserAction(form: FormData): Promise<void> {
@@ -253,7 +274,7 @@ export interface ExportState {
 }
 
 /**
- * Makes a one-time, 5-minute export link and returns it; the form's client component then
+ * Makes a one-time, 5 minute export link and returns it; the form's client component then
  * navigates the browser to it. A `redirect()` here would not work: Next follows it on the
  * server while handling the action, which would use the one-time link up before the browser
  * ever sees it.

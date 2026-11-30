@@ -1,98 +1,140 @@
 "use client";
 
-import { createBrowserClient } from "@supabase/ssr";
 import { useRouter } from "next/navigation";
-import { type FormEvent, useEffect, useMemo, useState } from "react";
+import QRCode from "qrcode";
+import { type FormEvent, useState } from "react";
+import { authClient } from "../auth-client.ts";
 
-type Step =
-  | { kind: "loading" }
-  | { kind: "enrol"; factorId: string; qr: string; secret: string }
-  | { kind: "verify"; factorId: string }
-  | { kind: "error"; message: string };
+function CodeInput() {
+  return (
+    <input
+      name="code"
+      inputMode="numeric"
+      autoComplete="one-time-code"
+      pattern="[0-9]{6}"
+      maxLength={6}
+      required
+      aria-label="Authenticator code"
+    />
+  );
+}
 
-export function MfaForm({ supabaseUrl, anonKey }: { supabaseUrl: string; anonKey: string }) {
-  const supabase = useMemo(() => createBrowserClient(supabaseUrl, anonKey), [supabaseUrl, anonKey]);
+/** Enter the code at sign-in, once two-factor is set up. */
+export function MfaVerifyForm() {
   const router = useRouter();
-  const [step, setStep] = useState<Step>({ kind: "loading" });
-  const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const { data, error: listError } = await supabase.auth.mfa.listFactors();
-      if (cancelled) return;
-      if (listError) return setStep({ kind: "error", message: listError.message });
-      const verified = data.totp[0];
-      if (verified) return setStep({ kind: "verify", factorId: verified.id });
-      // Remove half-finished enrolments so a fresh QR code can be made.
-      for (const factor of data.all) {
-        if (factor.factor_type === "totp" && factor.status !== "verified") {
-          await supabase.auth.mfa.unenroll({ factorId: factor.id });
-        }
-      }
-      const { data: enrolled, error: enrolError } = await supabase.auth.mfa.enroll({
-        factorType: "totp",
-        friendlyName: "Haier Performance Lab admin",
-      });
-      if (cancelled) return;
-      if (enrolError) return setStep({ kind: "error", message: enrolError.message });
-      setStep({
-        kind: "enrol",
-        factorId: enrolled.id,
-        qr: enrolled.totp.qr_code,
-        secret: enrolled.totp.secret,
-      });
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [supabase]);
-
-  async function submit(event: FormEvent) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (step.kind !== "enrol" && step.kind !== "verify") return;
+    const code = String(new FormData(event.currentTarget).get("code") ?? "").trim();
     setBusy(true);
     setError(null);
-    const { error: verifyError } = await supabase.auth.mfa.challengeAndVerify({
-      factorId: step.factorId,
-      code: code.trim(),
-    });
+    const { error: verifyError } = await authClient.twoFactor.verifyTotp({ code });
     setBusy(false);
-    if (verifyError) return setError("That code didn't work. Try the current one.");
+    if (verifyError) {
+      setError("That code didn't work. Try the current one, or sign in again.");
+      return;
+    }
     router.replace("/admin");
     router.refresh();
   }
 
-  if (step.kind === "loading") return <p className="muted">Loading…</p>;
-  if (step.kind === "error") return <p className="error">{step.message}</p>;
-
   return (
     <form onSubmit={submit} className="stack">
-      {step.kind === "enrol" && (
-        <>
-          <p>Scan this with your authenticator app, then enter the 6-digit code.</p>
-          {/* biome-ignore lint/performance/noImgElement: an inline SVG data URL from Supabase */}
-          <img src={step.qr} alt="Authenticator QR code" width={200} height={200} />
-          <p className="muted">
-            Or enter this key: <code>{step.secret}</code>
-          </p>
-        </>
-      )}
-      {step.kind === "verify" && <p>Enter the 6-digit code from your authenticator app.</p>}
-      <input
-        inputMode="numeric"
-        autoComplete="one-time-code"
-        pattern="[0-9]{6}"
-        maxLength={6}
-        value={code}
-        onChange={(e) => setCode(e.target.value)}
-        required
-        aria-label="Authenticator code"
-      />
+      <p>Enter the 6-digit code from your authenticator app.</p>
+      <CodeInput />
       <button type="submit" disabled={busy}>
         {busy ? "Checking…" : "Continue"}
+      </button>
+      {error && <p className="error">{error}</p>}
+      <p className="muted">
+        <a href="/admin/login">Back to sign in</a>
+      </p>
+    </form>
+  );
+}
+
+type Enrolment = { qr: string; uri: string; backupCodes: string[] };
+
+/**
+ * First sign-in: confirm the password, scan the QR code into an authenticator app, then enter a
+ * code to switch two-factor on. Backup codes are shown once.
+ */
+export function MfaSetupForm() {
+  const router = useRouter();
+  const [enrolment, setEnrolment] = useState<Enrolment | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function start(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const password = String(new FormData(event.currentTarget).get("password") ?? "");
+    setBusy(true);
+    setError(null);
+    const { data, error: enableError } = await authClient.twoFactor.enable({ password });
+    setBusy(false);
+    if (enableError || !data || !("totpURI" in data)) {
+      setError("That password isn't right.");
+      return;
+    }
+    setEnrolment({
+      uri: data.totpURI,
+      qr: await QRCode.toDataURL(data.totpURI, { margin: 1, width: 220 }),
+      backupCodes: data.backupCodes,
+    });
+  }
+
+  async function confirm(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const code = String(new FormData(event.currentTarget).get("code") ?? "").trim();
+    setBusy(true);
+    setError(null);
+    const { error: verifyError } = await authClient.twoFactor.verifyTotp({ code });
+    setBusy(false);
+    if (verifyError) {
+      setError("That code didn't work. Check the time on your phone and try the current one.");
+      return;
+    }
+    router.replace("/admin");
+    router.refresh();
+  }
+
+  if (!enrolment) {
+    return (
+      <form onSubmit={start} className="stack">
+        <p>Two-step sign in is required. Confirm your password to set up an authenticator app.</p>
+        <input
+          name="password"
+          type="password"
+          autoComplete="current-password"
+          required
+          aria-label="Password"
+        />
+        <button type="submit" disabled={busy}>
+          {busy ? "Checking…" : "Continue"}
+        </button>
+        {error && <p className="error">{error}</p>}
+      </form>
+    );
+  }
+
+  return (
+    <form onSubmit={confirm} className="stack">
+      <p>Scan this with your authenticator app, then enter the 6-digit code it shows.</p>
+      {/* biome-ignore lint/performance/noImgElement: a generated data URL */}
+      <img src={enrolment.qr} alt="Authenticator QR code" width={220} height={220} />
+      <details>
+        <summary>Can't scan it?</summary>
+        <code style={{ wordBreak: "break-all" }}>{enrolment.uri}</code>
+      </details>
+      <p className="muted">
+        Backup codes (each works once if you lose your phone). Keep them somewhere safe:
+      </p>
+      <code className="token">{enrolment.backupCodes.join("  ")}</code>
+      <CodeInput />
+      <button type="submit" disabled={busy}>
+        {busy ? "Checking…" : "Turn on and continue"}
       </button>
       {error && <p className="error">{error}</p>}
     </form>

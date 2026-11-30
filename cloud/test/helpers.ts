@@ -86,12 +86,7 @@ export async function createTestContext(
   const clock = new TestClock();
   const dir = await mkdtemp(path.join(tmpdir(), "haier-cloud-test-"));
   const config = testConfig({ localStorageDir: dir, ...overrides });
-  const storage = new LocalPhotoStorage({
-    rootDir: dir,
-    secret: "test-secret",
-    baseUrl: config.appBaseUrl,
-    now: clock.now,
-  });
+  const storage = new LocalPhotoStorage({ rootDir: dir });
   return {
     config,
     sql,
@@ -147,12 +142,30 @@ export async function uploadPhoto(
   const req = registerRequest(file, overrides);
   const registered = await registerPhoto(ctx, device, req);
   if (!registered.upload) throw new Error("expected an upload URL");
-  await ctx.storage.putObject(registered.upload.path, file);
+  // The same path the Pi takes: PUT to the signed upload URL.
+  await putToUploadUrl(ctx, registered.upload.signedUrl, file);
   const completed = await completePhoto(ctx, device, req.photoId, {
     sha256: req.sha256,
     bytes: req.bytes,
   });
   return { req, file, registered, completed };
+}
+
+export function bodyOf(data: Uint8Array): ReadableStream<Uint8Array> {
+  return new Response(Buffer.from(data)).body as ReadableStream<Uint8Array>;
+}
+
+/** Calls the upload receiver with a signed URL's parameters, as the upload route does. */
+export async function putToUploadUrl(ctx: TestContext, signedUrl: string, data: Uint8Array) {
+  const { receiveUpload, verifyUploadSignature } = await import("../src/lib/uploads.ts");
+  const url = new URL(signedUrl);
+  const photoId = url.pathname.split("/").at(-2) ?? "";
+  if (
+    !verifyUploadSignature(ctx, photoId, url.searchParams.get("exp"), url.searchParams.get("sig"))
+  ) {
+    throw new Error("upload URL signature did not verify");
+  }
+  return receiveUpload(ctx, photoId, { kind: "signed" }, bodyOf(data), String(data.byteLength));
 }
 
 export function registerRequest(

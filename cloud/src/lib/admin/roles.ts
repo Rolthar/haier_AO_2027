@@ -21,7 +21,7 @@ export function isAdminRole(value: unknown): value is AdminRole {
 export interface AdminSession {
   email: string;
   role: AdminRole;
-  /** True when logged in through the development bypass (no Supabase). */
+  /** True when logged in through the development bypass (no BETTER_AUTH_SECRET). */
   devBypass: boolean;
 }
 

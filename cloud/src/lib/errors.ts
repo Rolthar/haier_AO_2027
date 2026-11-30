@@ -15,10 +15,11 @@ export class AppError extends Error {
   readonly code: ApiErrorCode;
   readonly status: number;
 
-  constructor(code: ApiErrorCode, message: string) {
+  /** `status` overrides the code's usual one, e.g. 413 for a `bad_request` that is too large. */
+  constructor(code: ApiErrorCode, message: string, status?: number) {
     super(message);
     this.name = "AppError";
     this.code = code;
-    this.status = STATUS[code];
+    this.status = status ?? STATUS[code];
   }
 }

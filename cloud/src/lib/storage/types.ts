@@ -1,27 +1,25 @@
-import type { SignedUpload } from "@haier/shared";
+/**
+ * Private object storage for the framed photos. Nothing is ever served straight from storage:
+ * the Pi uploads through `PUT /api/v1/device/photos/{id}/upload` and guests read through
+ * `GET /p/{token}/image`, both of which check access first.
+ */
 
-/** Signed upload URLs are valid for 2 hours (the Supabase Storage default). */
+/** Upload URLs given to the Pi are valid for 2 hours. */
 export const UPLOAD_URL_TTL_S = 2 * 60 * 60;
-/** Signed read URLs on the download page are valid for 5 minutes. */
-export const READ_URL_TTL_S = 5 * 60;
 
-export interface SignedReadOptions {
-  /** When set, the URL downloads the file under this name instead of showing it. */
-  downloadName?: string;
+export interface StoredObject {
+  stream: ReadableStream<Uint8Array>;
+  size: number;
 }
 
-/** Private object storage for the framed photos. */
 export interface PhotoStorage {
-  readonly name: "local" | "supabase";
-  /**
-   * A URL the Photo Pi uploads the file to with a single PUT. It never overwrites: uploading to
-   * a path that already has a file fails with 409 ("exists"), which the Pi treats as done.
-   */
-  createSignedUploadUrl(path: string): Promise<SignedUpload>;
-  /** A short-lived URL that reads the file. */
-  createSignedReadUrl(path: string, ttlS: number, options?: SignedReadOptions): Promise<string>;
-  /** The stored file, or null when there is none. */
+  readonly name: "local" | "vercel-blob";
+  /** Stores a file. Never overwrites: a path that already has a file answers `exists`. */
+  putObject(path: string, data: Uint8Array, contentType: string): Promise<"created" | "exists">;
+  /** The whole file, or null when there is none (complete checks its size and hash). */
   getObject(path: string): Promise<Uint8Array | null>;
+  /** The file as a stream, for the image route, or null when there is none. */
+  openObject(path: string): Promise<StoredObject | null>;
   /** Deletes the file. Deleting a missing file is not an error. */
   deleteObject(path: string): Promise<void>;
 }

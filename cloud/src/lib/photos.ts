@@ -24,6 +24,7 @@ import type { AuthedDevice } from "./devices.ts";
 import { AppError } from "./errors.ts";
 import { GIVE_UP_AFTER_S } from "./sms/outbox.ts";
 import { buildPhotoSms, downloadUrl } from "./sms/text.ts";
+import { signedUploadFor } from "./uploads.ts";
 
 export function photoStoragePath(photoId: string, capturedAt: Date): string {
   const day = capturedAt.toISOString().slice(0, 10);
@@ -204,8 +205,7 @@ export async function registerPhoto(
     });
   }
 
-  const upload =
-    photo.status === "registered" ? await ctx.storage.createSignedUploadUrl(storagePath) : null;
+  const upload = photo.status === "registered" ? signedUploadFor(ctx, photoId, storagePath) : null;
   return { status: await getPhotoStatus(ctx.sql, photoId, now), upload };
 }
 

@@ -8,7 +8,8 @@
  * - devices with fixed, well-known dev tokens (`dev-token-<slug>`), so the Photo Pi, stations and
  *   wrapper can be pointed at a local cloud without copying tokens around.
  *
- * Refuses to run when NODE_ENV=production: real device tokens are made in admin.
+ * Refuses to run when NODE_ENV=production or against a non-local database: real device tokens
+ * are made in admin, real admins with admin:create, real consent texts with consent:add.
  */
 
 import { hashToken } from "../src/lib/crypto.ts";
@@ -23,6 +24,14 @@ if (process.env.NODE_ENV === "production") {
 const url = process.env.DATABASE_URL;
 if (!url) {
   console.error("DATABASE_URL is not set (see cloud/.env.example)");
+  process.exit(1);
+}
+// Dev tokens are well known: never put them in a real database by accident.
+const host = new URL(url).hostname;
+if (!["localhost", "127.0.0.1", "::1"].includes(host) && process.env.SEED_ALLOW_REMOTE !== "1") {
+  console.error(
+    `db:seed only runs against a local database, not ${host} (SEED_ALLOW_REMOTE=1 to override)`,
+  );
   process.exit(1);
 }
 

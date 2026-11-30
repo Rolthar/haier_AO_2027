@@ -24,8 +24,7 @@ beforeAll(async () => {
   ctx = await createTestContext(db.sql, {
     nodeEnv: "development",
     adminDevBypass: true,
-    supabaseUrl: undefined,
-    supabaseAnonKey: undefined,
+    betterAuthSecret: undefined,
   });
   // Server actions use the process-wide context; point it at the test one.
   (globalThis as { __haierContext?: unknown }).__haierContext = ctx;

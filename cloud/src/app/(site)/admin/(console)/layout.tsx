@@ -38,7 +38,7 @@ export default async function ConsoleLayout({ children }: { children: ReactNode 
         {session.devBypass && (
           <div className="banner dev">
             DEV BYPASS: no login. Development only (NODE_ENV=development, ADMIN_DEV_BYPASS=1, no
-            Supabase configured).
+            BETTER_AUTH_SECRET set).
           </div>
         )}
         <AutoRefresh seconds={15} />
