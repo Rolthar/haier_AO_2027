@@ -4,7 +4,7 @@
  * Admin server actions. Each one checks the session and role itself, and every change is written
  * to the audit log by the function it calls.
  */
-import { parsePhone } from "@haier/shared";
+import { parseEmail } from "@haier/shared";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { createAdminAccount, resetAdminTwoFactor, setAdminPassword } from "@/lib/admin/accounts.ts";
@@ -29,10 +29,10 @@ import {
   rotateDeviceToken,
 } from "@/lib/devices.ts";
 import { purgeInBackground } from "@/lib/download.ts";
+import { dispatchInBackground } from "@/lib/email/outbox.ts";
 import { AppError } from "@/lib/errors.ts";
 import { logError } from "@/lib/log.ts";
 import { applyPhotoCommand, newIdempotencyKey, requestPhotoRemoval } from "@/lib/photos.ts";
-import { dispatchInBackground } from "@/lib/sms/outbox.ts";
 
 export interface ActionState {
   ok: boolean;
@@ -64,9 +64,9 @@ function authOrNull() {
   return adminAuthConfigured(getAppContext().config) ? getAuth() : null;
 }
 
-// ---- Photos & SMS (ops) ----------------------------------------------------------------------
+// ---- Photos & email (ops) --------------------------------------------------------------------
 
-export async function resendPhotoSms(form: FormData): Promise<void> {
+export async function resendPhotoEmail(form: FormData): Promise<void> {
   const session = await requireAdminOrThrow("ops");
   const ctx = getAppContext();
   const result = await applyPhotoCommand(ctx, { actor: actorOf(session) }, text(form, "photoId"), {
@@ -78,31 +78,38 @@ export async function resendPhotoSms(form: FormData): Promise<void> {
   revalidatePath("/admin/photos");
 }
 
-export async function fixPhotoNumber(_prev: ActionState, form: FormData): Promise<ActionState> {
+export async function fixPhotoEmail(_prev: ActionState, form: FormData): Promise<ActionState> {
   try {
     const session = await requireAdminOrThrow("ops");
     const ctx = getAppContext();
     if (form.get("adult") !== "on") {
       return { ok: false, message: "Confirm the guest is 18 or over" };
     }
-    const parsed = parsePhone(text(form, "phone"));
-    if (!parsed.ok)
-      return { ok: false, message: `That number is ${parsed.reason.replace("_", " ")}` };
+    const parsed = parseEmail(text(form, "email"));
+    if (!parsed.ok) {
+      const why = parsed.reason === "too_long" ? "too long" : parsed.reason;
+      return { ok: false, message: `That email address is ${why}` };
+    }
     const result = await applyPhotoCommand(
       ctx,
       { actor: actorOf(session) },
       text(form, "photoId"),
       {
-        type: "fix_number",
+        type: "fix_email",
         idempotencyKey: newIdempotencyKey(),
         issuedAt: ctx.now().toISOString(),
-        phoneE164: parsed.e164,
+        email: parsed.email,
         adultConfirmed: true,
       },
     );
     if (result.dispatch.length > 0) after(() => dispatchInBackground(ctx, result.dispatch));
     revalidatePath("/admin/photos");
-    return { ok: true, message: "Number changed; a new link is being sent." };
+    return {
+      ok: true,
+      message: parsed.suggestion
+        ? `Email changed; a new link is being sent. Did they mean ${parsed.suggestion}?`
+        : "Email changed; a new link is being sent.",
+    };
   } catch (error) {
     return fail(error);
   }
@@ -114,7 +121,7 @@ export interface PhotoSearchState {
   rows: PhotoQueueRow[] | null;
 }
 
-/** Search by full number or last 3 digits. Audited; results masked. */
+/** Search by the guest's full email address. Audited; results masked. */
 export async function searchPhotosAction(
   _prev: PhotoSearchState,
   form: FormData,
@@ -123,7 +130,7 @@ export async function searchPhotosAction(
     const session = await requireAdminOrThrow("ops");
     const search = parsePhotoSearch(text(form, "q"));
     if (!search) {
-      return { ok: false, message: "Enter a full mobile number or the last 3 digits", rows: null };
+      return { ok: false, message: "Enter the guest's full email address", rows: null };
     }
     return {
       ok: true,

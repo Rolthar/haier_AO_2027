@@ -19,11 +19,11 @@ export const DEV_CONSENT_TEXTS: ConsentTextSeed[] = [
   {
     activation: "photo",
     purpose: "delivery",
-    version: "photo-delivery-v1",
+    version: "photo-delivery-v2",
     body:
       "I am 18 or over (or the adult responsible for the child in this photo). I agree to " +
-      "Haier storing this photo and sending one SMS with a download link to this number. " +
-      "The photo and number are deleted by 28 February 2027.",
+      "Haier storing this photo and emailing it, with a download link, to this address. " +
+      "The photo and address are deleted by 28 February 2027.",
   },
   {
     activation: "tennis",

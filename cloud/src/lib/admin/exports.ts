@@ -7,8 +7,8 @@ import type { AppContext } from "../context.ts";
 import { hashToken, newExportToken } from "../crypto.ts";
 import { type CsvValue, toCsv } from "../csv.ts";
 import type { Db } from "../db.ts";
+import { EVENT_TIME_ZONE } from "../email/outbox.ts";
 import { AppError } from "../errors.ts";
-import { SMS_TIME_ZONE } from "../sms/outbox.ts";
 import {
   type AdminSession,
   actorOf,
@@ -18,7 +18,7 @@ import {
 } from "./roles.ts";
 
 export const EXPORT_LINK_TTL_S = 5 * 60;
-export const EXPORT_DATASETS: ExportDataset[] = ["leads", "prize_draw", "counts", "sms"];
+export const EXPORT_DATASETS: ExportDataset[] = ["leads", "prize_draw", "counts", "delivery"];
 
 export function isExportDataset(value: unknown): value is ExportDataset {
   return typeof value === "string" && (EXPORT_DATASETS as string[]).includes(value);
@@ -104,8 +104,8 @@ export async function buildDataset(
       return leadsDataset(db, "prize_draw");
     case "counts":
       return countsDataset(db);
-    case "sms":
-      return smsDataset(db);
+    case "delivery":
+      return deliveryDataset(db);
   }
 }
 
@@ -173,25 +173,29 @@ async function leadsDataset(db: Db, list: "marketing" | "prize_draw") {
 
 /** Counts by Melbourne day and activation. */
 async function countsDataset(db: Db) {
-  const tz = SMS_TIME_ZONE;
+  const tz = EVENT_TIME_ZONE;
   const rows = await db<{ day: string; activation: string; metric: string; n: number }[]>`
     select day, activation, metric, n from (
       select to_char(captured_at at time zone ${tz}, 'YYYY-MM-DD') as day, 'photo' as activation,
         'photos_taken' as metric, count(*)::int as n
       from photos group by 1
       union all
-      select to_char(captured_at at time zone ${tz}, 'YYYY-MM-DD'), 'photo', 'photos_with_number',
+      select to_char(captured_at at time zone ${tz}, 'YYYY-MM-DD'), 'photo', 'photos_with_email',
         count(*)::int
-      from photos where phone_e164 is not null or exists (
+      from photos where email is not null or exists (
         select 1 from messages m where m.photo_id = photos.id
       ) group by 1
       union all
-      select to_char(sent_at at time zone ${tz}, 'YYYY-MM-DD'), 'photo', 'sms_sent', count(*)::int
+      select to_char(sent_at at time zone ${tz}, 'YYYY-MM-DD'), 'photo', 'emails_sent', count(*)::int
       from messages where sent_at is not null group by 1
       union all
-      select to_char(delivered_at at time zone ${tz}, 'YYYY-MM-DD'), 'photo', 'sms_delivered',
+      select to_char(delivered_at at time zone ${tz}, 'YYYY-MM-DD'), 'photo', 'emails_delivered',
         count(*)::int
       from messages where delivered_at is not null group by 1
+      union all
+      select to_char(bounced_at at time zone ${tz}, 'YYYY-MM-DD'), 'photo', 'emails_bounced',
+        count(*)::int
+      from messages where bounced_at is not null group by 1
       union all
       select to_char(created_at_device at time zone ${tz}, 'YYYY-MM-DD'), 'tennis', 'entries',
         count(*)::int
@@ -216,9 +220,9 @@ async function countsDataset(db: Db) {
   };
 }
 
-/** SMS delivery summary by day, status and error. No numbers. */
-async function smsDataset(db: Db) {
-  const tz = SMS_TIME_ZONE;
+/** Email delivery summary by day, status and error. No addresses. */
+async function deliveryDataset(db: Db) {
+  const tz = EVENT_TIME_ZONE;
   const rows = await db<
     { day: string; status: string; last_error: string | null; n: number; attempts: number }[]
   >`

@@ -11,12 +11,9 @@ import type { AdminSession } from "../src/lib/admin/roles.ts";
 import { loadConfig, productionConfigProblems } from "../src/lib/config.ts";
 import { createContext } from "../src/lib/context.ts";
 import { hashToken, sha256Hex } from "../src/lib/crypto.ts";
+import { FakeEmailProvider } from "../src/lib/email/fake.ts";
 import { recordEntries } from "../src/lib/entries.ts";
 import { completePhoto, registerPhoto } from "../src/lib/photos.ts";
-import { ClickSendProvider } from "../src/lib/sms/clicksend.ts";
-import { FakeSmsProvider } from "../src/lib/sms/fake.ts";
-import { applyDeliveryReceipt, dispatchMessages, receiptStatus } from "../src/lib/sms/outbox.ts";
-import { parseClickSendReceipt } from "../src/lib/sms/receipt.ts";
 import { tennisKioskBase } from "../src/lib/tennis.ts";
 import { playHeaders } from "../src/proxy.ts";
 import {
@@ -47,163 +44,15 @@ afterAll(async () => {
 });
 
 // ------------------------------------------------------------------------------------------
-// ClickSend provider (stubbed fetch: nothing leaves the process)
-
-function clicksend(answer: (url: string) => Response | Promise<Response>) {
-  return new ClickSendProvider({
-    username: "user",
-    apiKey: "key",
-    from: "+61400000000",
-    fetch: async (url) => answer(String(url)),
-  });
-}
-const req = { to: "+61412345678", body: "hi", reference: "r.1" };
-const sendJson = (status: string) =>
-  new Response(JSON.stringify({ data: { messages: [{ status, message_id: "m-1" }] } }));
-
-describe("ClickSend outcomes", () => {
-  it("maps HTTP and per-message statuses", async () => {
-    expect(await clicksend(() => sendJson("SUCCESS")).send(req)).toEqual({
-      ok: true,
-      providerMessageId: "m-1",
-    });
-    const kind = async (r: () => Response | Promise<Response>) => {
-      const result = await clicksend(r).send(req);
-      return result.ok ? "ok" : result.kind;
-    };
-    expect(await kind(() => new Response("{}", { status: 401 }))).toBe("auth");
-    expect(await kind(() => new Response("{}", { status: 429 }))).toBe("retry");
-    expect(await kind(() => new Response("{}", { status: 503 }))).toBe("unknown");
-    expect(await kind(() => sendJson("DUPLICATE_MESSAGE"))).toBe("duplicate");
-    expect(await kind(() => sendJson("INVALID_RECIPIENT"))).toBe("permanent");
-    expect(await kind(() => sendJson("INSUFFICIENT_CREDIT"))).toBe("retry");
-  });
-
-  it("treats a timeout as unknown, and a DNS failure as safe to retry", async () => {
-    const timeout = clicksend(() => {
-      throw new DOMException("The operation timed out", "TimeoutError");
-    });
-    expect(await timeout.send(req)).toMatchObject({ ok: false, kind: "unknown" });
-    const dns = clicksend(() => {
-      throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ENOTFOUND" } });
-    });
-    expect(await dns.send(req)).toMatchObject({ ok: false, kind: "retry" });
-  });
-
-  it("looks a reference up in the SMS history by exact custom_string", async () => {
-    const urls: string[] = [];
-    const provider = clicksend((url) => {
-      urls.push(url);
-      return new Response(
-        JSON.stringify({
-          data: {
-            data: [
-              { message_id: "other", custom_string: "r.10" },
-              { message_id: "m-7", custom_string: "r.1" },
-            ],
-          },
-        }),
-      );
-    });
-    expect(await provider.lookup("r.1", new Date("2027-01-20T01:00:00Z"))).toEqual({
-      found: true,
-      providerMessageId: "m-7",
-    });
-    expect(urls[0]).toContain("/v3/sms/history?");
-    expect(urls[0]).toContain("q=custom_string%3Ar.1");
-    expect(await provider.lookup("r.2", new Date())).toEqual({ found: false });
-    const down = clicksend(() => new Response("{}", { status: 500 }));
-    expect(await down.lookup("r.1", new Date())).toEqual({ error: "history http 500" });
-  });
-});
-
-// ------------------------------------------------------------------------------------------
-// Delivery receipts, modelled on ClickSend's documented receipt push fields
-
-const FORM_DELIVERED =
-  "timestamp_send=1768870000&timestamp=1768870012&message_id=MSG-1&status=Delivered" +
-  "&status_code=201&status_text=Success%3A+Message+received+on+handset.&error_code=&error_text=" +
-  "&custom_string=CUSTOM&user_id=1234&subaccount_id=5678&message_type=sms";
-const JSON_UNDELIVERED = {
-  timestamp_send: "1768870000",
-  timestamp: "1768870100",
-  message_id: "MSG-2",
-  status: "Undelivered",
-  status_code: "301",
-  status_text: "Failed: Message failed to deliver.",
-  error_code: "",
-  error_text: "",
-  custom_string: "CUSTOM",
-  user_id: "1234",
-  subaccount_id: "5678",
-  message_type: "sms",
-};
-
-describe("delivery receipts", () => {
-  it("parses form and JSON receipts", () => {
-    expect(parseClickSendReceipt("application/x-www-form-urlencoded", FORM_DELIVERED)).toEqual({
-      providerMessageId: "MSG-1",
-      reference: "CUSTOM",
-      status: "Delivered",
-      statusCode: "201",
-      statusText: "Success: Message received on handset.",
-      errorText: undefined,
-    });
-    expect(
-      parseClickSendReceipt("application/json", JSON.stringify(JSON_UNDELIVERED))?.statusCode,
-    ).toBe("301");
-    expect(parseClickSendReceipt("application/json", "not json")).toBeNull();
-  });
-
-  it("maps status, then status_code, then status_text", () => {
-    expect(receiptStatus({ status: "Delivered" })).toBe("delivered");
-    expect(receiptStatus({ status: "Undelivered" })).toBe("failed");
-    expect(receiptStatus({ statusCode: "201" })).toBe("delivered");
-    expect(receiptStatus({ statusCode: "301" })).toBe("failed");
-    expect(receiptStatus({ statusText: "Success: Message received on handset." })).toBe(
-      "delivered",
-    );
-    expect(receiptStatus({ statusText: "Failed: Message failed to deliver." })).toBe("failed");
-    expect(receiptStatus({ status: "Sent", statusCode: "200" })).toBe("ignored");
-  });
-
-  it("matches a receipt by provider id or by our per-attempt custom_string", async () => {
-    const device = await makeDevice(db.sql, "photo");
-    const { completed } = await uploadPhoto(ctx, device, { phoneE164: "+61400100200" });
-    const id = completed.dispatch[0] ?? "";
-    await dispatchMessages(ctx, [id]);
-    const [{ provider_message_id }] = (await db.sql`
-      select provider_message_id from messages where id = ${id}
-    `) as unknown as [{ provider_message_id: string }];
-    const form = FORM_DELIVERED.replace("MSG-1", provider_message_id).replace("CUSTOM", `${id}.1`);
-    const receipt = parseClickSendReceipt("application/x-www-form-urlencoded", form);
-    expect(await applyDeliveryReceipt(ctx, receipt ?? {})).toEqual({
-      matched: true,
-      status: "delivered",
-    });
-
-    const second = await uploadPhoto(ctx, device, { phoneE164: "+61400100201" });
-    const id2 = second.completed.dispatch[0] ?? "";
-    await dispatchMessages(ctx, [id2]);
-    const failed = parseClickSendReceipt(
-      "application/json",
-      JSON.stringify({ ...JSON_UNDELIVERED, message_id: "", custom_string: `${id2}.1` }),
-    );
-    expect(await applyDeliveryReceipt(ctx, failed ?? {})).toMatchObject({ matched: true });
-    const [row] = await db.sql`select status, last_error from messages where id = ${id2}`;
-    expect(row).toMatchObject({ status: "failed" });
-    expect(row?.last_error).toContain("301");
-  });
-});
-
-// ------------------------------------------------------------------------------------------
 
 describe("production misconfiguration", () => {
   it("refuses fakes in production", () => {
     const fakes = loadConfig({ NODE_ENV: "production", DATABASE_URL: "postgres://x" });
     expect(productionConfigProblems(fakes)).toEqual(
       expect.arrayContaining([
-        "SMS_PROVIDER must be clicksend",
+        "EMAIL_PROVIDER must be resend",
+        "RESEND_API_KEY and EMAIL_FROM are required",
+        "RESEND_WEBHOOK_SECRET (whsec_…) is required",
         "STORAGE_DRIVER must be vercel-blob",
         "BLOB_READ_WRITE_TOKEN is required",
         "BETTER_AUTH_SECRET must be at least 32 characters",
@@ -217,10 +66,10 @@ describe("production misconfiguration", () => {
       NODE_ENV: "production",
       DATABASE_URL:
         "postgres://u:p@ep-cool-name-a1b2c3d4-pooler.ap-southeast-2.aws.neon.tech/neondb?sslmode=require",
-      SMS_PROVIDER: "clicksend",
-      CLICKSEND_USERNAME: "u",
-      CLICKSEND_API_KEY: "k",
-      CLICKSEND_FROM: "+61400000000",
+      EMAIL_PROVIDER: "resend",
+      RESEND_API_KEY: "re_test",
+      EMAIL_FROM: "Haier Performance Lab <photos@example.com.au>",
+      RESEND_WEBHOOK_SECRET: "whsec_dGVzdA==",
       STORAGE_DRIVER: "vercel-blob",
       BLOB_READ_WRITE_TOKEN: "vercel_blob_rw_x",
       BETTER_AUTH_SECRET: "b".repeat(32),
@@ -232,19 +81,21 @@ describe("production misconfiguration", () => {
     expect(productionConfigProblems(loadConfig({ NODE_ENV: "development" }))).toEqual([]);
   });
 
-  it("the fake provider logs the reference only, never the number, body or token", async () => {
+  it("the fake provider logs the idempotency key only, never the address, content or token", async () => {
     const info = vi.spyOn(console, "info").mockImplementation(() => {});
-    const fake = new FakeSmsProvider({ log: true });
+    const fake = new FakeEmailProvider({ log: true });
     await fake.send({
-      to: "+61412345678",
-      body: "secret https://p.x/AbCdEfGhIjKlMnOp",
-      reference: "id.1",
+      to: "kim.secret@example.com",
+      subject: "s",
+      text: "secret https://p.x/AbCdEfGhIjKlMnOp",
+      html: "<p>secret https://p.x/AbCdEfGhIjKlMnOp</p>",
+      idempotencyKey: "photo-email/id-1",
     });
     const logged = info.mock.calls.flat().join(" ");
     info.mockRestore();
-    expect(logged).toContain("id.1");
+    expect(logged).toContain("photo-email/id-1");
     expect(logged).not.toContain("AbCdEfGhIjKlMnOp");
-    expect(logged).not.toContain("412");
+    expect(logged).not.toContain("kim.secret");
   });
 });
 
@@ -270,23 +121,20 @@ describe("storage", () => {
 });
 
 describe("admin: search, delete and lead datasets", () => {
-  it("finds photos by full number or last 3 digits, masked, and audits the search", async () => {
+  it("finds photos by full email address, masked, and audits the search", async () => {
     const device = await makeDevice(db.sql, "photo");
-    const { req: photo } = await uploadPhoto(ctx, device, { phoneE164: "+61411222987" });
-    expect(parsePhotoSearch("0411 222 987")).toEqual({ phoneE164: "+61411222987" });
-    expect(parsePhotoSearch("987")).toEqual({ last3: "987" });
-    expect(parsePhotoSearch("98")).toBeNull();
+    const { req: photo } = await uploadPhoto(ctx, device, { email: "searchme@example.com" });
+    expect(parsePhotoSearch("  SearchMe@Example.com ")).toEqual({ email: "searchme@example.com" });
+    expect(parsePhotoSearch("searchme")).toBeNull();
 
-    const full = await searchPhotoQueue(ctx, ops, { phoneE164: "+61411222987" });
+    const full = await searchPhotoQueue(ctx, ops, { email: "searchme@example.com" });
     expect(full.map((r) => r.id)).toEqual([photo.photoId]);
-    expect(full[0]?.phoneMasked).toBe("+61 4•• ••• 987");
-    const last3 = await searchPhotoQueue(ctx, ops, { last3: "987" });
-    expect(last3.map((r) => r.id)).toContain(photo.photoId);
-    expect(await searchPhotoQueue(ctx, ops, { phoneE164: "+61411222988" })).toEqual([]);
+    expect(full[0]?.emailMasked).toBe("s•••@example.com");
+    expect(await searchPhotoQueue(ctx, ops, { email: "searchyou@example.com" })).toEqual([]);
 
     const audits = await db.sql`select detail from audit_log where action = 'photo.search'`;
-    expect(audits).toHaveLength(3);
-    expect(JSON.stringify(audits)).not.toContain("222");
+    expect(audits).toHaveLength(2);
+    expect(JSON.stringify(audits)).not.toContain("search");
   });
 
   it("tombstones an entry: personal data gone, audited, never revived", async () => {

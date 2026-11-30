@@ -54,14 +54,14 @@ describe("download page token states", () => {
     expect(view.storagePath).toMatch(/^photos\/2027-01-20\/[0-9a-f-]{36}\.jpg$/);
   });
 
-  it("revoked after Fix number", async () => {
+  it("revoked after Fix email", async () => {
     const device = await makeDevice(db.sql, "photo");
     const { req } = await uploadPhoto(ctx, device);
     await applyPhotoCommand(ctx, { actor: "test" }, req.photoId, {
-      type: "fix_number",
+      type: "fix_email",
       idempotencyKey: uuid(),
       issuedAt: "2027-01-20T01:00:00.000Z",
-      phoneE164: "+61400000111",
+      email: "other@example.com",
       adultConfirmed: true,
     });
     expect(await resolveDownloadToken(ctx, req.linkToken)).toEqual({ state: "revoked" });
@@ -74,9 +74,8 @@ describe("download page token states", () => {
     expect(await resolveDownloadToken(ctx, req.linkToken)).toEqual({ state: "deleted" });
     await purgePhoto(ctx, photoId);
     expect(await ctx.storage.getObject(registered.upload?.path ?? "")).toBeNull();
-    const [row] =
-      await db.sql`select status, phone_e164, deleted_at from photos where id = ${photoId}`;
-    expect(row).toMatchObject({ status: "deleted", phone_e164: null });
+    const [row] = await db.sql`select status, email, deleted_at from photos where id = ${photoId}`;
+    expect(row).toMatchObject({ status: "deleted", email: null });
     const [msg] = await db.sql`select to_address, body from messages where photo_id = ${photoId}`;
     expect(msg).toMatchObject({ to_address: null, body: null });
     // A re-register from the Pi can't bring it back.

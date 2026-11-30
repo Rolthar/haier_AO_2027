@@ -1,9 +1,10 @@
 /**
  * The photo pipeline (docs/PLAN.md, "Cloud app"): register → upload to Storage → complete, then
- * Fix number and Resend. Every step is safe to repeat.
+ * Fix email and Resend. Every step is safe to repeat.
  */
 import {
-  maskPhone,
+  type DeliveryState,
+  maskEmail,
   newUuid,
   type PhotoCommandRequest,
   type PhotoCommandResponse,
@@ -12,7 +13,6 @@ import {
   type PhotoRegisterResponse,
   type PhotoState,
   type PhotoStatus,
-  type SmsState,
 } from "@haier/shared";
 import { audit } from "./audit.ts";
 import { photoExpiry } from "./config.ts";
@@ -21,9 +21,9 @@ import { hashToken, newLinkToken, sha256Hex } from "./crypto.ts";
 import type { Db } from "./db.ts";
 import { isUniqueViolation } from "./db.ts";
 import type { AuthedDevice } from "./devices.ts";
+import { buildPhotoEmail, downloadUrl } from "./email/message.ts";
+import { GIVE_UP_AFTER_S } from "./email/outbox.ts";
 import { AppError } from "./errors.ts";
-import { GIVE_UP_AFTER_S } from "./sms/outbox.ts";
-import { buildPhotoSms, downloadUrl } from "./sms/text.ts";
 import { signedUploadFor } from "./uploads.ts";
 
 export function photoStoragePath(photoId: string, capturedAt: Date): string {
@@ -34,7 +34,7 @@ export function photoStoragePath(photoId: string, capturedAt: Date): string {
 interface PhotoRow {
   id: string;
   device_id: string;
-  phone_e164: string | null;
+  email: string | null;
   adult_confirmed: boolean;
   storage_path: string;
   sha256: string;
@@ -59,7 +59,7 @@ export async function consentTextId(
   return row?.id ?? null;
 }
 
-function smsState(status: string | null): SmsState {
+function deliveryState(status: string | null): DeliveryState {
   switch (status) {
     case "queued":
       return "queued";
@@ -67,11 +67,23 @@ function smsState(status: string | null): SmsState {
       return "sent";
     case "delivered":
       return "delivered";
+    case "bounced":
+      return "bounced";
     case "failed":
       return "failed";
     default:
       return "none";
   }
+}
+
+/**
+ * The message row stores the download link (`body`); the email around it is built at send time.
+ * Building it here as well checks the link and the privacy URL before anything is queued.
+ */
+function messageLink(ctx: AppContext, token: string, expiresAt: Date): string {
+  const url = downloadUrl(ctx.config.downloadBaseUrl, token);
+  buildPhotoEmail({ url, expiresAt, privacyPolicyUrl: ctx.config.privacyPolicyUrl });
+  return url;
 }
 
 /** Status of photos for the Pi's status list (and the command responses). */
@@ -86,15 +98,15 @@ export async function getPhotoStatuses(
     {
       id: string;
       status: PhotoState;
-      phone_e164: string | null;
+      email: string | null;
       updated_at: Date;
-      sms_status: string | null;
-      sms_updated_at: Date | null;
+      message_status: string | null;
+      message_updated_at: Date | null;
       link_active: boolean;
     }[]
   >`
-    select p.id, p.status, p.phone_e164, p.updated_at,
-      m.status as sms_status, m.updated_at as sms_updated_at,
+    select p.id, p.status, p.email, p.updated_at,
+      m.status as message_status, m.updated_at as message_updated_at,
       case
         when p.status = 'deleted' or p.delete_requested_at is not null then false
         when p.status = 'registered' then true
@@ -115,12 +127,14 @@ export async function getPhotoStatuses(
   `;
   return rows.map((r) => {
     const updated =
-      r.sms_updated_at && r.sms_updated_at > r.updated_at ? r.sms_updated_at : r.updated_at;
+      r.message_updated_at && r.message_updated_at > r.updated_at
+        ? r.message_updated_at
+        : r.updated_at;
     return {
       photoId: r.id,
       photo: r.status,
-      sms: smsState(r.sms_status),
-      phoneMasked: r.phone_e164 ? maskPhone(r.phone_e164) : null,
+      delivery: deliveryState(r.message_status),
+      emailMasked: r.email ? maskEmail(r.email) : null,
       linkActive: r.link_active,
       updatedAt: updated.toISOString(),
     };
@@ -144,11 +158,11 @@ export async function registerPhoto(
   const photoId = req.photoId.toLowerCase();
   const capturedAt = new Date(req.capturedAt);
   const storagePath = photoStoragePath(photoId, capturedAt);
-  // Photos are delivered by SMS only (no QR code), so a number is required.
-  if (!req.phoneE164 || !req.adultConfirmed) {
-    throw new AppError("bad_request", "phoneE164: a phone number from an adult is required");
+  // Photos are delivered by email only (no QR code), so an address is required.
+  if (!req.email || !req.adultConfirmed) {
+    throw new AppError("bad_request", "email: an email address from an adult is required");
   }
-  const phone = req.phoneE164;
+  const email = req.email;
   // The consent the guest ticked must be on record: an unknown version is a misconfigured Pi
   // (its CONSENT_VERSION and CONSENT_TEXT must match a consent_texts row). The Pi shows a 4xx as
   // needing attention, so this is refused rather than stored without its wording.
@@ -164,11 +178,11 @@ export async function registerPhoto(
   try {
     inserted = await ctx.sql`
       insert into photos (
-        id, device_id, captured_at, phone_e164, adult_confirmed, minor_in_photo, consent_version,
+        id, device_id, captured_at, email, adult_confirmed, minor_in_photo, consent_version,
         consent_text_id, frame_version, storage_path, sha256, bytes, link_token_hash,
         link_token_pending, registered_at, delete_after, updated_at
       ) values (
-        ${photoId}, ${deviceId}, ${capturedAt}, ${phone}, ${req.adultConfirmed}, ${req.minorInPhoto},
+        ${photoId}, ${deviceId}, ${capturedAt}, ${email}, ${req.adultConfirmed}, ${req.minorInPhoto},
         ${req.consentVersion}, ${consentId}, ${req.frameVersion}, ${storagePath}, ${req.sha256},
         ${req.bytes}, ${hashToken(req.linkToken)}, ${req.linkToken}, ${now},
         ${photoExpiry(ctx.config, now)}, ${now}
@@ -187,7 +201,7 @@ export async function registerPhoto(
 
   if (inserted.length === 0 && photo.status === "registered") {
     // A repeat before upload. The Pi may have re-framed the file, so take the new hash and size.
-    // The phone and token are not changed by a repeat: Fix number is the only way to do that.
+    // The address and token are not changed by a repeat: Fix email is the only way to do that.
     if (photo.sha256 !== req.sha256 || photo.bytes !== req.bytes) {
       await ctx.sql`
         update photos set sha256 = ${req.sha256}, bytes = ${req.bytes}, updated_at = ${now}
@@ -217,7 +231,7 @@ export interface CompleteResult {
 
 /**
  * Complete: check the stored file's size and SHA-256, then in one transaction mark the photo
- * uploaded, create its download link and queue the SMS (only when a number was given).
+ * uploaded, create its download link and queue the email (only when an address was given).
  */
 export async function completePhoto(
   ctx: AppContext,
@@ -260,15 +274,12 @@ export async function completePhoto(
       returning id
     `;
     const ids: string[] = [];
-    if (link && locked.phone_e164 && locked.link_token_pending) {
-      const body = buildPhotoSms(
-        downloadUrl(ctx.config.downloadBaseUrl, locked.link_token_pending),
-        expiresAt,
-      );
+    if (link && locked.email && locked.link_token_pending) {
+      const body = messageLink(ctx, locked.link_token_pending, expiresAt);
       const [message] = await tx<{ id: string }[]>`
         insert into messages (idempotency_key, photo_id, link_id, to_address, body, next_attempt_at,
                               give_up_at, created_by, created_at, updated_at)
-        values (${`photo:${photoId}:initial`}, ${photoId}, ${link.id}, ${locked.phone_e164}, ${body},
+        values (${`photo:${photoId}:initial`}, ${photoId}, ${link.id}, ${locked.email}, ${body},
                 ${now}, ${new Date(now.getTime() + GIVE_UP_AFTER_S * 1000)}, ${"system"}, ${now}, ${now})
         on conflict (idempotency_key) do nothing
         returning id
@@ -285,7 +296,7 @@ export async function completePhoto(
       action: "photo.complete",
       targetType: "photo",
       targetId: photoId,
-      detail: { smsQueued: ids.length > 0 },
+      detail: { emailQueued: ids.length > 0 },
     });
     return ids;
   });
@@ -305,9 +316,10 @@ export interface CommandResult {
 }
 
 /**
- * Fix number and Resend. The cloud is the only writer of messages. Both revoke the live link,
- * make a new one and queue a new SMS; before upload, Fix number only swaps the number and token
- * (the Pi's token is recorded as revoked), and "complete" sends to the new number.
+ * Fix email and Resend. The cloud is the only writer of messages. Both revoke the live link,
+ * make a new one and queue a new email; before upload, Fix email only swaps the address and
+ * token (the Pi's token is recorded as revoked), and "complete" sends to the new address. An
+ * email already sent to a wrong address can't be recalled; only its link stops working.
  */
 export async function applyPhotoCommand(
   ctx: AppContext,
@@ -338,8 +350,8 @@ export async function applyPhotoCommand(
     }
 
     let messageId: string | null = null;
-    if (cmd.type === "fix_number") {
-      messageId = await fixNumber(tx, ctx, photo, cmd.phoneE164, key, who.actor, now);
+    if (cmd.type === "fix_email") {
+      messageId = await fixEmail(tx, ctx, photo, cmd.email, key, who.actor, now);
     } else {
       messageId = await resend(tx, ctx, photo, key, who.actor, now);
     }
@@ -354,7 +366,7 @@ export async function applyPhotoCommand(
       action: `photo.${cmd.type}`,
       targetType: "photo",
       targetId: photoId,
-      detail: { smsQueued: messageId !== null },
+      detail: { emailQueued: messageId !== null },
     });
     return { result: "applied" as const, dispatch: messageId ? [messageId] : [] };
   });
@@ -369,51 +381,51 @@ export async function applyPhotoCommand(
   };
 }
 
-async function fixNumber(
+async function fixEmail(
   tx: Db,
   ctx: AppContext,
   photo: PhotoRow,
-  phone: string,
+  email: string,
   key: string,
   actor: string,
   now: Date,
 ): Promise<string | null> {
-  // The command carries adultConfirmed: true (only adults give a number), so record that.
+  // The command carries adultConfirmed: true (only adults give an address), so record that.
   if (photo.status === "registered") {
     const token = newLinkToken();
     const tokenHash = hashToken(token);
     // No link exists yet. Record the old token as a revoked link so it shows as replaced, and
-    // let "complete" create the new link and send to the new number.
+    // let "complete" create the new link and send to the new address.
     await tx`
       insert into download_links (photo_id, token_hash, created_at, expires_at, revoked_at,
                                   revoke_reason)
       values (${photo.id}, ${photo.link_token_hash}, ${now}, ${photo.delete_after}, ${now},
-              'fix_number')
+              'fix_email')
       on conflict (token_hash) do nothing
     `;
     await tx`
-      update photos set phone_e164 = ${phone}, adult_confirmed = true,
+      update photos set email = ${email}, adult_confirmed = true,
         link_token_hash = ${tokenHash}, link_token_pending = ${token}, updated_at = ${now}
       where id = ${photo.id}
     `;
     return null;
   }
 
-  return rotateLink(tx, ctx, photo, phone, "fix_number", key, actor, now);
+  return rotateLink(tx, ctx, photo, email, "fix_email", key, actor, now);
 }
 
 /**
- * Revokes the photo's live link, cancels any queued SMS, makes a new link and queues an SMS with
- * it. Used by Fix number and Resend: message bodies (which hold the token) are cleared once
- * sent, so a resend can't reuse the old text and gets a fresh link instead. The old link stops
- * working; the newest SMS always has the live one.
+ * Revokes the photo's live link, cancels any queued email, makes a new link and queues an email
+ * with it. Used by Fix email and Resend: message links (which hold the token) are cleared once
+ * sent, so a resend can't reuse the old one and gets a fresh link instead. The old link stops
+ * working; the newest email always has the live one.
  */
 async function rotateLink(
   tx: Db,
   ctx: AppContext,
   photo: PhotoRow,
-  phone: string,
-  reason: "fix_number" | "resend",
+  email: string,
+  reason: "fix_email" | "resend",
   key: string,
   actor: string,
   now: Date,
@@ -434,12 +446,12 @@ async function rotateLink(
     returning id
   `;
   await tx`
-    update photos set phone_e164 = ${phone}, adult_confirmed = true,
+    update photos set email = ${email}, adult_confirmed = true,
       link_token_hash = ${tokenHash}, link_token_pending = null, updated_at = ${now}
     where id = ${photo.id}
   `;
-  const body = buildPhotoSms(downloadUrl(ctx.config.downloadBaseUrl, token), photo.delete_after);
-  return insertMessage(tx, photo.id, link?.id ?? null, phone, body, key, actor, now);
+  const body = messageLink(ctx, token, photo.delete_after);
+  return insertMessage(tx, photo.id, link?.id ?? null, email, body, key, actor, now);
 }
 
 async function resend(
@@ -450,13 +462,13 @@ async function resend(
   actor: string,
   now: Date,
 ): Promise<string | null> {
-  if (!photo.phone_e164) throw new AppError("conflict", "No phone number was given for this photo");
-  // Before upload there is nothing to resend yet; "complete" sends the SMS.
+  if (!photo.email) throw new AppError("conflict", "No email address was given for this photo");
+  // Before upload there is nothing to resend yet; "complete" sends the email.
   if (photo.status === "registered") return null;
   if (photo.delete_after.getTime() <= now.getTime()) {
     throw new AppError("conflict", "The photo's link has expired");
   }
-  return rotateLink(tx, ctx, photo, photo.phone_e164, "resend", key, actor, now);
+  return rotateLink(tx, ctx, photo, photo.email, "resend", key, actor, now);
 }
 
 async function insertMessage(
@@ -488,7 +500,7 @@ export function newIdempotencyKey(): string {
 export type RemoveReason = "guest_delete" | "not_mine" | "admin";
 
 /**
- * "Delete my photo", "Not your photo?" and admin deletion: revoke every link, cancel queued SMS
+ * "Delete my photo", "Not your photo?" and admin deletion: revoke every link, cancel queued email
  * and mark the photo for deletion now. `purgePhoto` (straight after, and the cleanup cron)
  * deletes the file and clears the personal fields. "Not your photo?" also flags it for ops.
  */
@@ -542,7 +554,7 @@ export async function purgePhoto(ctx: AppContext, photoId: string): Promise<bool
   const now = ctx.now();
   await ctx.sql.begin(async (tx) => {
     await tx`
-      update photos set status = 'deleted', deleted_at = ${now}, phone_e164 = null,
+      update photos set status = 'deleted', deleted_at = ${now}, email = null,
         link_token_pending = null, delete_reason = coalesce(delete_reason, 'retention'),
         updated_at = ${now}
       where id = ${photoId}

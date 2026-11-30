@@ -1,13 +1,13 @@
 /**
- * Everything a request handler needs: config, database, storage, SMS and the clock. Tests build
+ * Everything a request handler needs: config, database, storage, email and the clock. Tests build
  * their own with `createContext` and fakes; the app uses one shared context per process.
  */
 import { type AppConfig, loadConfig, productionConfigProblems } from "./config.ts";
 import { createSql, type Sql } from "./db.ts";
+import { FakeEmailProvider } from "./email/fake.ts";
+import { ResendProvider } from "./email/resend.ts";
+import type { EmailProvider } from "./email/types.ts";
 import { AppError } from "./errors.ts";
-import { ClickSendProvider } from "./sms/clicksend.ts";
-import { FakeSmsProvider } from "./sms/fake.ts";
-import type { SmsProvider } from "./sms/types.ts";
 import { LocalPhotoStorage } from "./storage/local.ts";
 import type { PhotoStorage } from "./storage/types.ts";
 import { VercelBlobPhotoStorage } from "./storage/vercel-blob.ts";
@@ -16,33 +16,33 @@ export interface AppContext {
   config: AppConfig;
   sql: Sql;
   storage: PhotoStorage;
-  sms: SmsProvider;
+  email: EmailProvider;
   now: () => Date;
 }
 
 /**
- * ClickSend is used only when asked for and only in production. Development and tests always get
- * the fake, so they can never send a real SMS.
+ * Resend is used only when asked for and only in production. Development and tests always get
+ * the fake, so they can never send a real email.
  */
-export function createSmsProvider(
+export function createEmailProvider(
   config: AppConfig,
   env: Record<string, string | undefined> = process.env,
-): SmsProvider {
+): EmailProvider {
   const realAllowed = config.nodeEnv === "production" && !env.VITEST;
-  if (config.smsProvider === "clicksend" && realAllowed) {
-    if (!config.clicksendUsername || !config.clicksendApiKey || !config.clicksendFrom) {
-      throw new Error("CLICKSEND_USERNAME, CLICKSEND_API_KEY and CLICKSEND_FROM are required");
+  if (config.emailProvider === "resend" && realAllowed) {
+    if (!config.resendApiKey || !config.emailFrom) {
+      throw new Error("RESEND_API_KEY and EMAIL_FROM are required");
     }
-    return new ClickSendProvider({
-      username: config.clicksendUsername,
-      apiKey: config.clicksendApiKey,
-      from: config.clicksendFrom,
+    return new ResendProvider({
+      apiKey: config.resendApiKey,
+      from: config.emailFrom,
+      replyTo: config.emailReplyTo,
     });
   }
-  if (config.smsProvider === "clicksend") {
-    console.warn("SMS_PROVIDER=clicksend is ignored outside production; using the fake provider");
+  if (config.emailProvider === "resend") {
+    console.warn("EMAIL_PROVIDER=resend is ignored outside production; using the fake provider");
   }
-  return new FakeSmsProvider({ log: !env.VITEST && config.nodeEnv === "development" });
+  return new FakeEmailProvider({ log: !env.VITEST && config.nodeEnv === "development" });
 }
 
 export function createStorage(config: AppConfig): PhotoStorage {
@@ -55,7 +55,7 @@ export function createStorage(config: AppConfig): PhotoStorage {
   return new LocalPhotoStorage({ rootDir: config.localStorageDir });
 }
 
-/** Throws a clear error when production would run on the fake SMS provider or local storage. */
+/** Throws a clear error when production would run on the fake email provider or local storage. */
 export function assertProductionReady(config: AppConfig): void {
   const problems = productionConfigProblems(config);
   if (problems.length > 0) {
@@ -77,7 +77,7 @@ export function createContext(overrides: Partial<AppContext> = {}): AppContext {
     sql,
     now,
     storage: overrides.storage ?? createStorage(config),
-    sms: overrides.sms ?? createSmsProvider(config),
+    email: overrides.email ?? createEmailProvider(config),
   };
 }
 

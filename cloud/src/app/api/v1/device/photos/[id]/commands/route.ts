@@ -1,14 +1,14 @@
 import { PhotoCommandRequestSchema, UuidSchema } from "@haier/shared";
 import { after } from "next/server";
 import { withDevice } from "@/lib/device-route.ts";
+import { dispatchInBackground } from "@/lib/email/outbox.ts";
 import { AppError } from "@/lib/errors.ts";
 import { json, readJson } from "@/lib/http.ts";
 import { applyPhotoCommand } from "@/lib/photos.ts";
-import { dispatchInBackground } from "@/lib/sms/outbox.ts";
 
 export const dynamic = "force-dynamic";
 
-/** Fix number and Resend, relayed from the photo iPad by the Pi. Safe to repeat. */
+/** Fix email and Resend, relayed from the photo iPad by the Pi. Safe to repeat. */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   return withDevice(request, "photos", async (ctx, device) => {

@@ -1,8 +1,9 @@
 /**
  * Error logging without personal data. Whole error objects can carry query parameters or rows
  * (postgres errors include `detail` and `parameters`), so only the code and message are printed.
- * Postgres messages name constraints, not values. If Sentry is added, also scrub phone numbers,
- * emails, link tokens and the `/api/webhooks/clicksend/<secret>` path in `beforeSend`.
+ * Postgres messages name constraints, not values. Email addresses are never logged in full: use
+ * `maskEmail` when one must appear. If Sentry is added, also scrub email addresses and link
+ * tokens in `beforeSend`.
  */
 export function describeError(error: unknown): string {
   if (error instanceof Error) {

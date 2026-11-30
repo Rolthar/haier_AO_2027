@@ -1,14 +1,14 @@
 import { PhotoCompleteRequestSchema, UuidSchema } from "@haier/shared";
 import { after } from "next/server";
 import { withDevice } from "@/lib/device-route.ts";
+import { dispatchInBackground } from "@/lib/email/outbox.ts";
 import { AppError } from "@/lib/errors.ts";
 import { json, readJson } from "@/lib/http.ts";
 import { completePhoto } from "@/lib/photos.ts";
-import { dispatchInBackground } from "@/lib/sms/outbox.ts";
 
 export const dynamic = "force-dynamic";
 
-/** Check the upload, create the link, queue the SMS, then send it after the response. */
+/** Check the upload, create the link, queue the email, then send it after the response. */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   return withDevice(request, "photos", async (ctx, device) => {

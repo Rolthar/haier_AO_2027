@@ -37,8 +37,8 @@ export default async function OverviewPage({
       ? [{ value: "prize_draw", label: "Prize draw entries, with consent text" }]
       : []),
     { value: "counts", label: "Counts by day and activation" },
-    ...(hasRole(session.role, EXPORT_MIN_ROLE.sms)
-      ? [{ value: "sms", label: "SMS delivery summary" }]
+    ...(hasRole(session.role, EXPORT_MIN_ROLE.delivery)
+      ? [{ value: "delivery", label: "Email delivery summary" }]
       : []),
   ];
 
@@ -54,26 +54,27 @@ export default async function OverviewPage({
       {alerts.map((a) => (
         <div key={a.kind} className="banner alert">
           Ops alert, {when(a.createdAt)}: {a.message.replace(/^Haier Lab ops: /, "")}
-          {a.sentAt ? " (texted to the ops phone)" : ""}
+          {a.sentAt ? " (emailed to ops)" : ""}
         </div>
       ))}
-      {ops && overview.smsPaused && (
+      {ops && overview.emailPaused && (
         <div className="banner alert">
-          SMS sending is paused: the daily cap of {overview.smsDailyCap} has been reached. Messages
-          stay queued until tomorrow or the cap is raised.
+          Email sending is paused: the daily cap of {overview.emailDailyCap} has been reached.
+          Messages stay queued until tomorrow or the cap is raised.
         </div>
       )}
       <div className="tiles">
         <Tile value={overview.photosToday} label="Photos taken" />
         <Tile value={overview.photosUploadedToday} label="Photos uploaded" />
-        <Tile value={overview.smsSentToday} label="SMS sent" />
-        <Tile value={overview.smsDeliveredToday} label="SMS delivered" />
-        {ops && <Tile value={overview.smsFailedToday} label="SMS failed" />}
-        {ops && <Tile value={overview.smsQueued} label="SMS queued" />}
+        <Tile value={overview.emailsSentToday} label="Emails sent" />
+        <Tile value={overview.emailsDeliveredToday} label="Emails delivered" />
+        {ops && <Tile value={overview.emailsBouncedToday} label="Emails bounced" />}
+        {ops && <Tile value={overview.emailsFailedToday} label="Emails failed" />}
+        {ops && <Tile value={overview.emailsQueued} label="Emails queued" />}
         {ops && (
           <Tile
             value={overview.oldestQueuedAgeS === null ? "–" : `${overview.oldestQueuedAgeS}s`}
-            label="Oldest queued SMS"
+            label="Oldest queued email"
           />
         )}
         {ops && <Tile value={overview.flaggedPhotos} label='"Not your photo?" flags' />}

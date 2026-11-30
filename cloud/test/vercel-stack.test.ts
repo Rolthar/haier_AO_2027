@@ -55,10 +55,10 @@ function put(url: string, body: Uint8Array, headers: Record<string, string> = {}
   );
 }
 
-async function registered(phone = "+61400300400") {
+async function registered(email = "vs400@example.com") {
   const device = await makeDevice(db.sql, "photo");
   const file = fakeJpeg(uuid());
-  const req = registerRequest(file, { phoneE164: phone });
+  const req = registerRequest(file, { email });
   const res = await registerPhoto(ctx, device, req);
   if (!res.upload) throw new Error("no upload");
   return { device, file, req, upload: res.upload };
@@ -156,8 +156,8 @@ describe("upload route", () => {
 });
 
 describe("image route", () => {
-  async function uploaded(phone: string) {
-    const r = await registered(phone);
+  async function uploaded(email: string) {
+    const r = await registered(email);
     await put(r.upload.signedUrl, r.file);
     await completePhoto(ctx, r.device, r.req.photoId, { sha256: r.req.sha256, bytes: r.req.bytes });
     return r;
@@ -168,7 +168,7 @@ describe("image route", () => {
     });
 
   it("streams the photo for a live link, privately", async () => {
-    const { file, req } = await uploaded("+61400300401");
+    const { file, req } = await uploaded("vs401@example.com");
     const response = await get(req.linkToken);
     expect(response.status).toBe(200);
     expect(new Uint8Array(await response.arrayBuffer())).toEqual(file);
@@ -181,25 +181,25 @@ describe("image route", () => {
   });
 
   it("404s for a revoked, deleted, expired, unknown or not-yet-uploaded link", async () => {
-    const revoked = await uploaded("+61400300402");
+    const revoked = await uploaded("vs402@example.com");
     await applyPhotoCommand(ctx, { actor: "test" }, revoked.req.photoId, {
-      type: "fix_number",
+      type: "fix_email",
       idempotencyKey: uuid(),
       issuedAt: "2027-01-20T01:00:00.000Z",
-      phoneE164: "+61400300409",
+      email: "vs409@example.com",
       adultConfirmed: true,
     });
     expect((await get(revoked.req.linkToken)).status).toBe(404);
 
-    const deleted = await uploaded("+61400300403");
+    const deleted = await uploaded("vs403@example.com");
     await removeByToken(ctx, deleted.req.linkToken, "guest_delete");
     expect((await get(deleted.req.linkToken)).status).toBe(404);
 
-    const pending = await registered("+61400300404");
+    const pending = await registered("vs404@example.com");
     expect((await get(pending.req.linkToken)).status).toBe(404);
     expect((await get("AAAAAAAAAAAAAAAA")).status).toBe(404);
 
-    const expired = await uploaded("+61400300405");
+    const expired = await uploaded("vs405@example.com");
     expect((await get(expired.req.linkToken)).status).toBe(200);
     const saved = ctx.clock.t;
     ctx.clock.set("2027-03-01T00:00:00.000Z");

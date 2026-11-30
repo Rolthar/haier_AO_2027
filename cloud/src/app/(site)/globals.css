@@ -312,6 +312,7 @@ th {
 }
 
 .pill.failed,
+.pill.bounced,
 .pill.flagged {
   background: #fde8e8;
   color: var(--red);

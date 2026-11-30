@@ -7,20 +7,28 @@ import { PhotoSearchForm } from "./search-form.tsx";
 
 export const dynamic = "force-dynamic";
 
-/** The photo queue for ops: masked numbers only, never the photos themselves. */
+/** The photo queue for ops: masked addresses only, never the photos themselves. */
 export default async function PhotosPage() {
   const session = await requireAdmin("ops");
   const ctx = getAppContext();
   const rows = await listPhotoQueue(ctx);
   const admin = hasRole(session.role, "admin");
-  const failed = rows.filter((r) => r.smsStatus === "failed");
+  const failed = rows.filter((r) => r.deliveryStatus === "failed");
+  const bounced = rows.filter((r) => r.deliveryStatus === "bounced");
 
   return (
     <>
-      <h1>Photos &amp; SMS</h1>
+      <h1>Photos &amp; email</h1>
+      {bounced.length > 0 && (
+        <div className="banner alert">
+          {bounced.length} email{bounced.length === 1 ? "" : "s"} bounced. Check the address with
+          the guest, then Fix email.
+        </div>
+      )}
       {failed.length > 0 && (
         <div className="banner alert">
-          {failed.length} SMS failed. Check the number with the guest, then Resend or Edit number.
+          {failed.length} email{failed.length === 1 ? "" : "s"} failed. Check the address with the
+          guest, then Resend or Fix email.
         </div>
       )}
       <PhotoSearchForm admin={admin} />

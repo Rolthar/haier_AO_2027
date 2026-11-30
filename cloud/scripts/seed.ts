@@ -3,7 +3,7 @@
  *
  * - admin users `dev-admin@localhost` (admin), `dev-ops@localhost` (ops), `dev-client@localhost`
  *   (client), or ADMIN_DEV_EMAIL as the admin;
- * - consent texts matching the Photo Pi's default (`photo-delivery-v1`) and the tennis kiosk's
+ * - consent texts matching the Photo Pi's default (`photo-delivery-v2`) and the tennis kiosk's
  *   (`tennis-marketing-2027-01`), see src/lib/dev-consents.ts;
  * - devices with fixed, well-known dev tokens (`dev-token-<slug>`), so the Photo Pi, stations and
  *   wrapper can be pointed at a local cloud without copying tokens around.
