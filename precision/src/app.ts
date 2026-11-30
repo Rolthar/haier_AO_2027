@@ -28,7 +28,7 @@ export interface PrecisionGameConfig {
 export function loadGameConfig(env: NodeJS.ProcessEnv = process.env): PrecisionGameConfig {
   return {
     stationUrl: (env.STATION_URL?.trim() || "http://127.0.0.1:8080").replace(/\/+$/, ""),
-    port: Number(env.GAME_PORT ?? 8081),
+    port: env.GAME_PORT?.trim() ? Number(env.GAME_PORT) : 8081,
     // The TV page is opened by the kiosk on this machine; mock mode opens it to the LAN.
     host: env.GAME_HOST?.trim() || "127.0.0.1",
     logLevel: env.LOG_LEVEL?.trim() || "info",
@@ -93,9 +93,9 @@ export async function createPrecisionGame(
   });
   const systemd = systemdNotifier(log);
 
+  // At warn level, so the TV page's polls are not logged as requests.
   const app = Fastify({
-    loggerInstance: log.child({ component: "http" }) as FastifyBaseLogger,
-    disableRequestLogging: true,
+    loggerInstance: log.child({ component: "http" }, { level: "warn" }) as FastifyBaseLogger,
   });
   app.get("/state", async (_req, reply) =>
     reply.header("cache-control", "no-store").send(game.state()),

@@ -12,14 +12,18 @@
  * - No press before the light has left the strip is a miss.
  * - If the session disappears from `GET /game/session` (the docent aborted or replaced it), the
  *   run stops and nothing is posted.
+ * - If the LED controller is missing at launch, the game posts `fault`, so the docent sees it.
+ * - Each poll reports the button and LED controller (`?button=ok|down&plasma=ok|down`), which
+ *   the station shows on the iPad.
  */
 import {
-  type GameOutcome,
   type GameResultResponse,
   GameResultResponseSchema,
   GameSessionResponseSchema,
+  GameStartResponseSchema,
   gameApiPaths,
   type LeaderboardEntry,
+  type Outcome,
   type PrecisionSettings,
 } from "@haier/shared";
 import type { Logger } from "pino";
@@ -46,7 +50,7 @@ export interface TvState {
   /** The countdown is a retry after a too-early press. */
   retry: boolean;
   result: {
-    outcome: GameOutcome;
+    outcome: Outcome;
     score: number | null;
     rank: number | null;
   } | null;
@@ -160,7 +164,9 @@ export class PrecisionGame {
     if (this.polling) return;
     this.polling = true;
     try {
-      const res = await fetch(`${this.o.stationUrl}${gameApiPaths.session}`, {
+      const status = (up: boolean | null) => (up === false ? "down" : "ok");
+      const query = `?button=${status(this.o.button.connected)}&plasma=${status(this.o.plasma.connected)}`;
+      const res = await fetch(`${this.o.stationUrl}${gameApiPaths.session}${query}`, {
         signal: AbortSignal.timeout(2000),
       });
       const body = GameSessionResponseSchema.parse(await res.json());
@@ -201,7 +207,10 @@ export class PrecisionGame {
       this.done.add(sessionId);
       return;
     }
-    if (this.run) return;
+    if (GameStartResponseSchema.parse(await res.json()).alreadyStarted) {
+      // This process has no record of the session: it restarted mid-game.
+      this.o.log.warn({ sessionId, player }, "session was already playing; starting it again");
+    }
     this.o.log.info({ sessionId, player }, "game started");
     this.clearShowTimer();
     this.run = {
@@ -250,11 +259,9 @@ export class PrecisionGame {
     });
     if (this.run !== run || run.phase !== "launching") return;
     if (!sent) {
-      // The player cannot see the light. Stop; the docent can Abort and Replay.
-      this.o.log.error("LED controller not connected at launch; waiting for the docent");
-      this.endRun();
-      this.done.add(run.sessionId);
-      this.setPhase("attract");
+      // The player cannot see the light. Report it; the docent sees the fault and can Replay.
+      this.o.log.error("LED controller not connected at launch");
+      void this.finish(run, "fault", null);
       return;
     }
     run.launchNs = process.hrtime.bigint();
@@ -293,7 +300,7 @@ export class PrecisionGame {
     void this.finish(run, "too_early", null);
   }
 
-  private async finish(run: Run, outcome: GameOutcome, score: number | null): Promise<void> {
+  private async finish(run: Run, outcome: Outcome, score: number | null): Promise<void> {
     if (this.run !== run || run.phase === "posting") return;
     this.clearTimer();
     this.clearIdleTimer();
@@ -325,7 +332,7 @@ export class PrecisionGame {
   /** Posts the result until the station answers. Null when it refused (aborted or replaced). */
   private async postResult(
     sessionId: string,
-    outcome: GameOutcome,
+    outcome: Outcome,
     score: number | null,
   ): Promise<GameResultResponse | null> {
     for (let attempt = 0; !this.stopped; attempt++) {

@@ -102,6 +102,9 @@ function Result({ state }: { state: TvState }) {
     case "missed":
       main = "Missed!";
       break;
+    case "fault":
+      main = "Sorry, try again";
+      break;
     default:
       main = formatScore("precision", result.score ?? 0);
   }
