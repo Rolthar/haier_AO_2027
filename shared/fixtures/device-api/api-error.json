@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "conflict",
+    "message": "Photo already registered with a different sha256"
+  }
+}

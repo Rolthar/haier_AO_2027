@@ -1,0 +1,10 @@
+{
+  "sentAt": "2027-01-20T03:15:00.000Z",
+  "appVersion": "0.1.0",
+  "uptimeS": 3600,
+  "kind": "photo",
+  "cameraOk": true,
+  "lastCaptureAt": "2027-01-20T03:14:12.000+11:00",
+  "queueDepth": 2,
+  "oldestPendingAgeS": 45
+}

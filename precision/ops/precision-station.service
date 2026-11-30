@@ -1,0 +1,33 @@
+# /etc/systemd/system/precision-station.service
+# The station server: players, sessions, leaderboard, the ambassador page and settings on :8080,
+# and the game API on loopback. The same server Rally runs.
+[Unit]
+Description=Haier Performance Lab - Precision station server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+# The server reports readiness and watchdog pings through systemd-notify (a child process).
+NotifyAccess=all
+WatchdogSec=30
+User=haier
+Group=haier
+WorkingDirectory=/opt/precision/current/station/server
+Environment=NODE_ENV=production
+Environment=STATION=precision
+Environment=PORT=8080
+Environment=DATA_DIR=/data/precision
+# CLOUD_URL, DEVICE_TOKEN and APP_VERSION go here. The heartbeat is off without CLOUD_URL.
+EnvironmentFile=-/etc/haier/precision.env
+ExecStart=/opt/node/bin/node src/main.ts
+Restart=always
+RestartSec=1
+# Give the server time to close SQLite cleanly.
+TimeoutStopSec=10
+NoNewPrivileges=true
+ProtectSystem=full
+ReadWritePaths=/data/precision
+
+[Install]
+WantedBy=multi-user.target

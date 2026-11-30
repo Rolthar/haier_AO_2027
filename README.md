@@ -1,0 +1,50 @@
+# Haier Performance Lab, Australian Open 2027
+
+Software for the Haier Performance Lab booth: two game stations (Precision and Rally), the photo moment with SMS download links, the iPad tennis wrapper, and the cloud app with admin and data export.
+
+The plan is in [docs/PLAN.md](docs/PLAN.md), with the architecture diagram in [docs/ARCHITECTURE.pdf](docs/ARCHITECTURE.pdf). The guest experience is in [docs/ACTIVATIONS.md](docs/ACTIVATIONS.md) and the hardware in [docs/HARDWARE.md](docs/HARDWARE.md).
+
+## Folders
+
+| Folder | What it is |
+|---|---|
+| `shared/` | `@haier/shared`: zod schemas for the device API, station WebSocket and tennis `postMessage` contracts, plus names, phone and ranking helpers. JSON Schema export and sample messages for Python and C# |
+| `station/server/` | `@haier/station-server`: Fastify, WebSocket and SQLite station server for Precision and Rally |
+| `station/ui/` | `@haier/station-ui`: React ambassador page, leaderboard and settings page |
+| `precision/` | `@haier/precision`: Precision station config, button reader, Plasma link and TV page. `precision/firmware/` is the MicroPython LED firmware |
+| `rally/` | `@haier/rally`: Rally station config and Windows service files. `rally/unity/` is the C# client for Unity |
+| `photo/` | Photo station service in Python (uv). `photo/web/` is `@haier/photo-web`, the photo iPad page in React |
+| `tennis-wrapper/` | `@haier/tennis-wrapper`: the bench iPad wrapper around Neon Badger's tennis game |
+| `cloud/` | `@haier/cloud`: Next.js 16 app (device API, photo download page, admin, cron). `cloud/supabase/migrations/` holds the database migrations |
+| `docs/` | Plan, activations, hardware and planning notes |
+
+## Set up
+
+You need Node 22 or 24 (`.nvmrc` says 24) and pnpm 10 (`corepack enable` picks up the pinned version).
+
+```sh
+pnpm install
+pnpm lint
+pnpm typecheck
+pnpm test
+```
+
+The photo service uses [uv](https://docs.astral.sh/uv/): `cd photo && uv sync && uv run pytest`.
+
+## Shared contracts
+
+Import from `@haier/shared` or a subpath such as `@haier/shared/station-protocol`. The package ships TypeScript source, so consumers build it with their bundler (Next.js needs `transpilePackages: ["@haier/shared"]`).
+
+After changing a schema, regenerate the JSON Schema files and commit them:
+
+```sh
+pnpm --filter @haier/shared export-json-schema
+```
+
+A test fails if `shared/json-schema/` is out of date. `shared/fixtures/` holds a valid sample of every message; Python and C# tests should parse the same files. CI also validates the fixtures against the JSON Schema from Python:
+
+```sh
+uv run --no-project --with jsonschema --with regex python shared/scripts/validate_fixtures.py
+```
+
+The JSON Schema files allow unknown properties, so receivers keep working when a new optional field is added. Patterns use ECMA-262 syntax such as `\p{L}`: in Python, validate them with the `regex` module (pydantic's default engine handles them).

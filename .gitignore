@@ -1,0 +1,145 @@
+# Keep: pnpm-lock.yaml, uv.lock, docs/*.pdf, Unity *.meta files, .env.example.
+
+# Node
+node_modules/
+dist/
+build/
+.turbo/
+coverage/
+*.tsbuildinfo
+.pnpm-store/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Next.js and Vercel
+.next/
+out/
+.vercel/
+next-env.d.ts
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+
+# Unity project at rally/unity (standard Unity template, anchored to the project root).
+/rally/unity/[Ll]ibrary/
+/rally/unity/[Tt]emp/
+/rally/unity/[Oo]bj/
+/rally/unity/[Bb]uild/
+/rally/unity/[Bb]uilds/
+/rally/unity/[Ll]ogs/
+/rally/unity/[Uu]ser[Ss]ettings/
+/rally/unity/[Mm]emory[Cc]aptures/
+/rally/unity/[Rr]ecordings/
+/rally/unity/[Ee]xported[Oo]bj/
+/rally/unity/.consulo/
+/rally/unity/.vs/
+# Unity regenerates these at the project root. A hand-written .NET project goes elsewhere.
+/rally/unity/*.csproj
+/rally/unity/*.sln
+/rally/unity/*.unityproj
+/rally/unity/*.pidb
+/rally/unity/*.booproj
+/rally/unity/*.svd
+/rally/unity/*.pdb
+/rally/unity/*.mdb
+/rally/unity/*.opendb
+/rally/unity/*.VC.db
+/rally/unity/*.suo
+/rally/unity/*.user
+/rally/unity/*.userprefs
+/rally/unity/*.pidb.meta
+/rally/unity/*.pdb.meta
+/rally/unity/*.mdb.meta
+/rally/unity/sysinfo.txt
+/rally/unity/crashlytics-build.properties
+/rally/unity/crashlytics-buildid.txt
+/rally/unity/[Aa]ssets/[Ss]treamingAssets/crashlytics-build.properties
+*.apk
+*.aab
+*.unitypackage
+# Script folders inside Assets may be named Build/Out/etc.; keep them (git ignores case on macOS).
+!/rally/unity/[Aa]ssets/**/[Bb]uild/
+!/rally/unity/[Aa]ssets/**/[Dd]ist/
+!/rally/unity/[Aa]ssets/**/[Oo]ut/
+!/rally/unity/[Aa]ssets/**/[Cc]overage/
+
+# .NET build output (rally tools and any .NET test project under rally/)
+/rally/**/[Bb]in/[Dd]ebug/
+/rally/**/[Bb]in/[Rr]elease/
+/rally/**/[Oo]bj/[Dd]ebug/
+/rally/**/[Oo]bj/[Rr]elease/
+/rally/**/[Oo]bj/project.assets.json
+/rally/**/[Oo]bj/*.nuget.*
+.vs/
+
+# Firmware (precision/firmware)
+/precision/firmware/build/
+
+# Env and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+*.token
+/station/server/secrets/
+/precision/secrets/
+/rally/secrets/
+/photo/secrets/
+.claude/settings.local.json
+
+# Local data. Databases are ignored anywhere; data folders only where the services keep them.
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
+/station/server/data/
+/precision/data/
+/rally/data/
+/photo/data/
+/cloud/.data/
+
+# Supabase CLI
+**/supabase/.temp/
+**/supabase/.branches/
+
+# Logs and coverage
+*.log
+.coverage
+htmlcov/
+
+# OS and editors
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+*.swo
+
+# Playwright
+test-results/
+playwright-report/
+blob-report/
+**/playwright/.cache/
+**/playwright/.auth/
+
+# Claude Code agent worktrees (local only)
+.claude/worktrees/

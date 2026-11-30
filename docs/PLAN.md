@@ -35,17 +35,18 @@ The software architecture for the Haier Performance Lab (Australian Open 2027): 
 | Repo | One monorepo. pnpm workspaces (no Turborepo), TypeScript strict, Biome, Vitest, GitHub Actions |
 | Cloud | One Next.js 16 app on Vercel (Sydney, `syd1`), Supabase Postgres and Storage (Sydney, `ap-southeast-2`) |
 | Photo queue | A plain Postgres outbox table. Sent straight away after upload, and swept by a per-minute Vercel cron. No separate queue service |
-| SMS | ClickSend, with the sender ID "Haier" registered with ACMA. A dedicated ClickSend number is the fallback |
-| Photo delivery | SMS link to a branded download page, **plus a QR code on the iPad** so the guest can scan it straight away. Email is cut |
-| Game stations | One shared station server: Node 24 LTS, Fastify, WebSocket, `better-sqlite3`, zod. It runs on the Precision Pi and, as a Windows service, on the Rally mini PC |
-| Ambassador and TV pages | One React + Vite front end, served by each station. Precision's TV is a web page; Rally's TV is Unity |
+| SMS | ClickSend, sent from the existing dedicated ClickSend number. No alphanumeric sender ID, so no ACMA registration |
+| Photo delivery | SMS link to a branded download page. A mobile number is required. No QR code, no email |
+| Game stations | One generic station server (Node 24 LTS, Fastify, `better-sqlite3`, zod) per game station. It owns players, sessions and the leaderboard, and serves the docent's iPad page. Each game is a separate program that **polls** it over three local HTTP calls |
+| Docent and TV pages | One React + Vite docent page, served by each station server. Precision's TV is a web page served by its game program; Rally's TV is Unity |
 | Precision LEDs | The Pi sends a single `LAUNCH` command; the Plasma animates the light on its own clock; the Pi judges the hit. Firmware in MicroPython first, with C as the fallback |
-| Rally | Unity is a WebSocket client of the station server on the same PC. Unity shows attract mode, the game and the leaderboard |
+| Rally | Unity polls the station server on the same PC. Unity shows attract mode, the game and the leaderboard |
 | Photo station | One Python process (FastAPI + Picamera2). Its iPad page is built from the shared React code |
 | Tennis wrapper | A route in the Next.js app. Neon Badger's game in a sandboxed iframe, a 3-message `postMessage` contract, a full reload after each game |
 | Station security | The password-protected booth Wi-Fi only. No logins on the station pages |
 | Device → cloud | One API under `/api/v1/device/*`, with a bearer token per device |
 | Admin | Supabase Auth magic link, an allowlist, MFA, three roles, CSV export |
+| Staffing | A docent runs every activation, including the tennis bench. "Ambassador" in this plan and in the code means the docent |
 | Children | One rule everywhere: "Are you 18 or over?". Nobody under 18 gives contact details |
 
 ## Changes to the agreed design
@@ -54,7 +55,7 @@ These change HARDWARE.md and ACTIVATIONS.md. Send them to the hardware owner and
 
 **Behaviour changes**
 
-1. **Photos go out by SMS link, not email**, plus a QR code shown on the photo iPad. Resend email is dropped.
+1. **Photos go out by SMS link only, not email.** Resend email is dropped.
 2. **The Precision LED protocol.** The Pi sends one `LAUNCH` command and the Plasma 2350 animates the run from its own clock. The Pi still keeps the game clock: it picks the launch time and judges the hit against its own copy of the motion. The ACTIVATIONS.md flow step "light position, many times a second" becomes "launch command".
 3. **The games collect a display name only.** No email or postcode at Precision or Rally.
 4. **One age and consent policy** across all four activations ([see below](#age-consent-and-data-policy)).
@@ -80,8 +81,8 @@ Optional, only if Taboo can fit it: a 13 to 16 inch monitor under the camera len
 ```mermaid
 flowchart LR
     subgraph Booth["Booth Wi-Fi (password protected)"]
-        AmbA["Ambassador iPad"] -. "http :8080" .-> PrecPi["Precision Pi<br/>station server + TV page"]
-        AmbB["Ambassador iPad"] -. "http :8080" .-> RallyPC["Rally mini PC<br/>station server + Unity"]
+        AmbA["Docent iPad"] -. "http :8080" .-> PrecPi["Precision Pi<br/>station server + game program"]
+        AmbB["Docent iPad"] -. "http :8080" .-> RallyPC["Rally mini PC<br/>station server + Unity"]
         PhotoiPad["Photo iPad"] -. "http :8080" .-> PhotoPi["Photo Pi<br/>Python + camera + upload queue"]
         Bench["3 bench iPads<br/>tennis wrapper"]
     end
@@ -130,20 +131,16 @@ Neon Badger's game stays on Neon Badger's own domain.
 
 ```
 haier_AO_2027/
-  packages/
-    shared/          zod schemas for the cloud API, station WebSocket and Unity messages;
-                     ranking, profanity filter, phone helpers; exported as JSON Schema
-    station-server/  Fastify + WebSocket + better-sqlite3 + session state machine (Precision and Rally)
-    station-ui/      React (Vite): ambassador page, leaderboard, settings page
-  apps/
-    cloud/           Next.js: /api/v1/device/*, /p/[token], /play, /admin, cron, mock tennis game
-    precision/       station config, button reader, Plasma serial link, TV game page
-    rally/           station config, Windows service files, watchdog script
-    photo-pi/        Python (uv); its iPad page is built from station-ui
-  firmware/plasma/   MicroPython main.py (C version only if needed)
-  unity-client/      C# WebSocket client and message types, copied into Neon Badger's Unity repo
-  supabase/migrations/
-  ops/pi/  ops/windows/
+  shared/          zod schemas: cloud device API, game API, docent page messages, tennis contract;
+                   ranking, profanity filter, phone helpers; exported as JSON Schema with fixtures
+  station/server/  generic station server: sessions, leaderboard (SQLite), docent page, game API
+  station/ui/      React (Vite): docent page and settings page
+  precision/       Precision game program: button, LED serial link, judging, TV page; firmware/; ops/
+  rally/           Rally station config and packaging; unity/ (C# for Neon Badger); ops/windows/
+  photo/           Python photo service (uv); web/ is the photo iPad page
+  tennis-wrapper/  the bench iPad kiosk component and a mock game
+  cloud/           Next.js: device API, /p download page, /play (mounts the wrapper), /admin, cron;
+                   supabase/migrations/
   docs/
 ```
 
@@ -155,15 +152,24 @@ haier_AO_2027/
   - Rally: a zip with a portable `node.exe` and the bundled server, copied over Tailscale.
   - **No production deploys during session hours** once the event starts.
 
-### Station server (Precision and Rally)
+### Station server and game API (Precision and Rally)
 
-One codebase with per-station config. It owns the players, the session state machine, the leaderboard (SQLite), settings and the profanity filter, and it serves the ambassador page and a TV leaderboard page.
+One generic station server, identical at both game stations. It owns players, sessions, results and the leaderboard (SQLite), settings and the profanity filter, and it serves the docent's iPad page. It has no game logic.
 
-- **State machine:** `idle → ready (player entered) → playing → result → leaderboard → idle`. The server sends a full state snapshot to every client on connect and on every change, so a reconnecting iPad or a restarted kiosk catches up straight away.
-- **Clients over WebSocket:** the ambassador iPad, the TV page (Precision) or Unity (Rally). Unity and the TV page connect only from the same machine.
-- **Ambassador page:** display name (first name or nickname, at most 12 characters, checked by the profanity filter), Play, Abort, Replay, and the live state. No age question, because the games collect no contact details. There is a simple settings page for tuning. Saved to the Home Screen and locked with Guided Access.
-- **Walk-up mode:** if the iPad or Wi-Fi is down, holding the Precision button for 3 s, or standing on the Rally pad for 3 s, starts a game as "Guest". The station keeps working.
-- **Storage:** SQLite in WAL mode, `synchronous=FULL`, a nightly backup on the device. The leaderboard has "today" (from 5 am Melbourne time, so late night sessions count as the same day) and "event" views. Results store the settings version they were played under.
+- **Docent page:** display name (first name or nickname, at most 12 characters, checked by the profanity filter), Play, Abort, Replay, and the live state, kept up to date over a WebSocket. A simple settings page for tuning. Saved to the Home Screen and locked with Guided Access. No age question, because the games collect no contact details.
+- **States:** `idle → ready (name entered) → waiting (Play pressed) → playing → idle`, with the last result shown on the iPad.
+- **Game API.** Each game is a separate program on the same machine that polls the station server. Three calls, accepted from the same machine only:
+
+  | Call | What it does |
+  |---|---|
+  | `GET /game/session` | Polled about every 500 ms. Returns the waiting or playing session (player name, settings) or nothing, plus today's top 10 |
+  | `POST /game/session/{id}/start` | Marks the session in play in the database. Safe to repeat |
+  | `POST /game/session/{id}/result` | Saves `{score, outcome}` and returns the rank and top 10. Refused (409) if the docent pressed Abort |
+
+  Precision's game also reports whether the button and LED controller are working on each poll, so the docent sees it.
+- **Restarts:** if the station server restarts mid-game, it restores the game in progress. If a game program restarts, it picks the session up again on its next poll.
+- **No walk-up mode.** A docent runs every station.
+- **Storage:** SQLite in WAL mode, `synchronous=FULL`, a nightly backup on the device. The leaderboard has "today" (from 5 am Melbourne time, so late night sessions count as the same day) and "event" views (from a settable event start date).
 - **Cloud link:** a heartbeat every 60 s with health and the day's play counts and top scores, without names. The game never waits on the cloud.
 
 ### Device → cloud API
@@ -190,7 +196,7 @@ No Supabase key is ever stored on a booth device. Device tokens are set when eac
 |---|---|
 | `devices` | id, slug, kind, token_hash, scopes, revoked_at, last_seen_at, last_status (jsonb) |
 | `consent_texts` | id, activation, purpose (delivery, marketing, guardian), version, sha256, body |
-| `photos` | id (from the Pi), device_id, captured_at, phone_e164 (nullable: QR-only guests give none), adult_confirmed, minor_in_photo, consent_text_id, storage_path, sha256, status, delete_after, deleted_at |
+| `photos` | id (from the Pi), device_id, captured_at, phone_e164, adult_confirmed, minor_in_photo, consent_text_id, storage_path, sha256, status, delete_after, deleted_at |
 | `download_links` | id, photo_id, token_hash (unique), expires_at, revoked_at, open_count |
 | `messages` (outbox) | id, idempotency_key (unique), photo_id, to_address, body, status, attempts, next_attempt_at, locked_until, provider_message_id, sent_at, delivered_at, last_error |
 | `entries` (tennis) | id (from the iPad), device_id, first_name, email, postcode, appliance, consent_marketing, consent_text_id, created_at_device, received_at, deleted_at |
@@ -201,7 +207,7 @@ Deletion clears the personal fields and sets `deleted_at`, but keeps the row id.
 
 ## 1. Precision Game
 
-**Stack:** Raspberry Pi OS Trixie (64-bit desktop), the station server, the TV page in a Chromium kiosk, and Plasma firmware.
+**Stack:** Raspberry Pi OS Trixie (64-bit desktop) running two services: the station server, and the Precision game program (button, LEDs, judging, and the TV page it serves to a Chromium kiosk, which polls it for state). Plus the Plasma firmware.
 
 **Button timing.** The Pi reads GPIO 21 through libgpiod v2's `gpiomon` with kernel timestamps on the same monotonic clock as Node. It takes the first edge and ignores the next 80 ms; kernel debounce is not used because it makes every press look late. Expected jitter is under 0.1 ms. The hit is judged on the Pi.
 
@@ -236,7 +242,7 @@ The firmware animates the run from its own clock. The Pi records the launch time
 - systemd service with restart and watchdog. Wi-Fi power saving off. Tailscale for remote access.
 - At code freeze, turn on the read-only root (overlayfs) with a separate writable `/data` partition, and clone the golden SD card.
 
-**MVP:** launch, judge, result, leaderboard, attract mode, settings page, walk-up mode, spare SD card.
+**MVP:** launch, judge, result, leaderboard, attract mode, settings page, spare SD card.
 
 ## 2. Rally
 
@@ -244,23 +250,11 @@ The firmware animates the run from its own clock. The Pi records the launch time
 
 **Split of responsibility.** The station server owns who is playing and the leaderboard. Unity owns what happened.
 
-- Unity shows attract mode, "Next up: Sam", countdown, rally, result and leaderboard in one scene flow on TV 2.
-- Unity receives leaderboard data from the server and never touches the database.
-- If Unity crashes, the leaderboard and iPad page carry on. If the server restarts, Unity carries on and resends its result.
-
-**Protocol (JSON over WebSocket, `ws://127.0.0.1:8080/game`):**
-
-| Direction | Message |
-|---|---|
-| Unity → server | `hello` (with any unacknowledged result) |
-| Server → Unity | `welcome`, `session.ready`, `session.start`, `session.abort`, `leaderboard.update`, `settings.update`, `result.ack` |
-| Unity → server | `game.state`, `game.result`, `device.status` |
-| Both | `ping` every 2 s |
-
-- Results are keyed by session id and resent until acknowledged, so nothing is lost if either side restarts.
-- A rally interrupted by a Unity crash is never resumed. The iPad offers "Replay Sam?".
-- Unity uses .NET's built-in `ClientWebSocket` plus Newtonsoft JSON (about 150 lines).
-- Rootech commits its code into Neon Badger's Unity repo under `Assets/Rootech/`, in its own assembly.
+- Unity polls the [game API](#station-server-and-game-api-precision-and-rally) every 500 ms in every state. When a session appears it calls start and runs countdown, rally, result and leaderboard in one scene flow on TV 2. The attract leaderboard comes from the poll.
+- Unity saves each result to a small file first and sends it until the station accepts it. A refused result (the docent aborted) is dropped.
+- If the session disappears from the poll mid-rally (the docent pressed Abort), Unity ends the rally.
+- If Unity crashes, the leaderboard and iPad page carry on, and Unity picks the session up again when it restarts.
+- Rootech's C# (a small HTTP poller, the result file, step counter and difficulty) lives in Neon Badger's Unity repo under `Assets/Rootech/`, in its own assembly.
 
 **Dance pad.** The L-TEK pad appears in Windows as a generic HID joystick. Read it with Unity Input System event callbacks, with "ignore focus" set so a stray popup cannot freeze it. Step-counting rules:
 
@@ -282,7 +276,7 @@ The firmware animates the run from its own clock. The Pi records the launch time
 - Ethernet to the router. Tailscale for remote access.
 - The watchdog keeps the last good Unity build so it can be rolled back with one command.
 
-**MVP:** grey-box mechanic with Neon Badger art, leaderboard in Unity, iPad start and abort, walk-up mode, watchdog.
+**MVP:** grey-box mechanic with Neon Badger art, leaderboard in Unity, iPad start and abort, watchdog.
 
 ## 3. Photo moment
 
@@ -301,19 +295,18 @@ The firmware animates the run from its own clock. The Pi records the launch time
 2. **Live preview** (MJPEG from the Pi, about 3 Mbit/s), then **Take photo**. The Pi runs a 3-2-1 countdown on its own clock, with beeps from the iPad and the ambassador counting aloud.
 3. **Retake** or **Use this one**.
 4. **Get your photo:**
-   - A QR code on screen that the guest scans with their own phone.
-   - And/or the guest types their mobile number (AU by default, with a country picker), and the iPad reads it back in large type for them to confirm.
+   - The guest types their mobile number (AU by default, with a country picker), and the iPad reads it back in large type for them to confirm.
    - One required tick box for the delivery consent wording. There is no marketing opt-in at the photo station.
 5. Done. The iPad returns to a blank screen. No personal data stays on it.
 
-The QR code works even while 5G is down: the page says "Uploading, check back in a minute" until the photo arrives. It removes most wrong numbers and covers international visitors, which is why email is no longer needed.
+A mobile number is required: no number, no photo. International numbers work through ClickSend.
 
 **Frame and file.** The Pi adds the Haier frame to a 2048 px copy (about 500 KB), and that is the only file uploaded. The original is deleted at close of day.
 
 **Upload queue.**
 
 - Each photo is written to disk safely (`fsync` and rename) before a job row goes into SQLite.
-- The Pi makes the photo's UUID and the download token at capture time. The QR code works straight away, and the cloud registers the same token when the photo arrives.
+- The Pi makes the photo's UUID and the download token at capture time, and the cloud registers the same token when the photo arrives.
 - Three steps, each safe to repeat: register, upload with the signed URL, complete.
 - One upload at a time. Back off up to 5 minutes. Never give up on network errors.
 - Phone number and photo are deleted from the Pi 24 hours after the cloud confirms.
@@ -327,9 +320,11 @@ The QR code works even while 5G is down: the page says "Uploading, check back in
 - Heartbeat with queue depth.
 - Read-only root at code freeze, with data on a separate partition.
 
-**MVP:** locked single shot plus retake, frame, durable queue, QR code, SMS link, adult and guardian rule, fix number and resend.
+**MVP:** locked single shot plus retake, frame, durable queue, SMS link, adult and guardian rule, fix number and resend.
 
 ## 4. iPad tennis wrapper
+
+**Staffing:** a docent is at the bench. Guests still fill in the form themselves, the docent helps and uses the staff reset, and the idle timers are only a safety net.
 
 **Stack:** the `/play` route in the Next.js app, opened on each bench iPad as a Home Screen web app (iPadOS 26 opens these full screen) at `https://play.<domain>/?device=bench-1&k=<token>`, and locked with Guided Access.
 
@@ -395,12 +390,14 @@ Staff reset is five taps in the top-right corner.
 
 **SMS (ClickSend).**
 
-- Register the sender ID "Haier" with ACMA through ClickSend. It must be done under Haier Australia's ABN and confirmed by Haier on ACMA Assist. Since 1 July 2026, unregistered names show as "Unverified".
-- Keep a dedicated ClickSend number ready as the fallback.
+- Sent from the **dedicated ClickSend number** already held. The ACMA SMS Sender ID Register applies to alphanumeric sender names, not to numbers, so there is no registration step.
+- Because the sender is a number, not a name, the message must start with "Haier:" so recipients know who it is from (the Spam Act also requires the sender to be identified). Save the number with a contact card on the download page, so guests can recognise it.
+- Guests can reply to a number. Set ClickSend to forward inbound replies to the ops inbox, and send an automatic reply such as "This number isn't monitored. For help, visit <privacy link>". Treat "STOP" as a request to send nothing more to that number.
+- A virtual AU number also delivers more reliably to international numbers than an alphanumeric name, which some countries rewrite or block.
 - Delivery receipts arrive on a webhook and are shown in admin.
 - Sending limits are enforced in the sweeper: at most 3 SMS per number per day, a daily total cap that pauses sending and alerts ops, and AU and NZ plus a short list of countries only.
 - ClickSend auto top-up is off.
-- Budget about A$0.06 to A$0.08 per SMS, about A$300 to A$500 for the event (lower now that QR is offered).
+- Budget about A$0.06 to A$0.08 per SMS, about A$300 to A$500 for the event.
 
 Message (under 160 plain characters, factual only, so it needs no marketing consent or unsubscribe):
 
@@ -452,7 +449,7 @@ One policy for all four activations. Haier's legal team signs it off; this is no
 
 1. One question, asked the same way wherever contact details are collected (photo and tennis): **"Are you 18 or over?"** Only the answer is stored.
 2. **Nobody under 18 gives contact details or is offered marketing.**
-3. **Photo:** if anyone in the photo is under 18, the adult responsible for them must be present. It is that adult's number that is used and that adult who ticks the consent box. Guests can also take the QR code and give no number at all.
+3. **Photo:** if anyone in the photo is under 18, the adult responsible for them must be present. It is that adult's number that is used and that adult who ticks the consent box.
 4. **Leaderboards:** a chosen first name or nickname of up to 12 characters, passed by the profanity filter and read aloud by the ambassador. Never a surname.
 5. **Tennis:** anyone can play without giving details. Email is kept only with a marketing opt-in (or a prize draw, if Haier runs one).
 6. **Photos are never used for Haier marketing.**
@@ -483,7 +480,7 @@ One policy for all four activations. Haier's legal team signs it off; this is no
 - **Bump-in tests:**
   - 5G signal survey inside the closed container on both SIMs.
   - A power pull of the whole booth.
-  - SMS to Telstra, Optus and Vodafone handsets with the registered sender ID.
+  - SMS from the ClickSend number to Telstra, Optus and Vodafone handsets, checking the link isn't flagged as spam.
   - A 2-hour SIMs-out test with 50 photos.
   - A rehearsal where ambassadors handle injected faults using the runbook.
 
@@ -493,11 +490,11 @@ About 18 working days before Christmas plus 5 in January, so roughly 70 develope
 
 | Week | Build | Must land from others |
 |---|---|---|
-| W1, 30 Nov to 4 Dec | Repo and shared schemas, Vercel and Supabase projects, station server on a laptop with a keyboard "button", **Unity grey-box with keyboard input**, wrapper form plus mock game, photo capture on any Pi | **Parts ordered Monday** (strip and Plasma first; both are online-only). **ACMA sender ID started.** Domain registered. Contracts sent to Neon Badger. Mini PC spec questions answered |
+| W1, 30 Nov to 4 Dec | Repo and shared schemas, Vercel and Supabase projects, station server on a laptop with a keyboard "button", **Unity grey-box with keyboard input**, wrapper form plus mock game, photo capture on any Pi | **Parts ordered Monday** (strip and Plasma first; both are online-only). Domain registered. Contracts sent to Neon Badger. Mini PC spec questions answered |
 | W2, 7 to 11 Dec | Strip test and MicroPython `LAUNCH`; photo end to end (Pi → cloud → SMS on a test sender); outbox and download page; **pad on the bench talking to Unity** | **Mini PC and pad at Rootech by 7 Dec.** Neon Badger tennis staging URL |
 | **Milestone 1, Fri 11 Dec** | Every activation works end to end on the bench, unpolished. Firmware time-box decision | Consent wording from Haier |
 | W3, 14 to 18 Dec | Admin and export, Precision tuning with real people, Rally difficulty curve, Windows hardening, wrapper against Neon Badger's first build | **Neon Badger Rally art drop 1** |
-| **Milestone 2, Fri 18 Dec** | **Feature freeze.** Anything unfinished moves to after the event | ACMA sender ID done, or the fallback number goes live |
+| **Milestone 2, Fri 18 Dec** | **Feature freeze.** Anything unfinished moves to after the event | SMS from the ClickSend number tested on all three networks |
 | W4, 21 to 23 Dec | Power-pull, SIMs-out and kiosk soak tests; router tested in a metal box; golden SD images | |
 | 24 Dec to 3 Jan | All stations left running on the bench as a 10-day soak test, watched over Tailscale | Neon Badger final art |
 | W5, 4 to 8 Jan | **Integrate final Rally art**, 100-game tennis soak, fix soak findings. **Code freeze Fri 8 Jan**, read-only root on, SD cards cloned | **Neon Badger final Rally and tennis builds by 6 Jan** |
@@ -524,7 +521,8 @@ There is no slack, so the feature freeze is firm.
 | Item | Status | Why |
 |---|---|---|
 | Logins, pairing and a staff PIN on station pages; a separate bench network | Cut | The booth Wi-Fi is password-protected (client decision) |
-| Email delivery of photos | Cut | The QR code covers international guests and anyone without a number |
+| Email delivery of photos | Cut | SMS works for international numbers too |
+| QR code on the photo iPad | Cut | Client decision: SMS only |
 | Uploading the 12 MP original | Cut | Privacy, and no agreed use |
 | 3-shot burst and pick | Deferred | One shot plus retake is faster at peak |
 | Live sync of leaderboard names to the cloud | Cut | Heartbeats carry counts and top scores without names |
@@ -537,7 +535,7 @@ There is no slack, so the feature freeze is firm.
 
 ## Actions this week
 
-1. **ACMA sender ID "Haier":** ask Haier who can complete ACMA Assist for Haier Australia's ABN, and whether "Haier" is already registered. Set up the fallback ClickSend number in parallel.
+1. **ClickSend:** set up the delivery-receipt webhook and the inbound-reply forwarding on the existing number, turn off auto top-up, and send test messages to Telstra, Optus and Vodafone phones.
 2. **Order parts on Monday**, including the [hardware additions](#changes-to-the-agreed-design). The strip and Plasma come first: both are online-only and their spares matter most.
 3. **Register the download domain** and point it at Vercel.
 4. **Neon Badger:**
@@ -560,7 +558,6 @@ There is no slack, so the feature freeze is firm.
 
 | By | Who | Decision |
 |---|---|---|
-| 3 Dec | Haier | Who completes the ACMA sender ID registration |
 | 5 Dec | Haier | Download domain |
 | 10 Dec | Haier legal | Sign off the [age and consent policy](#age-consent-and-data-policy), including "photos never used for marketing" |
 | 10 Dec | Haier | Is there a prize draw on the tennis bench? Marketing by email only? |
@@ -572,13 +569,13 @@ There is no slack, so the feature freeze is firm.
 
 | Risk | Mitigation |
 |---|---|
-| ACMA sender ID not approved in time (corporate sign-off over Christmas) | Start now. Fallback number ready by 18 Dec |
+| Carriers filtering SMS with links from a number as spam | Factual wording, "Haier:" prefix, a branded established domain (register it now), tests on all three networks. |
 | Rally is the critical path: Unity, Neon Badger art and the mini PC all have to land | Grey-box with keyboard this week; hardware by 7 Dec; firm art dates |
-| No spare dance pad (8 to 12 working days to replace from Europe) | Walk-up mode doesn't help here. Protect the cable; ask L-TEK for a spare controller board |
-| 5G in a steel container | External antennas, two carriers, early signal test, venue line asked about; photos queue safely and QR codes still work |
+| No spare dance pad (8 to 12 working days to replace from Europe) | Protect the cable; ask L-TEK for a spare controller board |
+| 5G in a steel container | External antennas, two carriers, early signal test, venue line asked about; photos queue safely and send when the link returns |
 | Neon Badger tennis build crashes Safari or won't implement the contract | Mock and contract this week, 100-game soak by 5 Jan, reload after each game |
 | Photo quality depends on lighting | Get Taboo's lighting plan and a light reading at the chair early |
-| Wrong mobile numbers | QR code first, guest types the number, large read-back, "Not your photo?" link, fix number |
+| Wrong mobile numbers | Guest types the number, large read-back, "Not your photo?" link, fix number |
 | Calendar: there is no slack | Feature freeze 18 Dec, code freeze 8 Jan |
 
 ## How disagreements were settled
@@ -592,7 +589,7 @@ There is no slack, so the feature freeze is firm.
 | Plasma firmware | Precision research: C. Delivery: MicroPython. Reliability: arduino-pico | MicroPython with the same commands, time-boxed to 11 Dec, then C if it looks steppy |
 | Read-only root filesystem | Delivery: skip it. Reliability: mandatory | Turned on at code freeze (8 Jan), so it doesn't slow development |
 | SQLite driver, UI framework, port | Research reports differed | `better-sqlite3`, React, port 8080 everywhere |
-| Email as a second channel | Cloud research: keep for internationals. Delivery and reliability: cut | Cut. The QR code covers internationals |
+| Email as a second channel | Cloud research: keep for internationals. Delivery and reliability: cut | Cut. SMS covers international numbers |
 | 12 MP originals | Photo research: upload them later. Privacy: never | Never uploaded. Deleted from the Pi at close of day |
 | Wrapper offline mode | Wrapper research: service worker. Delivery: cut | No service worker. A connectivity check before each reload stops Safari error pages |
 | Fix number and resend | Photo research: queued on the Pi. Cloud research: in admin. Reliability: one writer only | The cloud is the only writer. The Pi relays commands; admin can do the same |

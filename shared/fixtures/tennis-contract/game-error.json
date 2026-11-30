@@ -1,0 +1,10 @@
+{
+  "proto": "haier-ao",
+  "v": 1,
+  "type": "game:error",
+  "sessionId": "7d3f1b2a-9c8e-4d6f-a5b4-3c2d1e0f9a8b",
+  "payload": {
+    "code": "WEBGL_CONTEXT_LOST",
+    "message": "WebGL context lost"
+  }
+}

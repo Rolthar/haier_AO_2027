@@ -1,0 +1,33 @@
+# /etc/systemd/system/precision-game.service
+# The Precision game: button (gpiomon), LED controller (/dev/plasma), the game loop, and the TV
+# page on 127.0.0.1:8081. It polls the station server's game API on 127.0.0.1:8080.
+[Unit]
+Description=Haier Performance Lab - Precision game
+After=precision-station.service
+Wants=precision-station.service
+
+[Service]
+Type=notify
+NotifyAccess=all
+WatchdogSec=30
+User=haier
+Group=haier
+SupplementaryGroups=gpio dialout
+WorkingDirectory=/opt/precision/current/precision
+Environment=NODE_ENV=production
+Environment=STATION_URL=http://127.0.0.1:8080
+Environment=GAME_PORT=8081
+# BUTTON_LINE_NAME (GPIO21), BUTTON_CHIP and BUTTON_LINE (gpiochip0, 21) and PLASMA_PATH can be
+# set here if the defaults do not fit.
+EnvironmentFile=-/etc/haier/precision-game.env
+ExecStart=/opt/node/bin/node src/main.ts
+Restart=always
+RestartSec=1
+TimeoutStopSec=5
+# The game timing needs a responsive event loop.
+Nice=-5
+NoNewPrivileges=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

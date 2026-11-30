@@ -1,0 +1,5 @@
+{
+  "type": "resend",
+  "idempotencyKey": "019ad3d0-5555-7abc-8def-000000000002",
+  "issuedAt": "2027-01-20T03:21:00.000Z"
+}

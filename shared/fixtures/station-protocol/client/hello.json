@@ -1,0 +1,9 @@
+{
+  "v": 1,
+  "type": "hello",
+  "id": "6f1c2a9e-4b7d-4e2a-8c3f-1d2e3f4a5b02",
+  "role": "ambassador",
+  "station": "rally",
+  "build": "ipad-web",
+  "protocol": 1
+}

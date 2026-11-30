@@ -1,0 +1,21 @@
+{
+  "title": "session-query",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "button": {
+      "type": "string",
+      "enum": [
+        "ok",
+        "down"
+      ]
+    },
+    "plasma": {
+      "type": "string",
+      "enum": [
+        "ok",
+        "down"
+      ]
+    }
+  }
+}
