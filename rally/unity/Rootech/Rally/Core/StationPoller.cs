@@ -14,10 +14,18 @@ namespace Rootech.Rally
 {
     public enum StationEventKind
     {
-        /// <summary>The station accepted <c>start</c>: show "Next up" and run the countdown.</summary>
+        /// <summary>
+        /// The station accepted <c>start</c>: show "Next up" and run the countdown. It can arrive
+        /// while the result or leaderboard screens are up (the docent was quick): cut them short.
+        /// </summary>
         SessionStarted,
         /// <summary>The station answered 409 to <c>start</c>: the session was aborted. Stay in attract.</summary>
         SessionRejected,
+        /// <summary>
+        /// The session being played left the poll, or another replaced it: the docent aborted it.
+        /// End the rally, submit nothing and go to attract mode.
+        /// </summary>
+        SessionAborted,
         /// <summary>The station saved a result. <see cref="StationEvent.Response"/> has the rank and board.</summary>
         ResultSaved,
     }
@@ -27,6 +35,11 @@ namespace Rootech.Rally
         public StationEventKind Kind;
         /// <summary>SessionStarted.</summary>
         public GameSession Session;
+        /// <summary>
+        /// SessionStarted: the station had already started this session (the game restarted
+        /// mid-rally). The rally is played again from the start.
+        /// </summary>
+        public bool AlreadyStarted;
         /// <summary>Every kind.</summary>
         public string SessionId;
         /// <summary>ResultSaved.</summary>
@@ -37,7 +50,7 @@ namespace Rootech.Rally
 
     public sealed class StationPollerOptions
     {
-        /// <summary>How often to ask for a session while idle.</summary>
+        /// <summary>How often to ask for the session, in every state.</summary>
         public TimeSpan PollInterval = TimeSpan.FromMilliseconds(500);
         public TimeSpan RequestTimeout = TimeSpan.FromSeconds(2);
         /// <summary>Waits after failed requests, in order; the last one repeats.</summary>
@@ -49,12 +62,16 @@ namespace Rootech.Rally
 
     /// <summary>
     /// The protocol:
-    /// 1. While <see cref="Idle"/> (attract mode), <c>GET /game/session</c> every 500 ms.
-    /// 2. A new session: <c>POST /game/session/{id}/start</c>. 200 raises SessionStarted and clears
-    ///    <see cref="Idle"/>; 409 raises SessionRejected. Each session is started at most once.
-    /// 3. <see cref="SubmitResult"/> saves the result, then <c>POST /game/session/{id}/result</c> is
-    ///    retried until 200 (ResultSaved) or 409 (the docent aborted: the result is dropped).
-    /// Failed requests back off 0.5, 1, 2, then 5 s. Saved results are sent before any new session.
+    /// 1. <c>GET /game/session</c> every 500 ms, always. It tells the station the game is alive, and
+    ///    it is how the game learns of a new session or of an abort.
+    /// 2. A new session: <c>POST /game/session/{id}/start</c>. 200 raises SessionStarted; 409 raises
+    ///    SessionRejected. Each session is started at most once per run of the game.
+    /// 3. While a session is being played, the poll must keep returning it; if it is gone or
+    ///    replaced, SessionAborted.
+    /// 4. <see cref="SubmitResult"/> saves the result, then <c>POST /game/session/{id}/result</c>:
+    ///    200 raises ResultSaved. Any 4xx is final and the result is dropped (409: the docent
+    ///    aborted; 404 or 400: the station can never take it). Network errors and 5xx are retried.
+    /// Failed requests back off 0.5, 1, 2, then 5 s. A saved result is sent before each poll.
     /// </summary>
     public sealed class StationPoller : IDisposable
     {
@@ -68,7 +85,7 @@ namespace Rootech.Rally
         private readonly HashSet<string> _handled = new HashSet<string>();
         private CancellationTokenSource _cts;
         private Task _loop;
-        private volatile bool _idle = true;
+        private volatile string _playing;
         private volatile bool _reachable;
         private volatile List<LeaderboardEntry> _leaderboard = new List<LeaderboardEntry>();
         private int _failures;
@@ -86,25 +103,14 @@ namespace Rootech.Rally
             foreach (var pending in _store.All()) _handled.Add(pending.SessionId);
         }
 
-        /// <summary>
-        /// True while the game is in attract mode and may start a session. Cleared by the poller
-        /// when a session starts; the game sets it again when it is back in attract mode.
-        /// </summary>
-        public bool Idle
-        {
-            get => _idle;
-            set
-            {
-                _idle = value;
-                if (value) _wake.Release();
-            }
-        }
-
         /// <summary>Whether the station answered the last request.</summary>
         public bool StationReachable => _reachable;
 
         /// <summary>Today's top 10, from the last poll or result. Never null.</summary>
         public IReadOnlyList<LeaderboardEntry> Leaderboard => _leaderboard;
+
+        /// <summary>The session being played (from SessionStarted until its result or abort), or null.</summary>
+        public string PlayingSessionId => _playing;
 
         public bool IsRunning => _loop != null;
 
@@ -136,6 +142,8 @@ namespace Rootech.Rally
         /// <summary>Saves a finished rally's result and sends it as soon as possible. Any thread.</summary>
         public void SubmitResult(PendingResult result)
         {
+            // No longer playing it: the session leaving the poll from now on is not an abort.
+            if (result != null && result.SessionId == _playing) _playing = null;
             _store.Add(result);
             _wake.Release();
         }
@@ -162,9 +170,8 @@ namespace Rootech.Rally
                 try
                 {
                     var pending = _store.Peek();
-                    if (pending != null) ok = await PostResultAsync(pending, ct).ConfigureAwait(false);
-                    else if (_idle) ok = await PollSessionAsync(ct).ConfigureAwait(false);
-                    else ok = true;
+                    ok = pending == null || await PostResultAsync(pending, ct).ConfigureAwait(false);
+                    ok = await PollSessionAsync(ct).ConfigureAwait(false) && ok;
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested)
                 {
@@ -180,7 +187,6 @@ namespace Rootech.Rally
                 if (ok)
                 {
                     _failures = 0;
-                    if (_store.Count > 0) continue;
                     wait = _options.PollInterval;
                 }
                 else
@@ -191,7 +197,7 @@ namespace Rootech.Rally
                 }
                 try
                 {
-                    // Wakes early when a result is submitted or the game goes idle.
+                    // Wakes early when a result is submitted.
                     await _wake.WaitAsync(wait, ct).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
@@ -210,8 +216,18 @@ namespace Rootech.Rally
             if (body == null) return false;
             if (body.Leaderboard != null) _leaderboard = body.Leaderboard;
             var session = body.Session;
+
+            // The session being played is gone or replaced: the docent aborted it.
+            string playing = _playing;
+            if (playing != null && (session == null || session.Id != playing))
+            {
+                _playing = null;
+                Log("session " + playing + " was aborted");
+                _events.Enqueue(new StationEvent { Kind = StationEventKind.SessionAborted, SessionId = playing });
+            }
+
             // The station keeps returning a session while it is playing; it is started only once.
-            if (session == null || string.IsNullOrEmpty(session.Id) || _handled.Contains(session.Id) || !_idle)
+            if (session == null || string.IsNullOrEmpty(session.Id) || _handled.Contains(session.Id) || _playing != null)
             {
                 return true;
             }
@@ -232,43 +248,36 @@ namespace Rootech.Rally
                 return true;
             }
             if (start.Status != HttpStatusCode.OK) return false;
+            var started = Parse<GameStartResponse>(start.Body) ?? new GameStartResponse();
             _handled.Add(session.Id);
-            _idle = false;
+            _playing = session.Id;
             if (session.Settings == null) session.Settings = new RallySettings();
             _events.Enqueue(new StationEvent
             {
                 Kind = StationEventKind.SessionStarted,
                 Session = session,
                 SessionId = session.Id,
+                AlreadyStarted = started.AlreadyStarted,
             });
             return true;
         }
 
+        /// <summary>Returns false on a network error or a 5xx, so the result is tried again.</summary>
         private async Task<bool> PostResultAsync(PendingResult result, CancellationToken ct)
         {
             var request = new GameResultRequest { Score = result.Score, Outcome = result.Outcome };
             var res = await SendAsync(HttpMethod.Post,
                 "game/session/" + Uri.EscapeDataString(result.SessionId) + "/result",
                 StationJson.Serialize(request), ct).ConfigureAwait(false);
-            if (res == null) return false;
-            if (res.Status == HttpStatusCode.Conflict)
+            if (res == null || (int)res.Status >= 500) return false;
+            _store.Remove(result.SessionId);
+            if (res.Status != HttpStatusCode.OK)
             {
-                _store.Remove(result.SessionId);
-                Log("result for " + result.SessionId + " dropped: " + Reason(res.Body));
+                // 409 (aborted), 404 (unknown session), 400 (refused): retrying can never help.
+                Log("result for " + result.SessionId + " dropped: " + (int)res.Status + " " + Reason(res.Body));
                 return true;
             }
-            if (res.Status != HttpStatusCode.OK) return false;
-            _store.Remove(result.SessionId);
-            GameResultResponse response = null;
-            try
-            {
-                response = StationJson.Deserialize<GameResultResponse>(res.Body);
-            }
-            catch (Exception e)
-            {
-                Log("result saved; unexpected response: " + e.Message);
-            }
-            response = response ?? new GameResultResponse();
+            var response = Parse<GameResultResponse>(res.Body) ?? new GameResultResponse();
             if (response.Leaderboard != null) _leaderboard = response.Leaderboard;
             _events.Enqueue(new StationEvent
             {
@@ -314,6 +323,20 @@ namespace Rootech.Rally
             }
         }
 
+        /// <summary>Null when the body is not the JSON expected.</summary>
+        private T Parse<T>(string body) where T : class
+        {
+            try
+            {
+                return StationJson.Deserialize<T>(body);
+            }
+            catch (Exception e)
+            {
+                Log("unexpected response: " + e.Message);
+                return null;
+            }
+        }
+
         private static string Reason(string body)
         {
             try
@@ -325,7 +348,7 @@ namespace Rootech.Rally
             {
                 // Not JSON: fall through.
             }
-            return "409";
+            return "";
         }
 
         private void Log(string line)

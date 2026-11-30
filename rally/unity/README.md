@@ -43,13 +43,15 @@ leaderboard; the game owns what happens in a rally. The game makes three local H
 
 | Call | When | Answer |
 |---|---|---|
-| `GET /game/session` | every 500 ms in attract mode | `{session: null \| {id, player: {displayName}, settings}, leaderboard: [today's top 10]}` |
-| `POST /game/session/{id}/start` | once, for a new session | 200, or 409 if the docent aborted it |
+| `GET /game/session` | every 500 ms, always | `{session: null \| {id, player: {displayName}, settings}, leaderboard: [today's top 10]}` |
+| `POST /game/session/{id}/start` | once, for a new session | `{ok: true, alreadyStarted}`, or 409 if the docent aborted it |
 | `POST /game/session/{id}/result` with `{score, outcome}` | when the rally ends | `{rank, entryId, leaderboard}`, or 409 if the docent aborted it |
 
 `score` is how long the player lasted, in ms. `outcome` is `"too_slow"` or `"cap"`; both carry a score.
 `GET /game/session` returns a session only once the docent has pressed Play, and keeps returning
-it while it is playing; the poller starts each session once and ignores the repeats. The shapes
+it while it is playing; the poller starts each session once and ignores the repeats. The game
+polls in every state, rally included: that is how the station knows the game is alive (the
+watchdog restarts Unity after 30 s without a poll) and how the game learns of an abort. The shapes
 are defined in `shared/src/game-api.ts`, with JSON Schema in `shared/json-schema/game-api/` and
 sample messages in `shared/fixtures/game-api/` (the C# tests read every one).
 
@@ -58,10 +60,16 @@ blocks a frame. Requests time out after 2 s. When the station is down it retries
 then every 5 s. The game keeps running either way: attract mode plays from boot with no station.
 
 Results are never lost: `SubmitResult` writes the result to
-`Application.persistentDataPath/pending.json` first, then sends it until the station answers
-200 (saved) or 409 (the docent aborted that session; the result is dropped). If the game or the
-station restarts, the saved result is sent as soon as the station answers, before anything
-else.
+`Application.persistentDataPath/pending.json` first, then sends it, retrying on network errors
+and 5xx until the station answers 200. Any 4xx is final and the result is dropped (409: the
+docent aborted that session; 404 or 400: the station can never take it), so a stale result can
+never block the game. If the game or the station restarts, the saved result is sent as soon as
+the station answers.
+
+**If Unity restarts mid-rally,** the station is still playing that session, so the next poll
+offers it again: `OnSessionStarted` fires with `alreadyStarted = true`, and the same player plays
+again from the countdown. The iPad shows the session as playing all along. That is deliberate (the
+simplest recovery); the docent can Abort if the player has walked off.
 
 ## Scene flow (Neon Badger owns it)
 
@@ -72,11 +80,12 @@ Attract ──OnSessionStarted──▶ Next up "Sam" + Countdown (settings.Coun
 Leaderboard (LeaderboardMs) ◀── Result (ResultMs) ◀── Rally (until RallyRun.Ended)
 ```
 
-1. **Attract.** Set `station.Idle = true` on entering. Show `station.Leaderboard` (today's top
-   10, refreshed by every poll). The game starts here at boot.
-2. **Next up and countdown.** On `OnSessionStarted(GameSession session)`: show
-   `session.Player.DisplayName` and count down `session.Settings.CountdownMs`. The poller has
-   already cleared `Idle`, so no second session can start.
+1. **Attract.** Show `station.Leaderboard` (today's top 10, refreshed by every poll). The game
+   starts here at boot.
+2. **Next up and countdown.** On `OnSessionStarted(GameSession session, bool alreadyStarted)`:
+   show `session.Player.DisplayName` and count down `session.Settings.CountdownMs`. It can arrive
+   while the result or leaderboard screens are still up (a quick docent): cut them short. No
+   other session starts until this one has a result or is aborted.
 3. **Rally.** When the countdown ends, create `new RallyRun(session.Id, session.Settings)` and
    note the start time. Feed it every `DancePadInput.OnPanelPressed`, and call `Update` every
    frame. `RallyTick.Required`, `RallyTick.Stamina` (0 to 1) and `run.Rate` drive the visuals.
@@ -84,13 +93,14 @@ Leaderboard (LeaderboardMs) ◀── Result (ResultMs) ◀── Rally (until R
    `OnResultSaved(result, response)` brings `response.Rank` and `response.Leaderboard`; it is
    usually there within a frame or two, but show the result screen without waiting for it (the
    station might be restarting).
-5. **Leaderboard,** then back to **Attract** (`Idle = true` again).
+5. **Leaderboard,** then back to **Attract**.
+
+`OnSessionAborted(sessionId)`: the docent aborted the session during the countdown or the rally
+(it left the poll). Stop the rally, submit nothing, and go to attract mode. It arrives within
+about half a second.
 
 `OnSessionRejected(sessionId)`: the docent aborted the session before the game started it. Stay
 in attract mode; nothing to show.
-
-There is no abort message during a rally. If the docent aborts mid-rally, the game plays on, and
-the result is dropped (409) when it is sent. That is expected.
 
 ## Wiring example
 
@@ -110,7 +120,8 @@ public sealed class RallyFlow : MonoBehaviour
 
     void OnEnable()
     {
-        station.OnSessionStarted += s => { _session = s; ShowNextUp(s.Player.DisplayName, s.Settings.CountdownMs); };
+        station.OnSessionStarted += (s, alreadyStarted) => { _session = s; ShowNextUp(s.Player.DisplayName, s.Settings.CountdownMs); };
+        station.OnSessionAborted += id => { _run = null; EnterAttract(); };
         station.OnResultSaved += (result, response) => ShowRank(response.Rank, response.Leaderboard);
         pad.OnPanelPressed += (panel, time) => _run?.Press(panel, (time - _startedAt) * 1000.0);
         pad.OnPadConnectedChanged += connected => ShowPadWarning(!connected);
@@ -136,10 +147,8 @@ public sealed class RallyFlow : MonoBehaviour
         }
     }
 
-    // Called when the leaderboard screen hands back to attract mode.
-    public void EnterAttract() => station.Idle = true;
-
     // Neon Badger's screens:
+    void EnterAttract() { }
     void ShowNextUp(string name, int countdownMs) { }
     void ShowMeters(double rate, double required, double stamina) { }
     void ShowResult(double durationMs) { }
@@ -155,8 +164,14 @@ keeps itself across scene loads).
 
 The L-TEK pad is a generic USB HID joystick. `DancePadInput` reads it with Input System action
 callbacks, which see every press with its own timestamp even when press and release happen in
-one frame. It sets the Input System's background behaviour to **Ignore Focus** and
-`Application.runInBackground`, so a Windows popup that steals focus cannot freeze the pad.
+one frame.
+
+- **Ignore Focus.** In Project Settings > Input System Package, create the settings asset if
+  there is none and set **Background Behavior: Ignore Focus**, so a Windows popup that steals
+  focus cannot freeze the pad. `DancePadInput` also sets it at runtime in a build (not in the
+  Editor, where it would edit the asset), and sets `Application.runInBackground`.
+- **Only the pad.** Set `Pad Name Contains` (for example `L-TEK`, as the Input Debugger names the
+  pad) so another joystick or gamepad plugged in cannot score steps. Empty accepts any joystick.
 
 - **Check the button numbers on day one.** Open Window > Analysis > Input Debugger, step on each
   arrow and note the control names. The defaults are `<Joystick>/trigger` (left),
@@ -172,6 +187,8 @@ Step rules (`StepCounter`, all from the settings page unless noted):
   Holding a panel, or tapping one panel with one foot, counts nothing.
 - A second press of the same panel within `panelLockoutMs` (60 ms) is ignored (bounce).
 - Two panels pressed within 40 ms count as one step (a jump). Fixed in code.
+- Steps closer together than `minStepGapMs` (75 ms) do not count: nobody runs faster than about
+  13 steps a second, but hands drumming on the panels can.
 - The rate is the steps in the last `rateWindowMs` (2 s), per second.
 
 Difficulty (`RallyDifficulty`):

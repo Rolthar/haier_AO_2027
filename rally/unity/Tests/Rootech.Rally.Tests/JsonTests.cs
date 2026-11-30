@@ -15,11 +15,12 @@ namespace Rootech.Rally.Tests
         [Fact]
         public void ReadsRallySettingsFromTheSharedFixture()
         {
-            var message = StationJson.Deserialize<JObject>(Fixture("station-protocol", "server", "settings.update.json"));
+            var message = StationJson.Deserialize<JObject>(Fixture("station-protocol", "client", "settings.set.json"));
             var settings = StationJson.Deserialize<RallySettings>(message["settings"].ToString());
             Assert.Equal("rally", settings.Station);
             Assert.Equal(3000, settings.CountdownMs);
             Assert.Equal(60, settings.PanelLockoutMs);
+            Assert.Equal(75, settings.MinStepGapMs);
             Assert.Equal(2000, settings.RateWindowMs);
             Assert.Equal(2.0, settings.StartRequiredHz);
             Assert.Equal(0.05, settings.RampHzPerS);
@@ -36,6 +37,7 @@ namespace Rootech.Rally.Tests
             var response = StationJson.Deserialize<GameSessionResponse>(json);
             Assert.Equal("Sam", response.Session.Player.DisplayName);
             Assert.Equal(2000, response.Session.Settings.CountdownMs);
+            Assert.Equal(75, response.Session.Settings.MinStepGapMs); // missing: the default
             Assert.Empty(response.Leaderboard);
             Assert.Null(StationJson.Deserialize<GameSessionResponse>(@"{""session"":null,""leaderboard"":[]}").Session);
         }
@@ -68,8 +70,14 @@ namespace Rootech.Rally.Tests
                     }
                     Assert.Equal((string)raw["leaderboard"][0]["playedAt"], session.Leaderboard[0].PlayedAt);
                     break;
+                case "session-query":
+                    // Precision's ?button=&plasma= query; Unity sends none, so there is no C# type.
+                    Assert.All(raw.Properties(), p => Assert.Contains(p.Name, new[] { "button", "plasma" }));
+                    break;
                 case "start-response":
-                    Assert.True((bool)raw["ok"]);
+                    var start = StationJson.Deserialize<GameStartResponse>(text);
+                    Assert.True(start.Ok);
+                    Assert.Equal((bool)raw["alreadyStarted"], start.AlreadyStarted);
                     break;
                 case "result-request":
                     var request = StationJson.Deserialize<GameResultRequest>(text);

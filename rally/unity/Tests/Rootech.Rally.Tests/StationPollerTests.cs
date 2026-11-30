@@ -19,9 +19,14 @@ namespace Rootech.Rally.Tests
         public readonly ConcurrentQueue<string> Requests = new ConcurrentQueue<string>();
         public readonly ConcurrentQueue<string> ResultBodies = new ConcurrentQueue<string>();
         public volatile bool Down;
+        /// <summary>The session the poll offers, or null.</summary>
         public volatile string SessionId;
+        /// <summary>start and result answer 409.</summary>
         public volatile bool Aborted;
+        /// <summary>result answers with this status (for example 404 or 400) instead of 200.</summary>
+        public volatile int ResultStatus = 200;
         public int FailResults;
+        private readonly ConcurrentDictionary<string, bool> _started = new ConcurrentDictionary<string, bool>();
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
@@ -30,18 +35,25 @@ namespace Rootech.Rally.Tests
             if (Down) throw new HttpRequestException("Connection refused");
             if (request.Method == HttpMethod.Get && path == "/game/session")
             {
-                string session = SessionId == null ? "null"
-                    : @"{""id"":""" + SessionId + @""",""player"":{""displayName"":""Sam""},""settings"":{""station"":""rally"",""countdownMs"":3000}}";
+                string id = SessionId;
+                string session = id == null ? "null"
+                    : @"{""id"":""" + id + @""",""player"":{""displayName"":""Sam""},""settings"":{""station"":""rally"",""countdownMs"":3000}}";
                 return Json(HttpStatusCode.OK, @"{""session"":" + session + @",""leaderboard"":[" + Entry("Ana", 41000) + "]}");
             }
             if (request.Method == HttpMethod.Post && path.EndsWith("/start"))
             {
-                return Aborted ? Json(HttpStatusCode.Conflict, @"{""reason"":""aborted""}") : Json(HttpStatusCode.OK, "{}");
+                if (Aborted) return Json(HttpStatusCode.Conflict, @"{""reason"":""aborted"",""message"":""x""}");
+                bool again = !_started.TryAdd(path, true);
+                return Json(HttpStatusCode.OK, @"{""ok"":true,""alreadyStarted"":" + (again ? "true" : "false") + "}");
             }
             if (request.Method == HttpMethod.Post && path.EndsWith("/result"))
             {
-                if (Aborted) return Json(HttpStatusCode.Conflict, @"{""reason"":""aborted""}");
+                if (Aborted) return Json(HttpStatusCode.Conflict, @"{""reason"":""aborted"",""message"":""x""}");
                 if (Interlocked.Decrement(ref FailResults) >= 0) return Json(HttpStatusCode.InternalServerError, "{}");
+                if (ResultStatus != 200)
+                {
+                    return Json((HttpStatusCode)ResultStatus, @"{""reason"":""unknown_session"",""message"":""x""}");
+                }
                 ResultBodies.Enqueue(await request.Content.ReadAsStringAsync());
                 return Json(HttpStatusCode.OK, @"{""rank"":2,""entryId"":""e1"",""leaderboard"":[" + Entry("Ana", 41000) + "," + Entry("Sam", 38250) + "]}");
             }
@@ -107,25 +119,84 @@ namespace Rootech.Rally.Tests
         }
 
         [Fact]
-        public void StartsASessionOnceAndStopsPollingUntilIdle()
+        public void StartsASessionOnceAndKeepsPolling()
         {
             var station = new FakeStation { SessionId = "s1" };
             var poller = Poller(station);
             poller.Start();
             var e = Next(poller);
             Assert.Equal(StationEventKind.SessionStarted, e.Kind);
+            Assert.False(e.AlreadyStarted);
             Assert.Equal("Sam", e.Session.Player.DisplayName);
             Assert.Equal(3000, e.Session.Settings.CountdownMs);
-            Assert.False(poller.Idle);
+            Assert.Equal("s1", poller.PlayingSessionId);
             Assert.Equal("Ana", poller.Leaderboard[0].DisplayName);
             Assert.True(poller.StationReachable);
 
-            // Back in attract mode, the same session is never started twice.
+            // It keeps polling during the rally (the station sees the game alive) and never starts
+            // the same session twice.
             int polls = station.Count("/game/session");
-            poller.Idle = true;
-            Eventually(() => station.Count("/game/session") > polls + 3, "polling again");
+            Eventually(() => station.Count("/game/session") > polls + 3, "polling during the rally");
             Assert.Equal(1, station.Count("/start"));
             Assert.False(poller.TryDequeue(out _));
+        }
+
+        [Fact]
+        public void RaisesSessionAbortedWhenThePlayedSessionLeavesThePoll()
+        {
+            var station = new FakeStation { SessionId = "s1" };
+            var poller = Poller(station);
+            poller.Start();
+            Assert.Equal(StationEventKind.SessionStarted, Next(poller).Kind);
+            station.SessionId = null;
+            var e = Next(poller);
+            Assert.Equal(StationEventKind.SessionAborted, e.Kind);
+            Assert.Equal("s1", e.SessionId);
+            Assert.Null(poller.PlayingSessionId);
+        }
+
+        [Fact]
+        public void RaisesSessionAbortedThenStartsTheSessionThatReplacedIt()
+        {
+            var station = new FakeStation { SessionId = "s1" };
+            var poller = Poller(station);
+            poller.Start();
+            Assert.Equal(StationEventKind.SessionStarted, Next(poller).Kind);
+            station.SessionId = "s2";
+            Assert.Equal(StationEventKind.SessionAborted, Next(poller).Kind);
+            var e = Next(poller);
+            Assert.Equal(StationEventKind.SessionStarted, e.Kind);
+            Assert.Equal("s2", e.SessionId);
+        }
+
+        [Fact]
+        public void ASubmittedSessionLeavingThePollIsNotAnAbort()
+        {
+            var station = new FakeStation { SessionId = "s1" };
+            var poller = Poller(station);
+            poller.Start();
+            Assert.Equal(StationEventKind.SessionStarted, Next(poller).Kind);
+            poller.SubmitResult(new PendingResult { SessionId = "s1", Score = 30000, Outcome = RallyOutcome.TooSlow });
+            station.SessionId = null;
+            Assert.Equal(StationEventKind.ResultSaved, Next(poller).Kind);
+            Thread.Sleep(100);
+            Assert.False(poller.TryDequeue(out _));
+        }
+
+        [Fact]
+        public void PlaysTheSameSessionAgainAfterARestart()
+        {
+            var station = new FakeStation { SessionId = "s1" };
+            var first = Poller(station);
+            first.Start();
+            Assert.False(Next(first).AlreadyStarted);
+            first.Dispose();
+            var restarted = Poller(station);
+            restarted.Start();
+            var e = Next(restarted);
+            Assert.Equal(StationEventKind.SessionStarted, e.Kind);
+            Assert.Equal("s1", e.SessionId);
+            Assert.True(e.AlreadyStarted);
         }
 
         [Fact]
@@ -137,11 +208,11 @@ namespace Rootech.Rally.Tests
             var e = Next(poller);
             Assert.Equal(StationEventKind.SessionRejected, e.Kind);
             Assert.Equal("s1", e.SessionId);
-            Assert.True(poller.Idle);
+            Assert.Null(poller.PlayingSessionId);
         }
 
         [Fact]
-        public void RetriesAResultUntil200()
+        public void RetriesAResultOnServerErrorsUntil200()
         {
             var station = new FakeStation { FailResults = 3 };
             var poller = Poller(station);
@@ -159,17 +230,35 @@ namespace Rootech.Rally.Tests
             Assert.Equal("too_slow", (string)json["outcome"]);
         }
 
-        [Fact]
-        public void DropsAResultOn409()
+        [Theory]
+        [InlineData(409)]
+        [InlineData(404)]
+        [InlineData(400)]
+        public void DropsAResultOnAny4xx(int status)
         {
             var store = new PendingResultStore(null);
-            var station = new FakeStation { Aborted = true };
+            var station = status == 409 ? new FakeStation { Aborted = true } : new FakeStation { ResultStatus = status };
             var poller = Poller(station, store);
             poller.Start();
             poller.SubmitResult(new PendingResult { SessionId = "s1", Score = 1, Outcome = RallyOutcome.Cap });
             Eventually(() => store.Count == 0, "result dropped");
+            Thread.Sleep(50);
             Assert.Equal(1, station.Count("/result"));
             Assert.False(poller.TryDequeue(out _));
+        }
+
+        [Fact]
+        public void AStaleResultDoesNotBlockTheNextSession()
+        {
+            var file = Path.Combine(_dir, "pending.json");
+            new PendingResultStore(file).Add(new PendingResult { SessionId = "old", Score = 1, Outcome = RallyOutcome.Cap });
+            var station = new FakeStation { ResultStatus = 404, SessionId = "s2" };
+            var poller = Poller(station, new PendingResultStore(file));
+            poller.Start();
+            var e = Next(poller);
+            Assert.Equal(StationEventKind.SessionStarted, e.Kind);
+            Assert.Equal("s2", e.SessionId);
+            Assert.Equal("[]", File.ReadAllText(file));
         }
 
         [Fact]
@@ -222,6 +311,7 @@ namespace Rootech.Rally.Tests
             Assert.True(reloaded.Remove("b"));
             Assert.False(reloaded.Remove("b"));
             Assert.Equal("a", new PendingResultStore(file).Peek().SessionId);
+            Assert.False(File.Exists(file + ".tmp"));
         }
 
         [Fact]

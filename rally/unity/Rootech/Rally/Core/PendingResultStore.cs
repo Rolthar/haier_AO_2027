@@ -83,14 +83,22 @@ namespace Rootech.Rally
             }
         }
 
-        /// <summary>Writes a temporary file and swaps it in, so a power cut never leaves half a file.</summary>
+        /// <summary>
+        /// Writes a temporary file, flushes it to the disk, then swaps it in, so a power cut leaves
+        /// either the old file or the new one, never half a file.
+        /// </summary>
         private void Save()
         {
             if (_path == null) return;
             string dir = Path.GetDirectoryName(_path);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
             string tmp = _path + ".tmp";
-            File.WriteAllText(tmp, StationJson.Serialize(_items), new UTF8Encoding(false));
+            byte[] bytes = new UTF8Encoding(false).GetBytes(StationJson.Serialize(_items));
+            using (var stream = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                stream.Write(bytes, 0, bytes.Length);
+                stream.Flush(true);
+            }
             if (File.Exists(_path)) File.Replace(tmp, _path, null);
             else File.Move(tmp, _path);
         }

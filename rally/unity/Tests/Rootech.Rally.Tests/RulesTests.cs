@@ -27,7 +27,8 @@ namespace Rootech.Rally.Tests
         {
             var c = Case("stepCounter", name);
             var o = c["options"];
-            var counter = new StepCounter((double)o["lockoutMs"], (double)o["simultaneousMs"], (double)o["windowMs"]);
+            var counter = new StepCounter((double)o["lockoutMs"], (double)o["simultaneousMs"], (double)o["minGapMs"],
+                (double)o["windowMs"]);
             foreach (var press in c["presses"])
             {
                 Assert.True((bool)press[2] == counter.Press((int)press[0], (double)press[1]),
@@ -60,7 +61,7 @@ namespace Rootech.Rally.Tests
         [Fact]
         public void StepCounterStartsAgainAfterReset()
         {
-            var counter = new StepCounter(60, 40, 2000);
+            var counter = new StepCounter(60, 40, 75, 2000);
             counter.Press(0, 0);
             counter.Reset();
             Assert.Equal(0, counter.Steps);

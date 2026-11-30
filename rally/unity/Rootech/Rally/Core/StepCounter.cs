@@ -10,7 +10,8 @@ namespace Rootech.Rally
     /// panel). A press counts as a step only if:
     /// 1. it is not within <c>lockoutMs</c> of the last accepted press of the same panel (bounce),
     /// 2. it is on a different panel from the last counted step (one foot tapping does not count),
-    /// 3. it is not within <c>simultaneousMs</c> of the last counted step (a jump is one step).
+    /// 3. it is not within <c>simultaneousMs</c> of the last counted step (a jump is one step),
+    /// 4. it is at least <c>minGapMs</c> after the last counted step (hand drumming does not count).
     /// The rate is the number of steps in a sliding window, per second.
     /// Not thread-safe: call it from one thread (Unity's main thread).
     /// </summary>
@@ -21,22 +22,24 @@ namespace Rootech.Rally
 
         private readonly double _lockoutMs;
         private readonly double _simultaneousMs;
+        private readonly double _minGapMs;
         private readonly double _windowMs;
         private readonly Dictionary<int, double> _lastPress = new Dictionary<int, double>();
         private readonly Queue<double> _times = new Queue<double>();
         private int _lastPanel = -1;
         private double _lastStepAt = double.NegativeInfinity;
 
-        public StepCounter(double lockoutMs, double simultaneousMs, double windowMs)
+        public StepCounter(double lockoutMs, double simultaneousMs, double minGapMs, double windowMs)
         {
             if (windowMs <= 0) throw new ArgumentOutOfRangeException(nameof(windowMs));
             _lockoutMs = lockoutMs;
             _simultaneousMs = simultaneousMs;
+            _minGapMs = minGapMs;
             _windowMs = windowMs;
         }
 
         public StepCounter(RallySettings settings)
-            : this(settings.PanelLockoutMs, DefaultSimultaneousMs, settings.RateWindowMs)
+            : this(settings.PanelLockoutMs, DefaultSimultaneousMs, settings.MinStepGapMs, settings.RateWindowMs)
         {
         }
 
@@ -50,7 +53,7 @@ namespace Rootech.Rally
             if (_lastPress.TryGetValue(panel, out previous) && timeMs - previous < _lockoutMs) return false;
             _lastPress[panel] = timeMs;
             if (panel == _lastPanel) return false;
-            if (timeMs - _lastStepAt < _simultaneousMs) return false;
+            if (timeMs - _lastStepAt < Math.Max(_simultaneousMs, _minGapMs)) return false;
             _lastPanel = panel;
             _lastStepAt = timeMs;
             Steps++;

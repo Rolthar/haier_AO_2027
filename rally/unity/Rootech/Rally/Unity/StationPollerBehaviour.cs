@@ -19,11 +19,19 @@ namespace Rootech.Rally.Unity
 
         private StationPoller _poller;
 
-        /// <summary>The station started a session: show "Next up", run the countdown, then the rally.</summary>
-        public event Action<GameSession> OnSessionStarted;
+        /// <summary>
+        /// The station started a session: show "Next up", run the countdown, then the rally. The bool
+        /// is true when the station had already started it (the game restarted mid-rally); the rally
+        /// is played again from the start either way. It can arrive during the result or
+        /// leaderboard screens: cut them short.
+        /// </summary>
+        public event Action<GameSession, bool> OnSessionStarted;
 
-        /// <summary>The session was aborted before it started (409). Stay in attract mode.</summary>
+        /// <summary>The session was aborted before the game started it (409). Stay in attract mode.</summary>
         public event Action<string> OnSessionRejected;
+
+        /// <summary>The docent aborted the session being played: end the rally and go to attract mode.</summary>
+        public event Action<string> OnSessionAborted;
 
         /// <summary>The station saved a result: show the rank and <c>response.Leaderboard</c>.</summary>
         public event Action<PendingResult, GameResultResponse> OnResultSaved;
@@ -34,16 +42,6 @@ namespace Rootech.Rally.Unity
 
         /// <summary>Whether the station answered the last request (for a small status light).</summary>
         public bool StationReachable => _poller != null && _poller.StationReachable;
-
-        /// <summary>
-        /// Set true whenever the game is in attract mode and may start a session; the poller clears
-        /// it when one starts. It is true at start-up.
-        /// </summary>
-        public bool Idle
-        {
-            get => _poller != null && _poller.Idle;
-            set { if (_poller != null) _poller.Idle = value; }
-        }
 
         /// <summary>Saves the result to disk and sends it until the station answers.</summary>
         public void SubmitResult(PendingResult result)
@@ -85,10 +83,13 @@ namespace Rootech.Rally.Unity
                     switch (e.Kind)
                     {
                         case StationEventKind.SessionStarted:
-                            OnSessionStarted?.Invoke(e.Session);
+                            OnSessionStarted?.Invoke(e.Session, e.AlreadyStarted);
                             break;
                         case StationEventKind.SessionRejected:
                             OnSessionRejected?.Invoke(e.SessionId);
+                            break;
+                        case StationEventKind.SessionAborted:
+                            OnSessionAborted?.Invoke(e.SessionId);
                             break;
                         case StationEventKind.ResultSaved:
                             OnResultSaved?.Invoke(e.Result, e.Response);

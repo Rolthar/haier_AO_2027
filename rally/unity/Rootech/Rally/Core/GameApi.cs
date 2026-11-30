@@ -3,8 +3,9 @@
 // ignored, so the station can add optional fields without breaking the game.
 //
 //   GET  /game/session               -> GameSessionResponse (a session only after the docent presses
-//                                       Play, and for as long as it is playing)
-//   POST /game/session/{id}/start    -> 200 {ok: true}, also on a repeat; 409 GameError if aborted
+//                                       Play, and for as long as it is playing). Unity sends no
+//                                       query (the ?button=&plasma= query is Precision's).
+//   POST /game/session/{id}/start    -> 200 GameStartResponse, also on a repeat; 409 GameError if aborted
 //   POST /game/session/{id}/result   GameResultRequest -> GameResultResponse; 409 GameError if aborted
 using System.Collections.Generic;
 using Newtonsoft.Json;
@@ -23,6 +24,8 @@ namespace Rootech.Rally
         [JsonProperty("eventStartDate")] public string EventStartDate;
         /// <summary>Ignore a second press of the same panel within this time (bounce).</summary>
         [JsonProperty("panelLockoutMs")] public int PanelLockoutMs = 60;
+        /// <summary>Steps closer together than this do not count (hand drumming). 75 if missing.</summary>
+        [JsonProperty("minStepGapMs")] public int MinStepGapMs = 75;
         /// <summary>The step rate is measured over this sliding window.</summary>
         [JsonProperty("rateWindowMs")] public int RateWindowMs = 2000;
         /// <summary>Required step rate at the start, steps per second.</summary>
@@ -68,11 +71,21 @@ namespace Rootech.Rally
         [JsonProperty("leaderboard")] public List<LeaderboardEntry> Leaderboard = new List<LeaderboardEntry>();
     }
 
-    /// <summary>How a rally ended, as the result's <c>outcome</c>. Both carry a score.</summary>
+    /// <summary>
+    /// How a rally ended, as the result's <c>outcome</c>. Both carry a score. (The station's full
+    /// list is scored, too_slow, cap, too_early, missed and fault; Rally sends only these two.)
+    /// </summary>
     public static class RallyOutcome
     {
         public const string TooSlow = "too_slow";
         public const string Cap = "cap";
+    }
+
+    public sealed class GameStartResponse
+    {
+        [JsonProperty("ok")] public bool Ok;
+        /// <summary>True when the session was already playing (a repeat, or the game restarted).</summary>
+        [JsonProperty("alreadyStarted")] public bool AlreadyStarted;
     }
 
     public sealed class GameResultRequest
