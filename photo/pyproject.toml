@@ -7,7 +7,6 @@ requires-python = ">=3.13,<3.14"
 dependencies = [
     "fastapi==0.165.0",
     "httpx==0.29.0",
-    "phonenumbers==9.0.44",
     "pillow==13.0.0",
     "pydantic==2.14.4",
     "pydantic-settings==2.16.3",

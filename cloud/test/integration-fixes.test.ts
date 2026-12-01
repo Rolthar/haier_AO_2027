@@ -76,7 +76,7 @@ describe("photo consent version", () => {
       select c.version from photos p join consent_texts c on c.id = p.consent_text_id
       where p.id = ${req.photoId}
     `;
-    expect(row?.version).toBe("photo-delivery-v1");
+    expect(row?.version).toBe("photo-delivery-v2");
   });
 });
 

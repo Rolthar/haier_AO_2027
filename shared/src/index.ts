@@ -1,6 +1,7 @@
 export * from "./common.ts";
 export * from "./device-api.ts";
 export * from "./display-name.ts";
+export * from "./email.ts";
 export * from "./game-api.ts";
 export * from "./phone.ts";
 export * from "./ranking.ts";

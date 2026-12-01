@@ -9,11 +9,11 @@ import { z } from "zod";
 import {
   ConsentVersionSchema,
   DayKeySchema,
-  E164Schema,
   IsoDateTimeSchema,
   StationIdSchema,
   UuidSchema,
 } from "./common.ts";
+import { EmailSchema } from "./email.ts";
 
 export const DEVICE_API_BASE = "/api/v1/device";
 
@@ -141,15 +141,16 @@ export const PhotoBytesSchema = z.number().int().positive().max(PHOTO_MAX_BYTES)
 /**
  * POST /api/v1/device/photos. Safe to repeat: the cloud inserts the photo only if it is new.
  *
- * Photos are delivered by SMS only, so every photo has a number, and only an adult gives one:
- * the guest, or the responsible adult when a child is in the photo (`minorInPhoto`).
+ * Photos are delivered by email only (the photo attached, plus a download link), so every photo
+ * has an address, and only an adult gives one: the guest, or the responsible adult when a child
+ * is in the photo (`minorInPhoto`). The address is normalised by `parseEmail` (lower case).
  */
 export const PhotoRegisterRequestSchema = z.object({
   photoId: UuidSchema,
   /** Made by the Pi at capture time; the cloud stores it hashed as the first download link. */
   linkToken: LinkTokenSchema,
   capturedAt: IsoDateTimeSchema,
-  phoneE164: E164Schema,
+  email: EmailSchema,
   /** The answer to "Are you 18 or over?", which must be yes. */
   adultConfirmed: z.literal(true),
   minorInPhoto: z.boolean(),
@@ -164,17 +165,28 @@ export type PhotoRegisterRequest = z.infer<typeof PhotoRegisterRequestSchema>;
 export const PhotoStateSchema = z.enum(["registered", "uploaded", "deleted"]);
 export type PhotoState = z.infer<typeof PhotoStateSchema>;
 
-/** Cloud state of the photo's SMS. `none` means not queued yet (the photo is not uploaded). */
-export const SmsStateSchema = z.enum(["none", "queued", "sent", "delivered", "failed"]);
-export type SmsState = z.infer<typeof SmsStateSchema>;
+/**
+ * Cloud state of the photo's email. `none` means not queued yet (the photo is not uploaded).
+ * `bounced` means the recipient's mail server refused it (or the guest marked it as spam): the
+ * address needs fixing. `failed` means the cloud gave up sending.
+ */
+export const DeliveryStateSchema = z.enum([
+  "none",
+  "queued",
+  "sent",
+  "delivered",
+  "bounced",
+  "failed",
+]);
+export type DeliveryState = z.infer<typeof DeliveryStateSchema>;
 
 export const PhotoStatusSchema = z.object({
   photoId: UuidSchema,
   photo: PhotoStateSchema,
-  sms: SmsStateSchema,
-  /** The masked number the SMS goes to, for the iPad status list, e.g. `+61 4•• ••• 678`. */
-  phoneMasked: z.string().nullable(),
-  /** False once the link is revoked (fix number, "Not your photo?") or expired. */
+  delivery: DeliveryStateSchema,
+  /** The masked address the email goes to, for the iPad status list, e.g. `k•••@gmail.com`. */
+  emailMasked: z.string().nullable(),
+  /** False once the link is revoked (fix email, "Not your photo?") or expired. */
   linkActive: z.boolean(),
   updatedAt: IsoDateTimeSchema,
 });
@@ -198,7 +210,7 @@ export type PhotoRegisterResponse = z.infer<typeof PhotoRegisterResponseSchema>;
 
 /**
  * POST /api/v1/device/photos/{photoId}/complete. The cloud checks the stored file against these,
- * then creates the download link and queues the SMS. Safe to repeat.
+ * then creates the download link and queues the email. Safe to repeat.
  */
 export const PhotoCompleteRequestSchema = z.object({
   sha256: Sha256HexSchema,
@@ -211,18 +223,19 @@ export type PhotoCompleteResponse = z.infer<typeof PhotoCompleteResponseSchema>;
 
 /**
  * POST /api/v1/device/photos/{photoId}/commands. The cloud is the only writer of messages; the Pi
- * relays the ambassador's Fix number and Resend.
+ * relays the ambassador's Fix email and Resend.
  *
- * `fix_number` revokes the old download link (including the token the Pi made) and the cloud
- * mints the replacement link token itself; the Pi never learns it.
- * Only an adult can give a number, so the command must carry `adultConfirmed: true`.
+ * `fix_email` revokes the old download link (including the token the Pi made) and the cloud
+ * mints the replacement link token itself; the Pi never learns it. A copy already emailed to the
+ * wrong address cannot be recalled; only its link stops working.
+ * Only an adult can give an address, so the command must carry `adultConfirmed: true`.
  */
 export const PhotoCommandRequestSchema = z.discriminatedUnion("type", [
   z.object({
-    type: z.literal("fix_number"),
+    type: z.literal("fix_email"),
     idempotencyKey: UuidSchema,
     issuedAt: IsoDateTimeSchema,
-    phoneE164: E164Schema,
+    email: EmailSchema,
     adultConfirmed: z.literal(true),
   }),
   z.object({

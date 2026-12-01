@@ -93,9 +93,9 @@ describe("export links", () => {
     await expect(consumeExportLink(ctx, ops, token)).rejects.toThrow();
   });
 
-  it("keeps the SMS summary from the client role", async () => {
-    await expect(createExportLink(ctx, client, "sms")).rejects.toThrow(/role/);
-    const token = await createExportLink(ctx, ops, "sms");
+  it("keeps the email delivery summary from the client role", async () => {
+    await expect(createExportLink(ctx, client, "delivery")).rejects.toThrow(/role/);
+    const token = await createExportLink(ctx, ops, "delivery");
     expect((await consumeExportLink(ctx, ops, token)).csv).toContain("day,status,last_error");
   });
 });

@@ -14,8 +14,8 @@ import { sha256Hex } from "../src/lib/crypto.ts";
 import { createSql, type Sql } from "../src/lib/db.ts";
 import { DEV_CONSENT_TEXTS, insertConsentTexts } from "../src/lib/dev-consents.ts";
 import { type AuthedDevice, createDevice, type DeviceKind } from "../src/lib/devices.ts";
+import { FakeEmailProvider, type FakeSentEmail } from "../src/lib/email/fake.ts";
 import { migrate } from "../src/lib/migrate.ts";
-import { FakeSmsProvider } from "../src/lib/sms/fake.ts";
 import { LocalPhotoStorage } from "../src/lib/storage/local.ts";
 
 export interface TestDb {
@@ -58,7 +58,7 @@ export class TestClock {
 }
 
 export interface TestContext extends AppContext {
-  sms: FakeSmsProvider;
+  email: FakeEmailProvider;
   storage: LocalPhotoStorage;
   clock: TestClock;
   cleanup(): Promise<void>;
@@ -71,9 +71,8 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
       APP_BASE_URL: "http://localhost:3000",
       DOWNLOAD_BASE_URL: "https://p.haierlab.com.au",
       PHOTO_EXPIRES_AT: "2027-02-28T23:59:59+11:00",
-      SMS_ALLOWED_COUNTRIES: "AU,NZ",
-      SMS_DAILY_CAP: "100",
-      SMS_PER_NUMBER_DAILY: "3",
+      EMAIL_DAILY_CAP: "100",
+      EMAIL_PER_ADDRESS_DAILY: "3",
     }),
     ...overrides,
   };
@@ -91,7 +90,7 @@ export async function createTestContext(
     config,
     sql,
     storage,
-    sms: new FakeSmsProvider(),
+    email: new FakeEmailProvider(),
     now: clock.now,
     clock,
     async cleanup() {
@@ -176,13 +175,25 @@ export function registerRequest(
     photoId: uuid(),
     linkToken: randomToken(),
     capturedAt: "2027-01-20T00:59:00.000Z",
-    phoneE164: "+61412345678",
+    email: "kim@example.com",
     adultConfirmed: true,
     minorInPhoto: false,
-    consentVersion: "photo-delivery-v1",
+    consentVersion: "photo-delivery-v2",
     sha256: sha256Hex(file),
     bytes: file.byteLength,
     frameVersion: "frame-1",
     ...overrides,
   } as PhotoRegisterRequest;
+}
+
+/** The download link token in a sent photo email (from its plain text). */
+export function linkTokenOf(email: FakeSentEmail | undefined): string {
+  const match = /https:\/\/p\.haierlab\.com\.au\/([0-9A-Za-z]{16})\b/.exec(email?.text ?? "");
+  if (!match?.[1]) throw new Error("no download link in the email");
+  return match[1];
+}
+
+/** The emails sent for one message (its idempotency key is `photo-email/<message id>`). */
+export function emailsFor(ctx: TestContext, messageId: string | undefined): FakeSentEmail[] {
+  return ctx.email.sent.filter((m) => m.idempotencyKey === `photo-email/${messageId}`);
 }

@@ -234,25 +234,34 @@ button.link {
   gap: 16px;
 }
 
-.phone-row {
+.email-field {
   display: flex;
+  flex-direction: column;
   gap: 10px;
-  flex-wrap: wrap;
 }
 
-.phone-row input {
-  flex: 1;
-  min-width: 220px;
+.email-field input[type="email"] {
+  width: 100%;
   font-size: 26px;
   padding: 12px 14px;
   border-radius: 12px;
   border: 2px solid #b8c0c8;
 }
 
-.phone-row select {
-  font-size: 20px;
-  padding: 12px;
+.suggestion {
+  align-self: flex-start;
+  font-size: 22px;
+  padding: 12px 18px;
   border-radius: 12px;
+  border: 2px solid var(--amber);
+  background: #fff1d6;
+  color: #111;
+}
+
+.fix-email {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
 .readback {
@@ -266,10 +275,10 @@ button.link {
   font-size: 20px;
 }
 
-.readback-number {
-  font-size: 46px;
+.readback-email {
+  font-size: 36px;
   font-weight: 700;
-  letter-spacing: 0.03em;
+  overflow-wrap: anywhere;
 }
 
 .consent {
@@ -351,8 +360,8 @@ input[type="checkbox"] {
   font-size: 20px;
 }
 
-.photo-row .phone {
-  font-variant-numeric: tabular-nums;
+.photo-row .email {
+  overflow-wrap: anywhere;
 }
 
 .chip {
@@ -363,8 +372,9 @@ input[type="checkbox"] {
   background: #e8ebee;
 }
 
-.chip-sent,
-.chip-sms_sent {
+.chip-uploaded,
+.chip-queued,
+.chip-email_sent {
   background: #e3eefb;
   color: var(--blue-dark);
 }
@@ -374,7 +384,8 @@ input[type="checkbox"] {
   color: var(--green);
 }
 
-.chip-sms_failed,
+.chip-bounced,
+.chip-email_failed,
 .chip-attention {
   background: #fde4e4;
   color: var(--red);

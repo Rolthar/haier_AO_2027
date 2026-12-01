@@ -20,6 +20,7 @@ from pydantic import (
 )
 from pydantic.alias_generators import to_camel
 
+from .email_address import is_email
 from .ids import UUID_RE
 
 API_BASE = "/api/v1/device"
@@ -41,7 +42,17 @@ IsoDateTime = Annotated[AwareDatetime, PlainSerializer(iso, return_type=str)]
 Uuid = Annotated[str, StringConstraints(pattern=UUID_RE.pattern), AfterValidator(str.lower)]
 LinkToken = Annotated[str, StringConstraints(pattern=r"^[0-9A-Za-z]{16}$")]
 Sha256Hex = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
-E164 = Annotated[str, StringConstraints(pattern=r"^\+[1-9]\d{6,14}$")]
+
+
+def _email(value: str) -> str:
+    """EmailSchema in shared/src/email.ts: matched whole (a trailing newline is refused)."""
+    if not is_email(value):
+        raise ValueError("Expected a normalised email address")
+    return value
+
+
+#: A normalised address, as `email_address.parse_email` produces.
+Email = Annotated[str, AfterValidator(_email)]
 ConsentVersion = Annotated[str, StringConstraints(min_length=1, max_length=64)]
 PhotoBytes = Annotated[int, Field(gt=0, le=PHOTO_MAX_BYTES)]
 NonNegInt = Annotated[int, Field(ge=0)]
@@ -131,18 +142,19 @@ class HeartbeatResponse(_Response):
 # --- Photos -----------------------------------------------------------------------------------
 
 PhotoState = Literal["registered", "uploaded", "deleted"]
-SmsState = Literal["none", "queued", "sent", "delivered", "failed"]
+#: The photo email's state in the cloud. `bounced`: the address needs fixing.
+DeliveryState = Literal["none", "queued", "sent", "delivered", "bounced", "failed"]
 
 
 class PhotoRegisterRequest(_Request):
-    """Photos go by SMS only, so every photo has a number, given by an adult: the guest, or the
-    responsible adult when a child is in the photo."""
+    """Photos go by email only, so every photo has an address, given by an adult: the guest, or
+    the responsible adult when a child is in the photo."""
 
     photo_id: Uuid
     #: Made by the Pi at capture; the cloud stores it hashed as the first download link.
     link_token: LinkToken
     captured_at: IsoDateTime
-    phone_e164: E164
+    email: Email
     adult_confirmed: Literal[True] = True
     minor_in_photo: bool
     consent_version: ConsentVersion
@@ -154,8 +166,8 @@ class PhotoRegisterRequest(_Request):
 class PhotoStatus(_Response):
     photo_id: Uuid
     photo: PhotoState
-    sms: SmsState
-    phone_masked: str | None
+    delivery: DeliveryState
+    email_masked: str | None
     link_active: bool
     updated_at: AwareDatetime
 
@@ -181,12 +193,12 @@ class PhotoCompleteResponse(_Response):
     status: PhotoStatus
 
 
-class FixNumberCommand(_Request):
-    type: Literal["fix_number"] = "fix_number"
+class FixEmailCommand(_Request):
+    type: Literal["fix_email"] = "fix_email"
     idempotency_key: Uuid
     issued_at: IsoDateTime
-    phone_e164: E164
-    #: Only an adult can give a number. The Pi checks the photo's answer before relaying.
+    email: Email
+    #: Only an adult can give an address. The Pi checks the photo's answer before relaying.
     adult_confirmed: Literal[True] = True
 
 
@@ -196,7 +208,7 @@ class ResendCommand(_Request):
     issued_at: IsoDateTime
 
 
-PhotoCommandRequest = FixNumberCommand | ResendCommand
+PhotoCommandRequest = FixEmailCommand | ResendCommand
 
 
 class PhotoCommandResponse(_Response):

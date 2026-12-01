@@ -1,13 +1,13 @@
-"""Fix number and Resend. The cloud is the only writer of messages, so the Pi relays these
+"""Fix email and Resend. The cloud is the only writer of messages, so the Pi relays these
 straight away and fails visibly when it can't be sure they worked. They are never queued: the
 docent must know whether it worked.
 
-One idempotency key per intent: the key for (photo, action, number) is stored before the first
+One idempotency key per intent: the key for (photo, action, address) is stored before the first
 try and reused on every retry until the cloud gives a definite answer. A retry after a lost
-reply therefore can never send a second SMS.
+reply therefore can never send a second email.
 
-The one local case: a photo for which no register call was ever attempted has its number
-changed on the Pi, because the cloud cannot have seen the old one.
+The one local case: a photo whose register call can never have reached the cloud has its
+address changed on the Pi, because the cloud cannot have seen the old one.
 """
 
 from __future__ import annotations
@@ -17,15 +17,15 @@ from typing import Any
 
 from .cloud import CloudClient, CloudError
 from .db import Database
+from .email_address import mask_email
 from .ids import new_uuid
-from .models import FixNumberCommand, ResendCommand, iso, utcnow
-from .phone import mask_phone
+from .models import FixEmailCommand, ResendCommand, iso, utcnow
 from .shoot import FlowError
 
 NOT_SENT = "Couldn't reach the cloud (5G offline?). Nothing was changed. Try again when it's back."
 UNSURE = (
     "Not sure it went through: the cloud didn't answer in time. Check the status before "
-    "retrying. A retry is safe and won't send a second SMS."
+    "retrying. A retry is safe and won't send a second email."
 )
 TOKEN_REJECTED = "The cloud rejected this booth's device token. Call Rootech."
 
@@ -49,18 +49,18 @@ class CommandRelay:
             raise FlowError("This photo has already been deleted from the booth.", 410)
         return row
 
-    def _send(self, photo_id: str, action: str, phone_e164: str | None) -> dict[str, Any]:
+    def _send(self, photo_id: str, action: str, email: str | None) -> dict[str, Any]:
         pending = self.db.pending_command(
-            photo_id, action, phone_e164, new_key=new_uuid(), issued_at=iso(utcnow())
+            photo_id, action, email, new_key=new_uuid(), issued_at=iso(utcnow())
         )
         issued_at = datetime.fromisoformat(pending.issued_at)
         command = (
-            FixNumberCommand(
+            FixEmailCommand(
                 idempotency_key=pending.idempotency_key,
                 issued_at=issued_at,
-                phone_e164=phone_e164,
+                email=email,
             )
-            if action == "fix_number" and phone_e164 is not None
+            if action == "fix_email" and email is not None
             else ResendCommand(idempotency_key=pending.idempotency_key, issued_at=issued_at)
         )
         try:
@@ -85,16 +85,16 @@ class CommandRelay:
         self.db.set_cloud_status(response.status)
         return {
             "result": response.result,
-            "phoneMasked": response.status.phone_masked,
-            "sms": response.status.sms,
+            "emailMasked": response.status.email_masked,
+            "delivery": response.status.delivery,
         }
 
-    def fix_number(self, photo_id: str, phone_e164: str) -> dict[str, Any]:
+    def fix_email(self, photo_id: str, email: str) -> dict[str, Any]:
         self._row(photo_id)
-        if self.db.set_phone_if_never_registered(photo_id, phone_e164):
-            return {"result": "applied_on_booth", "phoneMasked": mask_phone(phone_e164)}
-        result = self._send(photo_id, "fix_number", phone_e164)
-        self.db.set_phone(photo_id, phone_e164)
+        if self.db.set_email_if_never_registered(photo_id, email):
+            return {"result": "applied_on_booth", "emailMasked": mask_email(email)}
+        result = self._send(photo_id, "fix_email", email)
+        self.db.set_email(photo_id, email)
         return result
 
     def resend(self, photo_id: str) -> dict[str, Any]:

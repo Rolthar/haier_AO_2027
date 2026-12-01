@@ -1,8 +1,9 @@
 """Deletes personal data from the Pi (docs/PLAN.md, "Age, consent and data policy"):
 
-- the photo files, phone number and link token 24 h after the cloud confirms the upload
+- the photo files, email address and link token 24 h after the cloud confirms the upload
+  (the database runs with secure_delete, so the address is overwritten on disk)
 - the same 72 h after capture for a photo the cloud never confirmed (stuck, refused or
-  needing attention), so a number is never kept indefinitely
+  needing attention), so an address is never kept indefinitely
 - the 12 MP original at close of day, whether or not the upload has finished
 """
 

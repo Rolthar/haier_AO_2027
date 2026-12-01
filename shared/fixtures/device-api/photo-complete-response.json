@@ -2,8 +2,8 @@
   "status": {
     "photoId": "019ad3c4-0a11-7d42-8b3e-5c6d7e8f9a0b",
     "photo": "uploaded",
-    "sms": "queued",
-    "phoneMasked": "+61 4•• ••• 678",
+    "delivery": "queued",
+    "emailMasked": "k•••@gmail.com",
     "linkActive": true,
     "updatedAt": "2027-01-20T03:16:05.120Z"
   }

@@ -26,6 +26,9 @@ User=photo
 Group=photo
 SupplementaryGroups=video
 WorkingDirectory=/opt/haier/photo
+# The real camera, always: CAMERA=auto would quietly fall back to the fake camera if Picamera2
+# failed to import. (A value in the EnvironmentFile overrides this.)
+Environment=CAMERA=picamera2
 EnvironmentFile=/etc/photo-station.env
 Environment=PYTHONUNBUFFERED=1
 ExecStart=/opt/haier/photo/.venv/bin/photo-station

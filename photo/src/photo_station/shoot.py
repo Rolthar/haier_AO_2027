@@ -1,10 +1,11 @@
 """The shoot flow for the photo iPad, one guest at a time:
 
     age question → ready → countdown (on the Pi's clock) → capturing → review
-        → retake (back to ready) or use → saving → details (number, read-back, consent) → sent
+        → retake (back to ready) or use → saving → details (email, read-back, consent) → sent
 
-Photos go by SMS only, so a mobile number is required, and only an adult gives one: the guest,
-or the adult responsible for a child in the photo. Every session is therefore an adult's.
+Photos go by email only (the photo attached, plus a download link), so an address is required,
+and only an adult gives one: the guest, or the adult responsible for a child in the photo.
+Every session is therefore an adult's.
 
 State changes are pushed to the iPad over SSE as a full snapshot, so a reloaded page catches up.
 Takes that are not used never touch the disk. "Use this one" writes the framed web copy
@@ -26,10 +27,10 @@ from PIL import Image
 from .camera import Camera
 from .config import Settings
 from .db import Database, NewPhoto
+from .email_address import EmailOk, parse_email
 from .ids import new_link_token, new_uuid
 from .imaging import EncodedPhoto, Framer, encode_jpeg
 from .models import iso, utcnow
-from .phone import PhoneOk, parse_phone
 from .signals import Signal
 from .storage import PhotoFiles
 
@@ -228,7 +229,7 @@ class ShootFlow:
             self._changed()
 
     def use(self, session_id: str) -> dict[str, Any]:
-        """Saves the framed web copy durably and queues it as held, waiting for the number.
+        """Saves the framed web copy durably and queues it as held, waiting for the address.
 
         The phase becomes "saving" under the flow lock, then the fsyncs run without it, so the
         SSE stream and the status tab are never blocked by the SD card."""
@@ -254,6 +255,11 @@ class ShootFlow:
                     )
                 )
         except BaseException:
+            # Disk full or another write error: leave nothing half-written behind. The error
+            # handler in app.py tells the docent.
+            with self._files_lock:
+                if self.db.get(take.photo_id) is None:
+                    self.files.delete_all(take.photo_id)
             with self._lock:
                 if self.session is s:
                     s.phase, take.original = "review", original
@@ -289,33 +295,31 @@ class ShootFlow:
         except Exception:
             log.exception("Could not save the original of %s", photo_id)
 
-    def check_phone(self, number: str, country: str | None) -> PhoneOk:
-        result = parse_phone(number, country or self.settings.default_country)
+    def check_email(self, text: str) -> EmailOk:
+        result = parse_email(text)
         if not result.ok:
             raise FlowError(
                 {
-                    "empty": "Type a mobile number.",
-                    "invalid": "That doesn't look like a valid number.",
-                    "not_mobile": "That isn't a mobile number.",
+                    "empty": "Type an email address.",
+                    "invalid": "That doesn't look like an email address.",
+                    "too_long": "That email address is too long.",
                 }[result.reason],
                 422,
             )
         return result
 
-    def finish(
-        self, photo_id: str, phone: str, country: str | None, confirmed: bool, consent: bool
-    ) -> dict[str, Any]:
-        """Send: the number is required, must have been read back and confirmed, and the
+    def finish(self, photo_id: str, email: str, confirmed: bool, consent: bool) -> dict[str, Any]:
+        """Send: the address is required, must have been read back and confirmed, and the
         consent box ticked."""
         row = self.db.get(photo_id)
         if row is None or row["state"] != "held":
             raise FlowError("This photo is already sent or was deleted.", 409)
-        result = self.check_phone(phone, country)
+        result = self.check_email(email)
         if not confirmed:
-            raise FlowError("Read the number back to the guest and confirm it first.", 422)
+            raise FlowError("Read the address back to the guest and confirm it first.", 422)
         if not consent:
             raise FlowError("Tick the consent box first.", 422)
-        if not self.db.release(photo_id, result.e164, self.settings.consent_version):
+        if not self.db.release(photo_id, result.email, self.settings.consent_version):
             raise FlowError("This photo is already sent.", 409)
         self.on_queued()
         with self._lock:

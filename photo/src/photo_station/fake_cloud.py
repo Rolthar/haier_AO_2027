@@ -3,8 +3,10 @@
     uv run photo-fake-cloud            # http://127.0.0.1:9000
 
 It keeps everything in memory, behaves like the real contract (shared/src/device-api.ts),
-including idempotent register, complete and commands, and serves a bare download page at
-/p/{token} for trying the download link from a browser. When the
+including idempotent register, upload, complete and commands (answering as cloud/src/lib/photos.ts
+and cloud/src/lib/uploads.ts do), and serves a bare download page at /p/{token} for trying the
+download link from a browser. It never sends an email: `emails_sent` counts what it would send.
+When the
 shared JSON Schemas are present (and `jsonschema` is installed) every request and response is
 checked against them. Tests inject failures with `FakeCloud.fail_next`.
 """
@@ -26,8 +28,8 @@ from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 
 from .config import PACKAGE_DIR
+from .email_address import mask_email
 from .ids import new_link_token
-from .phone import mask_phone
 
 SCHEMA_DIR = PACKAGE_DIR.parents[2] / "shared" / "json-schema" / "device-api"
 
@@ -42,20 +44,22 @@ class FakePhoto:
     link_token: str
     sha256: str
     bytes: int
-    phone: str | None
+    email: str | None
     body: dict[str, Any]
     stored: bytes | None = None
     uploaded: bool = False
-    sms: str = "none"
+    #: Deleted in the cloud (the guest's "Delete my photo", or retention).
+    deleted: bool = False
+    delivery: str = "none"
     link_active: bool = True
     updated_at: str = field(default_factory=_now)
 
     def status(self) -> dict[str, Any]:
         return {
             "photoId": self.photo_id,
-            "photo": "uploaded" if self.uploaded else "registered",
-            "sms": self.sms,
-            "phoneMasked": mask_phone(self.phone) if self.phone else None,
+            "photo": "deleted" if self.deleted else "uploaded" if self.uploaded else "registered",
+            "delivery": self.delivery,
+            "emailMasked": mask_email(self.email) if self.email else None,
             "linkActive": self.link_active,
             "updatedAt": self.updated_at,
         }
@@ -70,8 +74,16 @@ class SchemaChecker:
         from jsonschema import Draft202012Validator, validators
         from jsonschema.exceptions import ValidationError
 
+        def matches(value: str, instance: str) -> bool:
+            found = regex.search(value, instance)
+            # In ECMA-262 `$` is the end of the input; in Python it also matches before a final
+            # newline, so "kim@gmail.com\n" would pass. Require the match to reach the end.
+            return found is not None and (
+                not value.endswith("$") or value.endswith("\\$") or found.end() == len(instance)
+            )
+
         def pattern(validator: Any, value: str, instance: Any, schema: Any) -> Any:
-            if validator.is_type(instance, "string") and not regex.search(value, instance):
+            if validator.is_type(instance, "string") and not matches(value, instance):
                 yield ValidationError(f"{instance!r} does not match {value!r}")
 
         self._validator = validators.extend(Draft202012Validator, {"pattern": pattern})
@@ -100,7 +112,7 @@ class FakeCloud:
         self.lock = threading.Lock()
         self.photos: dict[str, FakePhoto] = {}
         self.calls: Counter[str] = Counter()
-        self.sms_sent: Counter[str] = Counter()
+        self.emails_sent: Counter[str] = Counter()
         self.heartbeats: list[dict[str, Any]] = []
         self.pending_device_commands: list[dict[str, Any]] = []
         self.commands_seen: dict[str, dict[str, Any]] = {}
@@ -166,8 +178,8 @@ def create_fake_cloud_app(cloud: FakeCloud) -> FastAPI:
 
         def handle() -> Response:
             cloud._check("photo-register-request", body)
-            if body.get("phoneE164") and not body["adultConfirmed"]:
-                return _error(400, "bad_request", "A phone number can only be given by an adult")
+            if not body.get("email") or not body["adultConfirmed"]:
+                return _error(400, "bad_request", "email: an address from an adult is required")
             photo = cloud.photos.get(body["photoId"])
             if photo is None:
                 photo = FakePhoto(
@@ -175,16 +187,19 @@ def create_fake_cloud_app(cloud: FakeCloud) -> FastAPI:
                     link_token=body["linkToken"],
                     sha256=body["sha256"],
                     bytes=body["bytes"],
-                    phone=body.get("phoneE164"),
+                    email=body["email"],
                     body=body,
                 )
                 cloud.photos[photo.photo_id] = photo
-            elif photo.sha256 != body["sha256"]:
-                return _error(409, "conflict", "Photo already registered with a different sha256")
+            elif not photo.uploaded and not photo.deleted:
+                # A repeat before upload: the Pi may have re-framed the file, so take the new
+                # hash and size. The address and token are not changed by a repeat.
+                photo.sha256, photo.bytes = body["sha256"], body["bytes"]
             upload = None
-            if not photo.uploaded:
+            if not photo.uploaded and not photo.deleted:
                 upload = {
-                    "signedUrl": f"{cloud.base_url}/storage/upload/{photo.photo_id}?token=t",
+                    "signedUrl": f"{cloud.base_url}/api/v1/device/photos/{photo.photo_id}"
+                    "/upload?exp=9999999999&sig=t",
                     "token": "t",
                     "path": f"photos/{photo.photo_id}/web.jpg",
                     "expiresAt": (datetime.now(UTC) + timedelta(hours=2))
@@ -195,26 +210,24 @@ def create_fake_cloud_app(cloud: FakeCloud) -> FastAPI:
 
         return run("register", request, handle)
 
-    @app.put("/storage/upload/{photo_id}")
+    @app.put("/api/v1/device/photos/{photo_id}/upload")
     async def put(photo_id: str, request: Request) -> Response:
+        """As cloud/src/lib/uploads.ts: only the registered file (size and hash) is stored."""
         data = await request.body()
 
         def handle() -> Response:
             photo = cloud.photos.get(photo_id)
             if photo is None:
-                return JSONResponse({"error": "not found"}, status_code=404)
-            if photo.stored is not None:
-                # What the cloud answers for an object that already exists (no overwrite).
-                return JSONResponse(
-                    {
-                        "statusCode": "409",
-                        "error": "Duplicate",
-                        "message": "The resource already exists",
-                    },
-                    status_code=400,
-                )
+                return _error(404, "not_found", "No such photo")
+            if photo.deleted:
+                return _error(409, "conflict", "The photo has been deleted")
+            if photo.uploaded:
+                return JSONResponse({"ok": True, "stored": "already_uploaded"})
+            if len(data) != photo.bytes or hashlib.sha256(data).hexdigest() != photo.sha256:
+                return _error(400, "bad_request", "The file does not match the registered photo")
+            stored = "exists" if photo.stored == data else "created"
             photo.stored = data
-            return JSONResponse({"Key": f"photos/{photo_id}/web.jpg"})
+            return JSONResponse({"ok": True, "stored": stored})
 
         return run("put", request, handle)
 
@@ -225,19 +238,19 @@ def create_fake_cloud_app(cloud: FakeCloud) -> FastAPI:
         def handle() -> Response:
             cloud._check("photo-complete-request", body)
             photo = cloud.photos.get(photo_id)
-            if photo is None or photo.stored is None:
-                return _error(404, "not_found", "No uploaded file")
-            if (
-                hashlib.sha256(photo.stored).hexdigest() != body["sha256"]
-                or len(photo.stored) != body["bytes"]
-            ):
-                return _error(409, "conflict", "Stored file does not match")
-            if not photo.uploaded:
-                photo.uploaded = True
-                if photo.phone:
-                    photo.sms = "sent"
-                    cloud.sms_sent[photo_id] += 1
-                photo.updated_at = _now()
+            if photo is None:
+                return _error(404, "not_found", "No such photo")
+            if photo.uploaded or photo.deleted:
+                return respond("photo-complete-response", {"status": photo.status()})
+            if photo.sha256 != body["sha256"] or photo.bytes != body["bytes"]:
+                return _error(409, "conflict", "Size or hash differs from the registered photo")
+            if photo.stored is None:
+                return _error(409, "conflict", "The file has not been uploaded")
+            photo.uploaded = True
+            if photo.email:
+                photo.delivery = "sent"
+                cloud.emails_sent[photo_id] += 1
+            photo.updated_at = _now()
             return respond("photo-complete-response", {"status": photo.status()})
 
         return run("complete", request, handle)
@@ -255,14 +268,14 @@ def create_fake_cloud_app(cloud: FakeCloud) -> FastAPI:
             result = "duplicate" if key in cloud.commands_seen else "applied"
             if result == "applied":
                 cloud.commands_seen[key] = body
-                if body["type"] == "fix_number":
+                if body["type"] == "fix_email":
                     # Revoke the Pi's token and mint a replacement the Pi never learns.
-                    photo.phone = body["phoneE164"]
+                    photo.email = body["email"]
                     cloud.revoked_tokens.add(photo.link_token)
                     photo.link_token = new_link_token()
-                if photo.uploaded and photo.phone:
-                    photo.sms = "sent"
-                    cloud.sms_sent[photo_id] += 1
+                if photo.uploaded and photo.email:
+                    photo.delivery = "sent"
+                    cloud.emails_sent[photo_id] += 1
                 photo.updated_at = _now()
             return respond(
                 "photo-command-response",
@@ -298,7 +311,7 @@ def create_fake_cloud_app(cloud: FakeCloud) -> FastAPI:
     @app.get("/p/{token}", response_class=HTMLResponse)
     def download_page(token: str) -> str:
         if token in cloud.revoked_tokens:
-            return "<h1>This link was replaced. Check your SMS for the new one.</h1>"
+            return "<h1>This link was replaced. Check your email for the new one.</h1>"
         photo = next((p for p in cloud.photos.values() if p.link_token == token), None)
         if photo is None or photo.stored is None:
             return "<h1>Uploading, check back in a minute</h1>"
@@ -317,9 +330,10 @@ def create_fake_cloud_app(cloud: FakeCloud) -> FastAPI:
     @app.get("/")
     def index() -> dict[str, Any]:
         return {
-            "photos": [p.status() for p in cloud.photos.values()],
+            # Development only: the full address, to check what the Pi sent.
+            "photos": [p.status() | {"email": p.email} for p in cloud.photos.values()],
             "calls": cloud.calls,
-            "smsSent": cloud.sms_sent,
+            "emailsSent": cloud.emails_sent,
             "heartbeats": len(cloud.heartbeats),
         }
 

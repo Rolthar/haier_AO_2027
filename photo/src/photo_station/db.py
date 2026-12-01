@@ -4,7 +4,7 @@ One row per photo that passed "Use this one". The row is inserted only after web
 (see `storage.durable_write`), so a row always points at a complete file unless the card fails.
 
 `state`:
-    held       waiting for the guest's number and consent tick on the iPad
+    held       waiting for the guest's email address and consent tick on the iPad
     pending    queued for upload
     uploading  the uploader is working on it (reset to pending at start-up)
     sent       the cloud confirmed `complete`
@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS photos (
     created_at REAL NOT NULL,
     adult_confirmed INTEGER NOT NULL,
     minor_in_photo INTEGER NOT NULL,
-    phone_e164 TEXT,
+    email TEXT,
     consent_version TEXT,
     frame_version TEXT NOT NULL,
     sha256 TEXT NOT NULL,
@@ -52,8 +52,8 @@ CREATE TABLE IF NOT EXISTS photos (
     registered_at REAL,
     confirmed_at REAL,
     cloud_photo TEXT,
-    cloud_sms TEXT,
-    cloud_phone_masked TEXT,
+    cloud_delivery TEXT,
+    cloud_email_masked TEXT,
     cloud_link_active INTEGER,
     cloud_updated_at TEXT,
     status_checked_at REAL,
@@ -71,7 +71,7 @@ CREATE TABLE IF NOT EXISTS pending_commands (
     photo_id TEXT NOT NULL,
     action TEXT NOT NULL,
     idempotency_key TEXT NOT NULL,
-    phone_e164 TEXT,
+    email TEXT,
     issued_at TEXT NOT NULL,
     created_at REAL NOT NULL,
     PRIMARY KEY (photo_id, action)
@@ -96,7 +96,7 @@ class NewPhoto:
 class PendingCommand:
     idempotency_key: str
     issued_at: str
-    phone_e164: str | None
+    email: str | None
 
 
 @dataclass(frozen=True)
@@ -116,7 +116,7 @@ class Database:
         self._lock = threading.RLock()
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute("PRAGMA synchronous=FULL")
-        # Deleted phone numbers are overwritten on disk, not just unlinked from the b-tree.
+        # Deleted email addresses are overwritten on disk, not just unlinked from the b-tree.
         self._conn.execute("PRAGMA secure_delete=ON")
         self._conn.execute("PRAGMA foreign_keys=ON")
         self._conn.executescript(SCHEMA)
@@ -158,7 +158,7 @@ class Database:
     # --- Capture and the guest's details ------------------------------------------------------
 
     def insert_held(self, photo: NewPhoto, now: float | None = None) -> None:
-        """Call only after web.jpg is durably on disk. Only adults give a number, so every
+        """Call only after web.jpg is durably on disk. Only adults give an address, so every
         photo is recorded with `adult_confirmed`."""
         self._exec(
             """INSERT INTO photos (id, link_token, captured_at, created_at, adult_confirmed,
@@ -177,16 +177,16 @@ class Database:
         )
 
     def release(
-        self, photo_id: str, phone_e164: str, consent_version: str, now: float | None = None
+        self, photo_id: str, email: str, consent_version: str, now: float | None = None
     ) -> bool:
         """The guest pressed Send: queue the photo for upload. False unless it was held."""
         now = time.time() if now is None else now
         return (
             self._exec(
-                """UPDATE photos SET state='pending', phone_e164=?, consent_version=?,
+                """UPDATE photos SET state='pending', email=?, consent_version=?,
                        released_at=?, next_attempt_at=?
                    WHERE id=? AND state='held'""",
-                (phone_e164, consent_version, now, now, photo_id),
+                (email, consent_version, now, now, photo_id),
             )
             == 1
         )
@@ -208,22 +208,22 @@ class Database:
     def known_ids(self) -> set[str]:
         return {r["id"] for r in self._all("SELECT id FROM photos")}
 
-    def set_phone_if_never_registered(self, photo_id: str, phone_e164: str) -> bool:
-        """Changes the number on the Pi only if no register call was ever attempted, so the
-        cloud cannot have the old number. False otherwise (relay through the cloud)."""
+    def set_email_if_never_registered(self, photo_id: str, email: str) -> bool:
+        """Changes the address on the Pi only if no register call can have reached the cloud,
+        so the cloud cannot have the old address. False otherwise (relay through the cloud)."""
         return (
             self._exec(
-                """UPDATE photos SET phone_e164=? WHERE id=? AND state IN ('held', 'pending')
+                """UPDATE photos SET email=? WHERE id=? AND state IN ('held', 'pending')
                    AND register_attempted_at IS NULL AND purged_at IS NULL""",
-                (phone_e164, photo_id),
+                (email, photo_id),
             )
             == 1
         )
 
-    def set_phone(self, photo_id: str, phone_e164: str) -> None:
+    def set_email(self, photo_id: str, email: str) -> None:
         self._exec(
-            "UPDATE photos SET phone_e164=? WHERE id=? AND purged_at IS NULL",
-            (phone_e164, photo_id),
+            "UPDATE photos SET email=? WHERE id=? AND purged_at IS NULL",
+            (email, photo_id),
         )
 
     # --- Uploader ----------------------------------------------------------------------------
@@ -245,12 +245,26 @@ class Database:
     def mark_uploading(self, photo_id: str) -> None:
         self._exec("UPDATE photos SET state='uploading' WHERE id=?", (photo_id,))
 
-    def mark_register_attempted(self, photo_id: str) -> None:
-        """Committed before the first register request leaves the Pi."""
+    def mark_register_attempted(self, photo_id: str) -> bool:
+        """Committed before a register request leaves the Pi, so a power cut mid-request still
+        counts as "the cloud may have the address". True if this call set it (no earlier
+        attempt can have reached the cloud)."""
+        return (
+            self._exec(
+                """UPDATE photos SET register_attempted_at=? WHERE id=?
+                   AND register_attempted_at IS NULL""",
+                (time.time(), photo_id),
+            )
+            == 1
+        )
+
+    def clear_register_attempted(self, photo_id: str) -> None:
+        """Undoes `mark_register_attempted` after a request that certainly never reached the
+        cloud (connection refused, DNS failure, connect timeout), so Fix email still works on
+        the booth while 5G is down. Only call it when that call returned True."""
         self._exec(
-            """UPDATE photos SET register_attempted_at=COALESCE(register_attempted_at, ?)
-               WHERE id=?""",
-            (time.time(), photo_id),
+            "UPDATE photos SET register_attempted_at=NULL WHERE id=? AND registered_at IS NULL",
+            (photo_id,),
         )
 
     def set_step(
@@ -300,34 +314,34 @@ class Database:
                 """UPDATE photos SET state='pending', step='register', upload_url=NULL,
                        upload_expires_at=NULL, next_attempt_at=?, last_error=NULL
                    WHERE id=? AND state='attention' AND confirmed_at IS NULL
-                   AND purged_at IS NULL AND phone_e164 IS NOT NULL""",
+                   AND purged_at IS NULL AND email IS NOT NULL""",
                 (time.time(), photo_id),
             )
             == 1
         )
 
-    # --- Fix number and resend: one idempotency key per intent -------------------------------
+    # --- Fix email and resend: one idempotency key per intent --------------------------------
 
     def pending_command(
-        self, photo_id: str, action: str, phone_e164: str | None, new_key: str, issued_at: str
+        self, photo_id: str, action: str, email: str | None, new_key: str, issued_at: str
     ) -> PendingCommand:
-        """The key to use for this intent. A retry of the same intent (same action, same number)
-        reuses the stored key until the cloud gives a definite answer; a different number is a
-        new intent with a new key."""
+        """The key to use for this intent. A retry of the same intent (same action, same
+        address) reuses the stored key until the cloud gives a definite answer; a different
+        address is a new intent with a new key."""
         with self._tx() as conn:
             row = conn.execute(
                 "SELECT * FROM pending_commands WHERE photo_id=? AND action=?",
                 (photo_id, action),
             ).fetchone()
-            if row is not None and row["phone_e164"] == phone_e164:
-                return PendingCommand(row["idempotency_key"], row["issued_at"], phone_e164)
+            if row is not None and row["email"] == email:
+                return PendingCommand(row["idempotency_key"], row["issued_at"], email)
             conn.execute(
                 """INSERT OR REPLACE INTO pending_commands
-                   (photo_id, action, idempotency_key, phone_e164, issued_at, created_at)
+                   (photo_id, action, idempotency_key, email, issued_at, created_at)
                    VALUES (?, ?, ?, ?, ?, ?)""",
-                (photo_id, action, new_key, phone_e164, issued_at, time.time()),
+                (photo_id, action, new_key, email, issued_at, time.time()),
             )
-            return PendingCommand(new_key, issued_at, phone_e164)
+            return PendingCommand(new_key, issued_at, email)
 
     def clear_pending_command(self, photo_id: str, action: str, key: str) -> None:
         self._exec(
@@ -340,13 +354,13 @@ class Database:
     @staticmethod
     def _write_status(conn: sqlite3.Connection, status: PhotoStatus, now: float) -> None:
         conn.execute(
-            """UPDATE photos SET cloud_photo=?, cloud_sms=?, cloud_phone_masked=?,
+            """UPDATE photos SET cloud_photo=?, cloud_delivery=?, cloud_email_masked=?,
                    cloud_link_active=?, cloud_updated_at=?, status_checked_at=?
                WHERE id=?""",
             (
                 status.photo,
-                status.sms,
-                status.phone_masked,
+                status.delivery,
+                status.email_masked,
                 int(status.link_active),
                 iso(status.updated_at),
                 now,
@@ -408,7 +422,7 @@ class Database:
 
     def unconfirmed_before(self, created_before: float) -> list[str]:
         """Photos the cloud never confirmed (stuck, refused, or never finished), created
-        before the cutoff. Their number and files are not kept indefinitely."""
+        before the cutoff. Their address and files are not kept indefinitely."""
         rows = self._all(
             """SELECT id FROM photos WHERE confirmed_at IS NULL AND purged_at IS NULL
                AND state != 'uploading' AND created_at < ?""",
@@ -422,7 +436,7 @@ class Database:
         now = time.time() if now is None else now
         with self._tx() as conn:
             conn.execute(
-                """UPDATE photos SET phone_e164=NULL, link_token=NULL, upload_url=NULL,
+                """UPDATE photos SET email=NULL, link_token=NULL, upload_url=NULL,
                        purged_at=?, original_deleted_at=COALESCE(original_deleted_at, ?),
                        state=CASE WHEN state='sent' THEN 'sent' ELSE 'attention' END,
                        last_error=COALESCE(?, last_error)

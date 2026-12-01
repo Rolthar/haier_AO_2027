@@ -11,20 +11,33 @@ from typing import Any
 
 import httpx
 
-from .phone import mask_phone
+from .email_address import mask_email
 
 RECENT_WINDOW_S = 3600
 
 LABELS = {
     "saved": "Saved on booth",
     "uploading": "Uploading",
-    "sent": "Sent",
-    "sms_sent": "SMS sent",
-    "delivered": "SMS delivered",
-    "sms_failed": "SMS failed",
+    "uploaded": "Uploaded",
+    "queued": "Email queued",
+    "email_sent": "Email sent",
+    "delivered": "Email delivered",
+    "bounced": "Email bounced — fix the address",
+    "email_failed": "Email failed",
     "deleted": "Deleted by guest",
     "attention": "Needs attention",
 }
+
+#: The cloud's delivery state (DeliveryState in shared/src/device-api.ts) → iPad state.
+DELIVERY_STATES = {
+    "queued": "queued",
+    "sent": "email_sent",
+    "delivered": "delivered",
+    "bounced": "bounced",
+    "failed": "email_failed",
+}
+#: States in which the cloud has the photo, so Resend can go through it.
+IN_CLOUD = frozenset({"uploaded", *DELIVERY_STATES.values()})
 
 
 def photo_state(row: sqlite3.Row) -> str:
@@ -35,34 +48,30 @@ def photo_state(row: sqlite3.Row) -> str:
         return state
     if row["cloud_photo"] == "deleted":
         return "deleted"
-    return {"delivered": "delivered", "sent": "sms_sent", "failed": "sms_failed"}.get(
-        row["cloud_sms"] or "", "sent"
-    )
+    return DELIVERY_STATES.get(row["cloud_delivery"] or "", "uploaded")
 
 
 def photo_item(row: sqlite3.Row) -> dict[str, Any]:
     state = photo_state(row)
-    masked = row["cloud_phone_masked"] or (
-        mask_phone(row["phone_e164"]) if row["phone_e164"] else None
-    )
+    masked = row["cloud_email_masked"] or (mask_email(row["email"]) if row["email"] else None)
     purged = row["purged_at"] is not None
     return {
         "photoId": row["id"],
         "capturedAt": row["captured_at"],
-        "phoneMasked": masked,
+        "emailMasked": masked,
         "state": state,
         "label": LABELS[state],
         "linkActive": None if row["cloud_link_active"] is None else bool(row["cloud_link_active"]),
         "error": row["last_error"] if state in ("attention", "saved", "uploading") else None,
         # Resend goes through the cloud, so only once the cloud has the photo.
-        "canResend": state in ("sent", "sms_sent", "delivered", "sms_failed") and not purged,
-        "canFixNumber": state not in ("deleted", "attention") and not purged,
+        "canResend": state in IN_CLOUD and not purged,
+        "canFixEmail": state not in ("deleted", "attention") and not purged,
         # Retry only a photo the cloud never confirmed: one it confirmed and then lost was
         # deleted there, and must not be uploaded again.
         "canRetry": state == "attention"
         and row["confirmed_at"] is None
         and not purged
-        and row["phone_e164"] is not None,
+        and row["email"] is not None,
     }
 
 

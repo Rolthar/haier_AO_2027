@@ -104,6 +104,19 @@ class Connectivity:
             return now - self.last_ok_at < self.offline_after_s
 
 
+UPLOAD_RESULTS = ("created", "exists", "already_uploaded")
+
+
+def _upload_result(response: httpx.Response) -> str | None:
+    """The `stored` field of a successful upload answer, or None if it is not one we know."""
+    try:
+        body = response.json()
+    except ValueError:
+        return None
+    stored = body.get("stored") if isinstance(body, dict) else None
+    return stored if stored in UPLOAD_RESULTS else None
+
+
 def _retryable_status(status: int) -> bool:
     return status >= 500 or status in (401, 403, 408, 429)
 
@@ -201,29 +214,43 @@ class CloudClient:
     def register(self, request: PhotoRegisterRequest) -> PhotoRegisterResponse:
         return self._api("POST", PHOTOS_PATH, PhotoRegisterResponse, json=request.to_json())
 
-    def upload(self, signed_url: str, data: bytes) -> None:
-        """PUT the file to the signed Storage URL. No device token goes to Storage. A "duplicate"
-        answer means an earlier attempt already stored it, which counts as success; `complete`
-        then checks the size and hash."""
+    def upload(self, signed_url: str, data: bytes) -> str:
+        """PUT the file to the signed upload URL that register returned
+        (`/api/v1/device/photos/{id}/upload`). No device token is sent: the URL's signature is
+        the only way in. Returns how the cloud stored it.
+
+        - 200 `{"ok": true, "stored": "created" | "exists" | "already_uploaded"}`: done. `exists`
+          and `already_uploaded` mean an earlier attempt got there (a lost reply).
+        - 409: the photo was deleted in the cloud. Uploading is over; `complete` then reports
+          the deletion, so this also counts as done (`"deleted"`).
+        - Any other answer raises a retryable CloudError. With a status (an expired URL, or a
+          size or hash mismatch) the uploader registers again for a fresh URL.
+        """
         response = self._send(
             "PUT",
             signed_url,
             auth=False,
             content=data,
-            headers={"Content-Type": "image/jpeg", "x-upsert": "false"},
+            headers={"Content-Type": "image/jpeg"},
         )
+        if response.status_code == 409:
+            log.info("Upload refused with 409: the photo was deleted in the cloud")
+            return "deleted"
         if response.is_success:
-            return
-        text = response.text
-        if response.status_code == 409 or (
-            response.status_code == 400 and ("Duplicate" in text or "already exists" in text)
-        ):
-            log.info("Upload already stored (%s)", response.status_code)
-            return
+            stored = _upload_result(response)
+            if stored is not None:
+                if stored != "created":
+                    log.info("Upload already stored (%s)", stored)
+                return stored
+            raise CloudError(
+                f"Unexpected upload response {response.status_code}: {response.text[:200]}",
+                status=response.status_code,
+                retryable=True,
+            )
         raise CloudError(
-            f"Storage upload returned {response.status_code}: {text[:200]}",
+            f"Upload returned {response.status_code}: {response.text[:200]}",
             status=response.status_code,
-            # A rejected signed URL (expired, wrong token) is fixed by registering again.
+            # A rejected signed URL (expired, wrong size or hash) is fixed by registering again.
             retryable=True,
         )
 

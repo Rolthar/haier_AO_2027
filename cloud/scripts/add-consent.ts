@@ -1,6 +1,6 @@
 /**
  * `pnpm --filter @haier/cloud consent:add -- --activation photo --purpose delivery
- *   --version photo-delivery-v1 --text "I am 18 or over …"`
+ *   --version photo-delivery-v2 --text "I am 18 or over …"`
  *
  * Records the exact consent wording a device shows, under its version. Devices refuse to work
  * (photo register answers 400; /play shows "setup needed") until their version is on file.

@@ -6,6 +6,7 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { getAppContext } from "@/lib/context.ts";
 import { type DownloadView, recordOpen, resolveDownloadToken } from "@/lib/download.ts";
+import { formatExpiryDate } from "@/lib/email/message.ts";
 import { PhotoActions, RemoveButtons } from "./photo-actions.tsx";
 
 export const dynamic = "force-dynamic";
@@ -20,15 +21,6 @@ export const metadata: Metadata = {
     // The image is the generic (site)/opengraph-image.tsx, never the guest's photo.
   },
 };
-
-function longDate(date: Date): string {
-  return new Intl.DateTimeFormat("en-AU", {
-    timeZone: "Australia/Melbourne",
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  }).format(date);
-}
 
 /** The pending page refreshes every 30 s, 20 times (10 minutes), then stops. */
 const REFRESH_EVERY_S = 30;
@@ -52,7 +44,7 @@ function Message({
           {refreshes < REFRESH_MAX ? (
             <p>Your photo is on its way from the booth. This page checks again by itself.</p>
           ) : (
-            <p>Your photo is still on its way. Please open the link from your SMS again later.</p>
+            <p>Your photo is still on its way. Please open the link in your email again later.</p>
           )}
         </div>
       );
@@ -81,7 +73,7 @@ function Message({
       return (
         <div className="card">
           <h1>Link not found</h1>
-          <p>Please check the link in your SMS.</p>
+          <p>Please check the link in your email.</p>
         </div>
       );
   }
@@ -119,7 +111,13 @@ export default async function DownloadPage({
             referrerPolicy="no-referrer"
           />
           <PhotoActions imageUrl={imageUrl} downloadUrl={downloadUrl} />
-          <p className="notice">Available until {longDate(view.expiresAt)}, then deleted.</p>
+          <p className="notice">
+            Available until {formatExpiryDate(view.expiresAt)}, then deleted.
+          </p>
+          <p className="notice">
+            We also emailed you a copy of this photo. Deleting it here removes the online copy and
+            this link, but not the copy in your email.
+          </p>
         </div>
         <RemoveButtons token={token} />
       </>

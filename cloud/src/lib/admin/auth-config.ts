@@ -5,6 +5,7 @@
  *   or `pnpm --filter @haier/cloud admin:create` for the first one. No email provider.
  * - TOTP two-factor (the two-factor plugin) is required before any /admin page (session.ts).
  *   Completing it signs the admin out of every other session; backup codes are off.
+ * - "Trust this device" is refused: every sign-in asks for the code (a `hooks.before` check).
  * - Only active admins get a session at all (a `session.create.before` hook).
  * - Rate limits are stored in Postgres, so they hold across Vercel instances.
  * - Roles and the allowlist stay in `admin_users`; Better Auth only proves who someone is.
@@ -12,7 +13,7 @@
  * No Next.js imports here, so scripts can build the same instance.
  */
 import { type BetterAuthPlugin, betterAuth } from "better-auth";
-import { createAuthMiddleware } from "better-auth/api";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import { twoFactor } from "better-auth/plugins/two-factor";
 import { PostgresJSDialect } from "kysely-postgres-js";
 import type { Sql } from "../db.ts";
@@ -75,6 +76,16 @@ export function authOptions(options: AuthOptions) {
       },
     },
     hooks: {
+      before: createAuthMiddleware(async (ctx) => {
+        // The two-factor plugin would set a 30-day cookie that skips the code on later sign-ins.
+        // The sign-in page never asks for it, so a request that does is refused outright.
+        if (ctx.path.startsWith("/two-factor/") && isTrustDeviceRequest(ctx.body)) {
+          throw new APIError("BAD_REQUEST", {
+            code: "TRUST_DEVICE_DISABLED",
+            message: "Trusting a device is turned off. Every sign-in asks for the code.",
+          });
+        }
+      }),
       after: createAuthMiddleware(async (ctx) => {
         // A completed TOTP check (setting two-step up, or signing in) leaves this the admin's
         // only session: any password-only or older session elsewhere is signed out.
@@ -104,6 +115,13 @@ export const BACKUP_CODE_PATHS = [
   "/two-factor/verify-backup-code",
   "/two-factor/generate-backup-codes",
 ] as const;
+
+/** Any `trustDevice` value other than absent or `false` (the plugin treats truthy as yes). */
+function isTrustDeviceRequest(body: unknown): boolean {
+  if (typeof body !== "object" || body === null) return false;
+  const value = (body as { trustDevice?: unknown }).trustDevice;
+  return value !== undefined && value !== false;
+}
 
 async function isActiveAdmin(sql: Sql, userId: string): Promise<boolean> {
   const [row] = await sql`

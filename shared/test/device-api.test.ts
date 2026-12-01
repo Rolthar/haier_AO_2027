@@ -86,12 +86,24 @@ describe("photo register", () => {
     expect(LinkTokenSchema.safeParse("Ab3dE9xQk2Lm7Np_").success).toBe(false);
   });
 
-  it("requires a phone number (SMS is the only delivery)", () => {
-    const { phoneE164: _, ...noPhone } = valid;
-    expect(PhotoRegisterRequestSchema.safeParse(noPhone).success).toBe(false);
+  it("requires an email address (email is the only delivery)", () => {
+    const { email: _, ...noEmail } = valid;
+    expect(PhotoRegisterRequestSchema.safeParse(noEmail).success).toBe(false);
   });
 
-  it("refuses a phone number without the adult confirmation", () => {
+  it("requires a normalised address", () => {
+    for (const email of [
+      "Kim@gmail.com",
+      " kim@gmail.com",
+      "kim@gmail",
+      "kim",
+      "kim@gmail.com\n",
+    ]) {
+      expect(PhotoRegisterRequestSchema.safeParse({ ...valid, email }).success, email).toBe(false);
+    }
+  });
+
+  it("refuses an address without the adult confirmation", () => {
     const result = PhotoRegisterRequestSchema.safeParse({ ...valid, adultConfirmed: false });
     expect(result.success).toBe(false);
   });
@@ -116,8 +128,8 @@ describe("photo commands", () => {
     expect(PhotoCommandRequestSchema.safeParse(body).success).toBe(false);
   });
 
-  it("requires the adult confirmation for fix_number", () => {
-    const body = fixture("photo-command-request--fix-number");
+  it("requires the adult confirmation for fix_email", () => {
+    const body = fixture("photo-command-request--fix-email");
     expect(PhotoCommandRequestSchema.safeParse({ ...body, adultConfirmed: false }).success).toBe(
       false,
     );
@@ -125,8 +137,8 @@ describe("photo commands", () => {
     expect(PhotoCommandRequestSchema.safeParse(missing).success).toBe(false);
   });
 
-  it("requires a number for fix_number", () => {
-    const { phoneE164: _, ...body } = fixture("photo-command-request--fix-number");
+  it("requires an address for fix_email", () => {
+    const { email: _, ...body } = fixture("photo-command-request--fix-email");
     expect(PhotoCommandRequestSchema.safeParse(body).success).toBe(false);
   });
 });

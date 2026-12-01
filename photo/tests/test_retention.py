@@ -31,11 +31,11 @@ def test_purges_24_hours_after_cloud_confirms(client: TestClient, station: Stati
 
     assert retention.run_once(now=confirmed + 23.9 * 3600)[0] == 0
     assert station.files.web(photo_id).is_file()
-    assert station.db.get(photo_id)["phone_e164"] == "+61412345678"
+    assert station.db.get(photo_id)["email"] == "kim@gmail.com"
 
     assert retention.run_once(now=confirmed + 24.1 * 3600)[0] == 1
     row = station.db.get(photo_id)
-    assert row["phone_e164"] is None
+    assert row["email"] is None
     assert row["purged_at"] is not None
     assert not station.files.dir(photo_id).exists()
     assert row["link_token"] is None  # the download token is cleared too
@@ -52,11 +52,11 @@ def test_unconfirmed_photos_are_purged_after_72_hours(client: TestClient, statio
 
     retention.run_once(now=created + 71 * 3600)
     assert station.files.web(photo_id).is_file()
-    assert station.db.get(photo_id)["phone_e164"] == "+61412345678"
+    assert station.db.get(photo_id)["email"] == "kim@gmail.com"
 
     assert retention.run_once(now=created + 73 * 3600)[0] == 1
     row = station.db.get(photo_id)
-    assert row["phone_e164"] is None and row["link_token"] is None
+    assert row["email"] is None and row["link_token"] is None
     assert row["state"] == "attention" and row["purged_at"] is not None
     assert not station.files.dir(photo_id).exists()
     # Nothing is left to upload.

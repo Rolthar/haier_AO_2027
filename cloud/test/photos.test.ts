@@ -2,6 +2,7 @@ import { PhotoRegisterResponseSchema } from "@haier/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { hashToken } from "../src/lib/crypto.ts";
 import { resolveDownloadToken } from "../src/lib/download.ts";
+import { dispatchMessages, sweepOutbox } from "../src/lib/email/outbox.ts";
 import { AppError } from "../src/lib/errors.ts";
 import {
   applyPhotoCommand,
@@ -9,11 +10,12 @@ import {
   getPhotoStatuses,
   registerPhoto,
 } from "../src/lib/photos.ts";
-import { dispatchMessages, sweepOutbox } from "../src/lib/sms/outbox.ts";
 import {
   createTestContext,
   createTestDb,
+  emailsFor,
   fakeJpeg,
+  linkTokenOf,
   makeDevice,
   registerRequest,
   type TestContext,
@@ -48,12 +50,6 @@ function countMessages(photoId: string) {
   `.then((r) => r[0]?.n ?? 0);
 }
 
-function tokenFromBody(body: string): string {
-  const match = /\/([0-9A-Za-z]{16})$/.exec(body);
-  if (!match?.[1]) throw new Error(`no token in ${body}`);
-  return match[1];
-}
-
 describe("register", () => {
   it("is idempotent and returns an upload URL until the file is uploaded", async () => {
     const device = await makeDevice(db.sql, "photo");
@@ -62,8 +58,12 @@ describe("register", () => {
     const first = await registerPhoto(ctx, device, req);
     const second = await registerPhoto(ctx, device, req);
     expect(PhotoRegisterResponseSchema.parse(first)).toBeTruthy();
-    expect(first.status).toMatchObject({ photo: "registered", sms: "none", linkActive: true });
-    expect(first.status.phoneMasked).toBe("+61 4•• ••• 678");
+    expect(first.status).toMatchObject({
+      photo: "registered",
+      delivery: "none",
+      linkActive: true,
+    });
+    expect(first.status.emailMasked).toBe("k•••@example.com");
     expect(second.upload?.path).toBe(first.upload?.path);
     const rows = await db.sql`select id, link_token_hash from photos where id = ${req.photoId}`;
     expect(rows).toHaveLength(1);
@@ -104,10 +104,14 @@ describe("complete", () => {
     expect(await countMessages(req.photoId)).toBe(0);
   });
 
-  it("creates one link and one SMS, and repeats make no duplicates and no second SMS", async () => {
+  it("creates one link and one email, and repeats make no duplicates and no second email", async () => {
     const device = await makeDevice(db.sql, "photo");
-    const { req, completed } = await uploadPhoto(ctx, device);
-    expect(completed.status).toMatchObject({ photo: "uploaded", sms: "queued", linkActive: true });
+    const { req, completed, file } = await uploadPhoto(ctx, device);
+    expect(completed.status).toMatchObject({
+      photo: "uploaded",
+      delivery: "queued",
+      linkActive: true,
+    });
     expect(completed.dispatch).toHaveLength(1);
 
     const repeat = await completePhoto(ctx, device, req.photoId, {
@@ -121,52 +125,56 @@ describe("complete", () => {
     expect(links).toHaveLength(1);
     expect(links[0]?.token_hash).toBe(hashToken(req.linkToken));
 
-    const toThis = () =>
-      ctx.sms.sent.filter((m) => m.reference.startsWith(`${completed.dispatch[0]}.`)).length;
     await dispatchMessages(ctx, completed.dispatch);
     await dispatchMessages(ctx, completed.dispatch);
     await sweepOutbox(ctx);
-    expect(toThis()).toBe(1);
-    const sent = ctx.sms.sent.find((m) => m.reference.startsWith(`${completed.dispatch[0]}.`));
-    expect(sent?.to).toBe("+61412345678");
-    expect(sent?.body).toBe(
-      `Haier: Your Haier Performance Lab photo is ready. Download it by 28 Feb: https://p.haierlab.com.au/${req.linkToken}`,
+    const sent = emailsFor(ctx, completed.dispatch[0]);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.to).toBe("kim@example.com");
+    expect(sent[0]?.subject).toBe("Your Haier Performance Lab photo");
+    expect(sent[0]?.text).toContain(`https://p.haierlab.com.au/${req.linkToken}`);
+    expect(sent[0]?.text).toContain("until 28 February 2027");
+    // The framed photo itself is attached, read from storage at send time.
+    expect(sent[0]?.attachments).toHaveLength(1);
+    expect(sent[0]?.attachments?.[0]?.filename).toBe("haier-performance-lab.jpg");
+    expect(Buffer.from(sent[0]?.attachments?.[0]?.content ?? []).equals(Buffer.from(file))).toBe(
+      true,
     );
     const [status] = await getPhotoStatuses(db.sql, [req.photoId], ctx.now());
-    expect(status?.sms).toBe("sent");
-    // The plain-text token is gone from the photo row once it is in the SMS.
+    expect(status?.delivery).toBe("sent");
+    // The plain-text token is gone from the photo row once it is in the email.
     const [row] = await db.sql`select link_token_pending from photos where id = ${req.photoId}`;
     expect(row?.link_token_pending).toBeNull();
   });
 
-  it("refuses a photo without a phone number (delivery is by SMS only)", async () => {
+  it("refuses a photo without an email address (delivery is by email only)", async () => {
     const device = await makeDevice(db.sql, "photo");
-    const req = registerRequest(fakeJpeg("no-phone"), { phoneE164: undefined });
+    const req = registerRequest(fakeJpeg("no-email"), { email: undefined });
     expect(await errorCode(registerPhoto(ctx, device, req))).toBe("bad_request");
     const rows = await db.sql`select id from photos where id = ${req.photoId}`;
     expect(rows).toHaveLength(0);
   });
 });
 
-describe("fix number", () => {
-  it("revokes the old link, makes a new one and queues a new SMS", async () => {
+describe("fix email", () => {
+  it("revokes the old link, makes a new one and queues a new email", async () => {
     const device = await makeDevice(db.sql, "photo");
     const { req, completed } = await uploadPhoto(ctx, device);
     await dispatchMessages(ctx, completed.dispatch);
 
     const cmd = {
-      type: "fix_number" as const,
+      type: "fix_email" as const,
       idempotencyKey: uuid(),
       issuedAt: "2027-01-20T01:05:00.000Z",
-      phoneE164: "+61498765432",
+      email: "kim.fixed@example.com",
       adultConfirmed: true as const,
     };
     const who = { actor: `device:${device.slug}`, deviceId: device.id };
     const result = await applyPhotoCommand(ctx, who, req.photoId, cmd);
     expect(result.response.result).toBe("applied");
     expect(result.response.status).toMatchObject({
-      sms: "queued",
-      phoneMasked: "+61 4•• ••• 432",
+      delivery: "queued",
+      emailMasked: "k•••@example.com",
       linkActive: true,
     });
     expect(result.dispatch).toHaveLength(1);
@@ -175,9 +183,9 @@ describe("fix number", () => {
     expect((await resolveDownloadToken(ctx, req.linkToken)).state).toBe("revoked");
 
     await dispatchMessages(ctx, result.dispatch);
-    const sent = ctx.sms.sent.at(-1);
-    expect(sent?.to).toBe("+61498765432");
-    const newToken = tokenFromBody(sent?.body ?? "");
+    const sent = ctx.email.sent.at(-1);
+    expect(sent?.to).toBe("kim.fixed@example.com");
+    const newToken = linkTokenOf(sent);
     expect(newToken).not.toBe(req.linkToken);
     expect((await resolveDownloadToken(ctx, newToken)).state).toBe("ready");
 
@@ -193,14 +201,14 @@ describe("fix number", () => {
     expect(await countMessages(req.photoId)).toBe(2);
   });
 
-  it("cancels a queued SMS to the wrong number", async () => {
+  it("cancels a queued email to the wrong address", async () => {
     const device = await makeDevice(db.sql, "photo");
     const { req, completed } = await uploadPhoto(ctx, device);
     const result = await applyPhotoCommand(ctx, { actor: "admin:ops@example.com" }, req.photoId, {
-      type: "fix_number",
+      type: "fix_email",
       idempotencyKey: uuid(),
       issuedAt: "2027-01-20T01:05:00.000Z",
-      phoneE164: "+64211234567",
+      email: "someone@example.co.nz",
       adultConfirmed: true,
     });
     const [old] =
@@ -209,7 +217,7 @@ describe("fix number", () => {
     expect(result.dispatch).toHaveLength(1);
   });
 
-  it("before upload, swaps the token so complete sends the new link to the new number", async () => {
+  it("before upload, swaps the token so complete sends the new link to the new address", async () => {
     const device = await makeDevice(db.sql, "photo");
     const file = fakeJpeg("pre");
     const req = registerRequest(file);
@@ -219,10 +227,10 @@ describe("fix number", () => {
       { actor: `device:${device.slug}`, deviceId: device.id },
       req.photoId,
       {
-        type: "fix_number",
+        type: "fix_email",
         idempotencyKey: uuid(),
         issuedAt: "2027-01-20T01:05:00.000Z",
-        phoneE164: "+61400111222",
+        email: "pre.upload@example.com",
         adultConfirmed: true,
       },
     );
@@ -235,9 +243,9 @@ describe("fix number", () => {
       bytes: req.bytes,
     });
     await dispatchMessages(ctx, completed.dispatch);
-    const sent = ctx.sms.sent.at(-1);
-    expect(sent?.to).toBe("+61400111222");
-    const token = tokenFromBody(sent?.body ?? "");
+    const sent = ctx.email.sent.at(-1);
+    expect(sent?.to).toBe("pre.upload@example.com");
+    const token = linkTokenOf(sent);
     expect(token).not.toBe(req.linkToken);
     expect((await resolveDownloadToken(ctx, token)).state).toBe("ready");
     expect((await resolveDownloadToken(ctx, req.linkToken)).state).toBe("revoked");
@@ -261,10 +269,10 @@ describe("fix number", () => {
 describe("resend", () => {
   it("sends a fresh link (the old one stops), once per idempotency key", async () => {
     const device = await makeDevice(db.sql, "photo");
-    const { req, completed } = await uploadPhoto(ctx, device, { phoneE164: "+61400222333" });
+    const { req, completed } = await uploadPhoto(ctx, device, { email: "resend@example.com" });
     await dispatchMessages(ctx, completed.dispatch);
-    const firstBody = ctx.sms.sent.at(-1)?.body ?? "";
-    // The sent body (with its token) is not kept.
+    const firstToken = linkTokenOf(ctx.email.sent.at(-1));
+    // The sent link (with its token) is not kept.
     const [stored] =
       await db.sql`select body from messages where id = ${completed.dispatch[0] ?? ""}`;
     expect(stored?.body).toBeNull();
@@ -277,11 +285,11 @@ describe("resend", () => {
     const result = await applyPhotoCommand(ctx, who, req.photoId, cmd);
     expect(result.dispatch).toHaveLength(1);
     await dispatchMessages(ctx, result.dispatch);
-    const secondBody = ctx.sms.sent.at(-1)?.body ?? "";
-    expect(ctx.sms.sent.at(-1)?.to).toBe("+61400222333");
-    expect(secondBody).not.toBe(firstBody);
-    expect((await resolveDownloadToken(ctx, tokenFromBody(firstBody))).state).toBe("revoked");
-    expect((await resolveDownloadToken(ctx, tokenFromBody(secondBody))).state).toBe("ready");
+    const secondToken = linkTokenOf(ctx.email.sent.at(-1));
+    expect(ctx.email.sent.at(-1)?.to).toBe("resend@example.com");
+    expect(secondToken).not.toBe(firstToken);
+    expect((await resolveDownloadToken(ctx, firstToken)).state).toBe("revoked");
+    expect((await resolveDownloadToken(ctx, secondToken)).state).toBe("ready");
     const again = await applyPhotoCommand(ctx, who, req.photoId, cmd);
     expect(again.response.result).toBe("duplicate");
     expect(await countMessages(req.photoId)).toBe(2);

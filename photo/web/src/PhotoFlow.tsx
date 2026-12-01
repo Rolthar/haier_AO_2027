@@ -69,7 +69,7 @@ export function PhotoFlow({ state, config }: { state: BoothState; config: Config
       return (
         <div className="screen centered">
           <h1>All done!</h1>
-          <p>Your photo is on its way by SMS. It may take a minute or two.</p>
+          <p>Your photo is on its way by email. It may take a minute or two.</p>
         </div>
       );
     }
@@ -154,7 +154,7 @@ export function PhotoFlow({ state, config }: { state: BoothState; config: Config
 }
 
 /**
- * Only an adult gives a number. An under-18 guest is asked to fetch the adult responsible for
+ * Only an adult gives an email address. An under-18 guest is asked to fetch the adult responsible for
  * them, who answers for the photo; there is no dead end.
  */
 function AgeQuestion({
@@ -172,7 +172,7 @@ function AgeQuestion({
     return (
       <div className="screen centered">
         <h1>Are you 18 or over?</h1>
-        <p>Ask the guest who will get the photo by SMS.</p>
+        <p>Ask the guest who will get the photo by email.</p>
         {error}
         <div className="actions">
           <button type="button" className="primary big" onClick={() => setStep("minor")}>
@@ -190,8 +190,8 @@ function AgeQuestion({
       <div className="screen centered">
         <h1>We need a parent or guardian</h1>
         <p>
-          Under 18s can be in the photo, but the adult responsible for them gets it by SMS. Ask them
-          to come over.
+          Under 18s can be in the photo, but the adult responsible for them gets it by email. Ask
+          them to come over.
         </p>
         {error}
         <div className="actions">
@@ -213,7 +213,7 @@ function AgeQuestion({
   return (
     <div className="screen centered">
       <h1>Is anyone in the photo under 18?</h1>
-      <p>If so, it's your number we use, as the adult responsible for them.</p>
+      <p>If so, it's your email we use, as the adult responsible for them.</p>
       {error}
       <div className="actions">
         <button

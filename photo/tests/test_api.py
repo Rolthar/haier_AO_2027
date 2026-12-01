@@ -25,36 +25,40 @@ from .conftest import FAR_FUTURE, FlakyClient, finish, shoot_and_use, wait_for
 # --- Shoot flow -------------------------------------------------------------------------------
 
 
-def test_countdown_events_and_review(client: TestClient, station: Station) -> None:
+def test_countdown_events_and_review(
+    client: TestClient, station: Station, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every state change the flow publishes, recorded as it happens (under the flow lock), so
+    no countdown step can be missed however busy the machine is. A listener that reads the
+    latest snapshot after waking may legitimately skip steps: SSE sends the latest state."""
     phases: list[tuple[str, Any]] = []
+    real_changed = station.flow._changed
 
-    def listen() -> None:
-        last = -1
-        while len(phases) < 50:
-            seq = station.flow.events.wait(last, 2.0)
-            if seq == last:
-                return
-            last = seq
-            snap = station.flow.snapshot()
-            if snap["session"]:
-                phases.append((snap["session"]["phase"], snap["session"]["count"]))
-                if snap["session"]["phase"] == "review":
-                    return
+    def record() -> None:
+        real_changed()
+        s = station.flow.session
+        if s is not None:
+            phases.append((s.phase, s.count))
 
+    monkeypatch.setattr(station.flow, "_changed", record)
     session = client.post("/api/sessions", json={}).json()["session"]
-    listener = threading.Thread(target=listen)
-    listener.start()
     assert client.post(f"/api/sessions/{session['id']}/shoot").status_code == 202
-    listener.join(10)
-    assert ("countdown", 3) in phases and ("countdown", 1) in phases
-    assert phases[-1][0] == "review"
-    assert phases.index(("countdown", 3)) < phases.index(("countdown", 1))
+    wait_for(lambda: client.get("/api/state").json()["session"]["phase"] == "review")
+    assert phases == [
+        ("ready", None),
+        ("countdown", 3),
+        ("countdown", 3),
+        ("countdown", 2),
+        ("countdown", 1),
+        ("capturing", 0),
+        ("review", None),
+    ]
 
     state = client.get("/api/state").json()["session"]
     preview = client.get(state["take"]["previewUrl"])
     assert preview.status_code == 200 and preview.headers["content-type"] == "image/jpeg"
     assert (state["take"]["width"], state["take"]["height"]) == (1152, 2048)
-    assert "link" not in state  # SMS only: no QR code or link on the iPad
+    assert "link" not in state  # email only: no QR code or link on the iPad
 
 
 def test_no_qr_route(client: TestClient) -> None:
@@ -118,7 +122,7 @@ def test_send_clears_the_session(client: TestClient, station: Station) -> None:
     assert station.db.get(session["take"]["photoId"])["state"] == "pending"
     r = client.post(
         f"/api/photos/{session['take']['photoId']}/finish",
-        json={"phone": "0412345678", "numberConfirmed": True, "consent": True},
+        json={"email": "kim@gmail.com", "emailConfirmed": True, "consent": True},
     )
     assert r.status_code == 409
 
@@ -258,9 +262,9 @@ def test_station_runs_without_a_camera(
             10,
         )
     )
-    station.db.release(photo_id, "+61412345678", "v1")
+    station.db.release(photo_id, "kim@gmail.com", "v1")
     assert station.uploader.run_once(now=FAR_FUTURE).value == "sent"
-    assert client.get("/api/photos/recent").json()["photos"][0]["state"] == "sms_sent"
+    assert client.get("/api/photos/recent").json()["photos"][0]["state"] == "email_sent"
 
     # The camera comes back without a restart.
     camera.missing = False
@@ -284,14 +288,14 @@ def test_recent_list_and_offline_banner(
     assert body["banner"]["text"].startswith("5G offline, 1 photo waiting")
     item = body["photos"][0]
     assert item["state"] == "saved" and item["label"] == "Saved on booth"
-    assert item["phoneMasked"] == "+61 4•• ••• 678"
-    assert "0412" not in json.dumps(body) and "412345678" not in json.dumps(body)
+    assert item["emailMasked"] == "k•••@gmail.com"
+    assert "kim@" not in json.dumps(body)
 
     http.network_down = False
     station.uploader.run_once(now=FAR_FUTURE)
     body = client.get("/api/photos/recent").json()
     assert body["online"] is True and body["banner"] is None
-    assert body["photos"][0]["state"] == "sms_sent"
+    assert body["photos"][0]["state"] == "email_sent"
 
 
 def test_token_rejected_hint(client: TestClient, station: Station, cloud: FakeCloud) -> None:
@@ -307,55 +311,81 @@ def test_token_rejected_hint(client: TestClient, station: Station, cloud: FakeCl
     assert client.get("/api/photos/recent").json()["tokenRejected"] is False
 
 
-def test_fix_number_before_any_register_changes_it_on_the_booth(
+def fix(client: TestClient, photo_id: str, email: str) -> httpx.Response:
+    return client.post(f"/api/photos/{photo_id}/fix-email", json={"email": email})
+
+
+def test_fix_email_before_any_register_changes_it_on_the_booth(
     client: TestClient, station: Station, cloud: FakeCloud
 ) -> None:
     session = shoot_and_use(client)
     photo_id = session["take"]["photoId"]
     finish(client, photo_id)
-    r = client.post(f"/api/photos/{photo_id}/fix-number", json={"number": "0412345679"})
-    assert r.json()["result"] == "applied_on_booth"
+    r = fix(client, photo_id, " Kim.Lee@Gmail.com ")
+    assert r.json() == {"result": "applied_on_booth", "emailMasked": "k•••@gmail.com"}
     assert cloud.calls["command"] == 0
     station.uploader.run_once(now=FAR_FUTURE)
-    assert cloud.photos[photo_id].phone == "+61412345679"
+    assert cloud.photos[photo_id].email == "kim.lee@gmail.com"
 
 
-def test_fix_number_after_an_unanswered_register_goes_through_the_cloud(
+def test_fix_email_while_5g_is_down_changes_it_on_the_booth(
     client: TestClient, station: Station, cloud: FakeCloud, http: FlakyClient
 ) -> None:
-    """Register may have reached the cloud with the old number even without a reply."""
+    """Register attempts that never connected can't have reached the cloud, so the docent can
+    still fix the address while the uploader keeps retrying offline."""
+    session = shoot_and_use(client)
+    photo_id = session["take"]["photoId"]
+    finish(client, photo_id)
+    http.network_down = True
+    for _ in range(3):
+        assert station.uploader.run_once(now=FAR_FUTURE).value == "retry"
+    r = fix(client, photo_id, "kim.lee@gmail.com")
+    assert r.status_code == 200, r.text
+    assert r.json()["result"] == "applied_on_booth"
+    http.network_down = False
+    assert station.uploader.run_once(now=FAR_FUTURE).value == "sent"
+    assert cloud.photos[photo_id].email == "kim.lee@gmail.com"
+    assert cloud.calls["command"] == 0 and cloud.emails_sent[photo_id] == 1
+
+
+def test_fix_email_after_an_unanswered_register_goes_through_the_cloud(
+    client: TestClient, station: Station, cloud: FakeCloud, http: FlakyClient
+) -> None:
+    """Register may have reached the cloud with the old address even without a reply."""
     session = shoot_and_use(client)
     photo_id = session["take"]["photoId"]
     finish(client, photo_id)
     http.next_errors = [(httpx.ReadTimeout("no reply"), True)]  # cloud got it, reply lost
     assert station.uploader.run_once(now=FAR_FUTURE).value == "retry"
-    assert cloud.photos[photo_id].phone == "+61412345678"
-    r = client.post(f"/api/photos/{photo_id}/fix-number", json={"number": "0412345679"})
+    assert cloud.photos[photo_id].email == "kim@gmail.com"
+    r = fix(client, photo_id, "kim.lee@gmail.com")
     assert r.status_code == 200, r.text
     assert r.json()["result"] == "applied"
-    assert cloud.photos[photo_id].phone == "+61412345679"
-    # The upload then completes and the SMS goes to the new number only.
+    assert cloud.photos[photo_id].email == "kim.lee@gmail.com"
+    # The upload then completes and the email goes to the new address only.
     station.uploader.run_once(now=FAR_FUTURE)
-    assert cloud.photos[photo_id].uploaded and cloud.photos[photo_id].phone == "+61412345679"
+    assert cloud.photos[photo_id].uploaded and cloud.photos[photo_id].email == "kim.lee@gmail.com"
 
 
-def test_fix_number_after_upload(client: TestClient, station: Station, cloud: FakeCloud) -> None:
+def test_fix_email_after_upload(client: TestClient, station: Station, cloud: FakeCloud) -> None:
     session = shoot_and_use(client)
     photo_id = session["take"]["photoId"]
     finish(client, photo_id)
     station.uploader.run_once(now=FAR_FUTURE)
-    r = client.post(f"/api/photos/{photo_id}/fix-number", json={"number": "0412 345 679"})
+    r = fix(client, photo_id, "Lee.Kim@Outlook.com")
     assert r.status_code == 200, r.text
-    assert r.json() | {"sms": None} == {
-        "result": "applied",
-        "phoneMasked": "+61 4•• ••• 679",
-        "sms": None,
-    }
-    assert cloud.photos[photo_id].phone == "+61412345679"
-    assert cloud.sms_sent[photo_id] == 2
-    assert station.db.get(photo_id)["phone_e164"] == "+61412345679"
+    assert r.json() == {"result": "applied", "emailMasked": "l•••@outlook.com", "delivery": "sent"}
+    assert cloud.photos[photo_id].email == "lee.kim@outlook.com"
+    assert cloud.emails_sent[photo_id] == 2
+    assert station.db.get(photo_id)["email"] == "lee.kim@outlook.com"
     sent = list(cloud.commands_seen.values())
-    assert sent[0]["adultConfirmed"] is True
+    assert sent[0]["type"] == "fix_email" and sent[0]["adultConfirmed"] is True
+
+
+def test_fix_email_refuses_a_bad_address(client: TestClient, station: Station) -> None:
+    photo_id = sent_photo(client, station)
+    r = fix(client, photo_id, "kim@gmail")
+    assert r.status_code == 422 and "email address" in r.json()["error"]
 
 
 def sent_photo(client: TestClient, station: Station) -> str:
@@ -377,31 +407,31 @@ def test_resend_when_offline_changes_nothing(
     http.network_down = False
     r = client.post(f"/api/photos/{photo_id}/resend")
     assert r.status_code == 200 and r.json()["result"] == "applied"
-    assert cloud.sms_sent[photo_id] == 2
+    assert cloud.emails_sent[photo_id] == 2
 
 
 def test_resend_after_a_lost_reply_reuses_the_key(
     client: TestClient, station: Station, http: FlakyClient, cloud: FakeCloud
 ) -> None:
-    """The cloud resent the SMS but the reply timed out. The docent retries: same key, so the
-    cloud answers "duplicate" and no second SMS goes out."""
+    """The cloud resent the email but the reply timed out. The docent retries: same key, so
+    the cloud answers "duplicate" and no second email goes out."""
     photo_id = sent_photo(client, station)
     http.next_errors = [(httpx.ReadTimeout("no reply"), True)]
     r = client.post(f"/api/photos/{photo_id}/resend")
     assert r.status_code == 504
     assert "Not sure it went through" in r.json()["error"]
     assert "Nothing was changed" not in r.json()["error"]
-    assert cloud.sms_sent[photo_id] == 2
+    assert cloud.emails_sent[photo_id] == 2
 
     r = client.post(f"/api/photos/{photo_id}/resend")
     assert r.status_code == 200 and r.json()["result"] == "duplicate"
-    assert cloud.sms_sent[photo_id] == 2
+    assert cloud.emails_sent[photo_id] == 2
     assert len(cloud.commands_seen) == 1
 
     # Settled: the next Resend is a new intent with a new key.
     r = client.post(f"/api/photos/{photo_id}/resend")
     assert r.json()["result"] == "applied"
-    assert cloud.sms_sent[photo_id] == 3
+    assert cloud.emails_sent[photo_id] == 3
 
 
 def test_resend_after_a_5xx_reuses_the_key(
@@ -412,19 +442,64 @@ def test_resend_after_a_5xx_reuses_the_key(
     r = client.post(f"/api/photos/{photo_id}/resend")
     assert r.status_code == 502 and "Not sure" in r.json()["error"]
     assert client.post(f"/api/photos/{photo_id}/resend").json()["result"] == "duplicate"
-    assert cloud.sms_sent[photo_id] == 2
+    assert cloud.emails_sent[photo_id] == 2
 
 
-def test_fix_number_to_a_different_number_is_a_new_intent(
+def test_fix_email_to_a_different_address_is_a_new_intent(
     client: TestClient, station: Station, http: FlakyClient, cloud: FakeCloud
 ) -> None:
     photo_id = sent_photo(client, station)
     http.next_errors = [(httpx.ReadTimeout("no reply"), False)]
-    r = client.post(f"/api/photos/{photo_id}/fix-number", json={"number": "0412345679"})
+    r = fix(client, photo_id, "kim.lee@gmail.com")
     assert r.status_code == 504
-    r = client.post(f"/api/photos/{photo_id}/fix-number", json={"number": "0412345670"})
+    r = fix(client, photo_id, "kim.lee@outlook.com")
     assert r.json()["result"] == "applied"
-    assert cloud.photos[photo_id].phone == "+61412345670"
+    assert cloud.photos[photo_id].email == "kim.lee@outlook.com"
+
+
+# --- Email check and details ------------------------------------------------------------------
+
+
+def test_email_check(client: TestClient) -> None:
+    r = client.post("/api/email/check", json={"email": "  Kim@Gmial.com "})
+    assert r.status_code == 200
+    assert r.json() == {
+        "email": "kim@gmial.com",
+        "masked": "k•••@gmial.com",
+        "suggestion": "kim@gmail.com",
+    }
+    r = client.post("/api/email/check", json={"email": "kim@gmail.com"})
+    assert r.json()["suggestion"] is None
+    for bad, message in [
+        ("", "Type an email address."),
+        ("Kim <kim@gmail.com>", "That doesn't look like an email address."),
+        ("k@" + "a" * 250 + ".com", "That email address is too long."),
+    ]:
+        r = client.post("/api/email/check", json={"email": bad})
+        assert r.status_code == 422 and r.json()["error"] == message
+    assert client.post("/api/phone/check", json={"number": "0412345678"}).status_code in (
+        404,
+        405,
+    )
+
+
+def test_finish_needs_a_confirmed_address_and_consent(client: TestClient, station: Station) -> None:
+    photo_id = shoot_and_use(client)["take"]["photoId"]
+    url = f"/api/photos/{photo_id}/finish"
+    good = {"email": "kim@gmail.com", "emailConfirmed": True, "consent": True}
+    assert client.post(url, json=good | {"email": "kim@"}).status_code == 422
+    r = client.post(url, json=good | {"emailConfirmed": False})
+    assert r.status_code == 422 and "Read the address back" in r.json()["error"]
+    assert client.post(url, json=good | {"consent": False}).status_code == 422
+    assert station.db.get(photo_id)["state"] == "held"
+    assert client.post(url, json=good).status_code == 200
+    assert station.db.get(photo_id)["email"] == "kim@gmail.com"
+
+
+def test_config_has_no_phone_settings(client: TestClient) -> None:
+    body = client.get("/api/config").json()
+    assert "countries" not in body and "defaultCountry" not in body
+    assert "email" in body["consentText"]
 
 
 # --- Heartbeat and booth status ---------------------------------------------------------------
@@ -462,3 +537,26 @@ def test_booth_status_page(client: TestClient) -> None:
     assert "Photo camera" in text and "Nowhere" in text
     assert 'class="bad"' in text
     assert 'http-equiv="refresh"' in text
+
+
+def test_fake_camera_outside_dev_mode_is_a_loud_problem(
+    settings: Settings, camera: FakeCamera, http: FlakyClient
+) -> None:
+    """CAMERA=auto falls back to the fake camera when Picamera2 can't be imported. In the
+    booth (not dev mode) that must not pass quietly."""
+    settings.dev_mode = False
+    station = Station(settings, camera=camera, http=http)
+    with TestClient(create_app(station=station, background=False)) as client:
+        wait_for(station.camera_ok)
+        health = client.get("/health")
+        assert health.status_code == 503
+        assert health.json()["problems"][0].startswith("Fake camera in use")
+        assert health.json()["camera"]["fake"] is True
+        assert "Fake camera in use" in client.get("/status").text
+
+
+def test_fake_camera_in_dev_mode_is_fine(client: TestClient, station: Station) -> None:
+    wait_for(station.camera_ok)
+    health = client.get("/health").json()
+    assert health["ok"] is True and health["problems"] == []
+    assert "Fake camera in use" not in client.get("/status").text
