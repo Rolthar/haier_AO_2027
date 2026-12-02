@@ -19,10 +19,6 @@ export interface Overview {
   oldestQueuedAgeS: number | null;
   emailPaused: boolean;
   emailDailyCap: number;
-  entriesToday: number;
-  leadsToday: number;
-  leadsTotal: number;
-  playsToday: { station: string; plays: number }[];
   flaggedPhotos: number;
 }
 
@@ -60,19 +56,6 @@ export async function getOverview(ctx: AppContext): Promise<Overview> {
       min(created_at) filter (where status = 'queued') as oldest
     from messages
   `;
-  const [entries] = await ctx.sql<{ today: number; leads_today: number; leads_total: number }[]>`
-    select
-      count(*) filter (where received_at >= ${start})::int as today,
-      count(*) filter (where received_at >= ${start} and consent_marketing
-                       and deleted_at is null)::int as leads_today,
-      count(*) filter (where consent_marketing and deleted_at is null)::int as leads_total
-    from entries
-  `;
-  const plays = await ctx.sql<{ station: string; plays: number }[]>`
-    select station, sum(plays)::int as plays from play_stats
-    where day = (${now}::timestamptz at time zone ${tz})::date
-    group by station order by station
-  `;
   const sent = await sentToday(ctx);
   return {
     photosToday: photos?.total ?? 0,
@@ -88,10 +71,6 @@ export async function getOverview(ctx: AppContext): Promise<Overview> {
       : null,
     emailPaused: sent >= ctx.config.emailDailyCap,
     emailDailyCap: ctx.config.emailDailyCap,
-    entriesToday: entries?.today ?? 0,
-    leadsToday: entries?.leads_today ?? 0,
-    leadsTotal: entries?.leads_total ?? 0,
-    playsToday: [...plays],
   };
 }
 
@@ -194,91 +173,6 @@ export async function listPhotoQueue(
   }));
 }
 
-export interface LeadRow {
-  id: string;
-  createdAt: Date;
-  firstName: string;
-  email: string;
-  postcode: string | null;
-  appliance: string | null;
-  consentVersion: string;
-  marketing: boolean;
-  prizeDraw: boolean;
-  device: string;
-}
-
-/** Adult leads: marketing opt-ins and prize-draw entries. */
-export type LeadList = "marketing" | "prize_draw";
-
-/**
- * `marketing`: adults who opted in to marketing (client and up). `prize_draw`: prize-draw
- * entries, whether or not they opted in (admin only).
- */
-export async function listLeads(
-  ctx: AppContext,
-  list: LeadList = "marketing",
-  limit = 500,
-): Promise<LeadRow[]> {
-  const filter = list === "marketing" ? ctx.sql`e.consent_marketing` : ctx.sql`e.prize_draw_entry`;
-  const rows = await ctx.sql<
-    {
-      id: string;
-      created_at_device: Date;
-      first_name: string;
-      email: string;
-      postcode: string | null;
-      appliance: string | null;
-      consent_version: string;
-      consent_marketing: boolean;
-      prize_draw_entry: boolean;
-      slug: string;
-    }[]
-  >`
-    select e.id, e.created_at_device, e.first_name, e.email, e.postcode, e.appliance,
-      e.consent_version, e.consent_marketing, e.prize_draw_entry, d.slug
-    from entries e join devices d on d.id = e.device_id
-    where ${filter} and e.adult_confirmed and e.deleted_at is null
-    order by e.created_at_device desc
-    limit ${limit}
-  `;
-  return rows.map((r) => ({
-    id: r.id,
-    createdAt: r.created_at_device,
-    firstName: r.first_name,
-    email: r.email,
-    postcode: r.postcode,
-    appliance: r.appliance,
-    consentVersion: r.consent_version,
-    marketing: r.consent_marketing,
-    prizeDraw: r.prize_draw_entry,
-    device: r.slug,
-  }));
-}
-
-/**
- * Deletes a tennis entry on request: clears the personal fields and keeps a tombstone, so the
- * iPad's outbox can never bring it back. Audited.
- */
-export async function deleteEntry(
-  ctx: AppContext,
-  session: AdminSession,
-  entryId: string,
-): Promise<void> {
-  const rows = await ctx.sql`
-    update entries set first_name = null, email = null, postcode = null, appliance = null,
-      deleted_at = coalesce(deleted_at, ${ctx.now()})
-    where id = ${entryId}
-    returning id
-  `;
-  if (rows.length === 0) throw new AppError("not_found", "No such entry");
-  await audit(ctx.sql, {
-    actor: actorOf(session),
-    action: "entry.delete",
-    targetType: "entry",
-    targetId: entryId,
-  });
-}
-
 export type Health = "green" | "amber" | "red";
 
 /** Heartbeats come every 60 s: green within 3 minutes, amber within 10, red after that. */
@@ -290,10 +184,10 @@ export function deviceHealth(lastSeenAt: Date | null, now: Date): Health {
   return "red";
 }
 
+/** A Photo Pi: since 2 Dec 2026 the only kind of device. */
 export interface DeviceRow {
   id: string;
   slug: string;
-  kind: string;
   label: string | null;
   scopes: string[];
   revoked: boolean;
@@ -309,20 +203,9 @@ function statusSummary(status: Record<string, unknown> | null): string {
     if (value !== undefined && value !== null) parts.push(`${label} ${String(value)}`);
   };
   add("v", status.appVersion);
-  if (status.kind === "photo") {
-    add("queue", status.queueDepth);
-    add("oldest s", status.oldestPendingAgeS);
-    add("camera", status.cameraOk === false ? "FAULT" : "ok");
-  }
-  if (status.kind === "bench") {
-    add("state", status.state);
-    add("outbox", status.outboxDepth);
-    add("game", status.gameReachable === false ? "UNREACHABLE" : "ok");
-  }
-  if (status.kind === "station") {
-    const stats = status.stats as { plays?: number } | undefined;
-    add("plays", stats?.plays);
-  }
+  add("queue", status.queueDepth);
+  add("oldest s", status.oldestPendingAgeS);
+  add("camera", status.cameraOk === false ? "FAULT" : "ok");
   add("disk MB", status.diskFreeMb);
   add("temp C", status.cpuTempC);
   if (typeof status.lastError === "string") parts.push(`error: ${status.lastError}`);
@@ -335,7 +218,6 @@ export async function listDevices(ctx: AppContext): Promise<DeviceRow[]> {
     {
       id: string;
       slug: string;
-      kind: string;
       label: string | null;
       scopes: string[];
       revoked_at: Date | null;
@@ -343,13 +225,12 @@ export async function listDevices(ctx: AppContext): Promise<DeviceRow[]> {
       last_status: Record<string, unknown> | null;
     }[]
   >`
-    select id, slug, kind, label, scopes, revoked_at, last_seen_at, last_status
-    from devices order by kind, slug
+    select id, slug, label, scopes, revoked_at, last_seen_at, last_status
+    from devices order by slug
   `;
   return rows.map((r) => ({
     id: r.id,
     slug: r.slug,
-    kind: r.kind,
     label: r.label,
     scopes: r.scopes,
     revoked: r.revoked_at !== null,
@@ -359,7 +240,11 @@ export async function listDevices(ctx: AppContext): Promise<DeviceRow[]> {
   }));
 }
 
-/** True when every live device that has ever reported is stale: probably the booth's 5G. */
+/**
+ * True when every live device that has ever reported is stale. The Photo Pi is the only device
+ * (the game stations never call the cloud), so this cannot tell the booth's 5G link going down
+ * from the Pi itself being off: the banner names both.
+ */
 export function allDevicesStale(devices: DeviceRow[]): boolean {
   const live = devices.filter((d) => !d.revoked && d.lastSeenAt !== null);
   return live.length > 0 && live.every((d) => d.health === "red");

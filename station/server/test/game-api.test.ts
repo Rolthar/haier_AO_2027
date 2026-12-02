@@ -26,7 +26,7 @@ async function start() {
   station = await createStation({
     station: "precision",
     defaultSettings: precisionSettings,
-    config: { port: 0, host: "127.0.0.1", dataDir: ":memory:", cloudUrl: null },
+    config: { port: 0, host: "127.0.0.1", dataDir: ":memory:" },
     staticRoots: [],
     logger: silentLog,
   });

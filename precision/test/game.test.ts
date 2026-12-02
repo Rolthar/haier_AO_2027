@@ -41,7 +41,7 @@ async function start(overrides: Partial<PrecisionSettings> = {}) {
   station = await createStation({
     station: "precision",
     defaultSettings: { ...settings, ...overrides },
-    config: { port: 0, host: "127.0.0.1", dataDir: ":memory:", cloudUrl: null },
+    config: { port: 0, host: "127.0.0.1", dataDir: ":memory:" },
     staticRoots: [],
     logger: log,
   });

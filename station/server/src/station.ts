@@ -1,7 +1,7 @@
 /**
  * `createStation` puts the pieces together on one port: SQLite store, state machine, the
- * ambassador WebSocket, the game API, the ambassador UI, `/health`, the nightly backup, the
- * optional cloud heartbeat and the systemd watchdog.
+ * ambassador WebSocket, the game API, the ambassador UI, `/health`, the nightly backup and the
+ * systemd watchdog.
  */
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -15,7 +15,6 @@ import { createLogger, loadConfig, type StationConfig } from "./config.ts";
 import { StationCore } from "./core.ts";
 import { DEFAULT_SETTINGS } from "./defaults.ts";
 import { registerGameRoutes } from "./game-routes.ts";
-import { CloudHeartbeat } from "./heartbeat.ts";
 import { Hub } from "./hub.ts";
 import { Store } from "./store.ts";
 import { systemdNotifier } from "./systemd.ts";
@@ -46,7 +45,6 @@ export interface Station {
   readonly store: Store;
   readonly hub: Hub;
   readonly log: Logger;
-  readonly heartbeat: CloudHeartbeat | null;
   /** Starts listening. Resolves to the address, for example `http://0.0.0.0:8080`. */
   listen(): Promise<string>;
   /** Backs up the database now. Resolves to the backup file. */
@@ -88,23 +86,7 @@ export async function createStation(options: StationOptions): Promise<Station> {
   const hub = new Hub(core, log.child({ component: "hub" }));
   const systemd = systemdNotifier(log);
 
-  const heartbeat = config.cloudUrl
-    ? new CloudHeartbeat({
-        cloudUrl: config.cloudUrl,
-        deviceToken: config.deviceToken,
-        station: options.station,
-        store,
-        appVersion: config.appVersion,
-        dataDir: config.dataDir,
-        log: log.child({ component: "heartbeat" }),
-        onReachableChange: () => hub.queueSnapshot(),
-      })
-    : null;
-
-  core.hooks = {
-    onChange: () => hub.queueSnapshot(),
-    cloudReachable: () => heartbeat?.reachable ?? false,
-  };
+  core.hooks = { onChange: () => hub.queueSnapshot() };
 
   // At warn level, so the game's polls are not logged as requests.
   const app = Fastify({
@@ -166,11 +148,9 @@ export async function createStation(options: StationOptions): Promise<Station> {
     store,
     hub,
     log,
-    heartbeat,
     async listen() {
       const address = await app.listen({ port: config.port, host: config.host });
       if (config.dataDir !== ":memory:") scheduleBackup();
-      heartbeat?.start();
       systemd.ready();
       log.info({ address, station: options.station }, "station listening");
       return address;
@@ -179,7 +159,6 @@ export async function createStation(options: StationOptions): Promise<Station> {
     async close() {
       if (backupTimer) clearTimeout(backupTimer);
       systemd.stop();
-      heartbeat?.stop();
       hub.close();
       core.close();
       await app.close();

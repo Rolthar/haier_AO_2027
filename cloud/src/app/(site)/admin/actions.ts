@@ -11,7 +11,6 @@ import { createAdminAccount, resetAdminTwoFactor, setAdminPassword } from "@/lib
 import { getAuth } from "@/lib/admin/auth.ts";
 import { createExportLink, isExportDataset } from "@/lib/admin/exports.ts";
 import {
-  deleteEntry,
   disableAdminUser,
   type PhotoQueueRow,
   parsePhotoSearch,
@@ -21,13 +20,7 @@ import { actorOf, isAdminRole } from "@/lib/admin/roles.ts";
 import { requireAdminOrThrow } from "@/lib/admin/session.ts";
 import { adminAuthConfigured } from "@/lib/config.ts";
 import { getAppContext } from "@/lib/context.ts";
-import {
-  createDevice,
-  DEVICE_KINDS,
-  type DeviceKind,
-  revokeDevice,
-  rotateDeviceToken,
-} from "@/lib/devices.ts";
+import { createDevice, revokeDevice, rotateDeviceToken } from "@/lib/devices.ts";
 import { purgeInBackground } from "@/lib/download.ts";
 import { dispatchInBackground } from "@/lib/email/outbox.ts";
 import { AppError } from "@/lib/errors.ts";
@@ -151,27 +144,14 @@ export async function deletePhoto(form: FormData): Promise<void> {
   revalidatePath("/admin/photos");
 }
 
-// ---- Leads (admin) ---------------------------------------------------------------------------
-
-/** Deletes a tennis entry on the guest's request, keeping a tombstone. */
-export async function deleteEntryAction(form: FormData): Promise<void> {
-  const session = await requireAdminOrThrow("admin");
-  await deleteEntry(getAppContext(), session, text(form, "entryId"));
-  revalidatePath("/admin/leads");
-}
-
 // ---- Devices (admin) -------------------------------------------------------------------------
 
 export async function createDeviceAction(_prev: ActionState, form: FormData): Promise<ActionState> {
   try {
     const session = await requireAdminOrThrow("admin");
-    const kind = text(form, "kind");
-    if (!(DEVICE_KINDS as readonly string[]).includes(kind)) {
-      return { ok: false, message: "Choose a device kind" };
-    }
     const created = await createDevice(getAppContext().sql, {
       slug: text(form, "slug").toLowerCase(),
-      kind: kind as DeviceKind,
+      kind: "photo",
       label: text(form, "label") || null,
       actor: actorOf(session),
     });

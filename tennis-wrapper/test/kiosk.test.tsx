@@ -1,76 +1,23 @@
-import type { TennisEntry } from "@haier/shared";
 import { newUuid } from "@haier/shared";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { KioskConfig } from "../src/config.ts";
-import { createEntrySaver, type SaveResult } from "../src/entry-saver.ts";
-import { EntryOutbox } from "../src/outbox.ts";
-import type { CreateServices, DeviceHealth, KioskServices } from "../src/services.ts";
+import type { CreateServices, KioskServices } from "../src/services.ts";
 import { KioskApp } from "../src/TennisKiosk.tsx";
-import {
-  baseConfig,
-  freshStore,
-  GAME_ORIGIN,
-  installFakeTimers,
-  okEntriesFetch,
-} from "./helpers.ts";
+import { baseConfig, GAME_ORIGIN, installFakeTimers } from "./helpers.ts";
 
-/** Kiosk services with a real IndexedDB outbox (fake-indexeddb) and a mocked network. */
-interface SetupOptions {
-  /** Replaces the save path, e.g. to simulate a broken outbox. */
-  saveEntry?: (entry: TennisEntry) => Promise<SaveResult>;
-  /** Health reported to the kiosk once started. */
-  health?: DeviceHealth;
-}
-
-function setup(
-  configOverrides: Partial<KioskConfig> = {},
-  probeResults: boolean[] = [true],
-  options: SetupOptions = {},
-) {
+function setup(configOverrides: Partial<KioskConfig> = {}, probeResults: boolean[] = [true]) {
   const config: KioskConfig = { ...baseConfig, ...configOverrides };
-  const fetch = okEntriesFetch();
-  const outbox = new EntryOutbox({
-    apiBaseUrl: config.apiBaseUrl,
-    deviceToken: config.deviceToken,
-    flushIntervalMs: 30_000,
-    maxBackoffMs: 120_000,
-    store: freshStore(),
-    fetch,
-  });
   const reload = vi.fn();
   const probes = [...probeResults];
   const probe = vi.fn(async () =>
     probes.length > 1 ? (probes.shift() as boolean) : (probes[0] ?? true),
   );
-  const saver = createEntrySaver({
-    write: (entry) => outbox.enqueue(entry),
-    postDirect: (entry) => outbox.postDirect(entry),
-    retryMs: 30_000,
-  });
-  const saveEntry = vi.fn(options.saveEntry ?? ((entry: TennisEntry) => saver.save(entry)));
-  const services: KioskServices = {
-    saveEntry,
-    probe,
-    reload,
-    newId: newUuid,
-    now: () => new Date(),
-    markGameOver: vi.fn(),
-    lastGameAt: () => null,
-    start: (_getStatus, onHealth) => {
-      if (options.health) onHealth(options.health);
-      return () => {};
-    },
-  };
+  const services: KioskServices = { probe, reload, newId: newUuid };
   const createServices: CreateServices = () => services;
   const utils = render(<KioskApp config={config} createServices={createServices} />);
-  return { ...utils, outbox, fetch, reload, probe, services, saveEntry };
+  return { ...utils, reload, probe };
 }
-
-const flush = () =>
-  act(async () => {
-    for (let i = 0; i < 10; i += 1) await new Promise((r) => setImmediate(r));
-  });
 
 function iframe(): HTMLIFrameElement | null {
   return document.querySelector("iframe");
@@ -106,148 +53,39 @@ function start() {
   fireEvent.click(screen.getByRole("button", { name: "Tap to play" }));
 }
 
-function fillForm(name = "Sam", email = "sam@example.com") {
-  fireEvent.change(screen.getByLabelText("First name"), { target: { value: name } });
-  fireEvent.change(screen.getByLabelText("Email"), { target: { value: email } });
+function toGame(configOverrides: Partial<KioskConfig> = {}, probeResults?: boolean[]) {
+  installFakeTimers();
+  const ctx = setup(configOverrides, probeResults);
+  start();
+  return ctx;
 }
 
-describe("age gate and form", () => {
-  it("under 18: straight to the game, nothing collected or stored", async () => {
-    const { outbox, fetch } = setup();
-    start();
-    fireEvent.click(screen.getByRole("button", { name: "No, I'm under 18" }));
-    expect(screen.queryByLabelText("Email")).toBeNull();
-    expect(iframe()).not.toBeNull();
-    await flush();
-    expect(await outbox.depth()).toBe(0);
-    expect(fetch).not.toHaveBeenCalled();
-  });
-
-  it("adult who skips: game, nothing stored", async () => {
-    const { outbox, fetch } = setup();
-    start();
-    fireEvent.click(screen.getByRole("button", { name: "Yes, I'm 18 or over" }));
-    fillForm();
-    fireEvent.click(screen.getByRole("button", { name: "Skip and play" }));
-    expect(iframe()).not.toBeNull();
-    await flush();
-    expect(await outbox.depth()).toBe(0);
-    expect(fetch).not.toHaveBeenCalled();
-  });
-
-  it("adult who fills the form but does not opt in: nothing stored", async () => {
-    const { outbox, fetch } = setup();
-    start();
-    fireEvent.click(screen.getByRole("button", { name: "Yes, I'm 18 or over" }));
-    fillForm();
-    fireEvent.click(screen.getByRole("button", { name: "Play" }));
-    await flush();
-    expect(iframe()).not.toBeNull();
-    expect(await outbox.depth()).toBe(0);
-    expect(fetch).not.toHaveBeenCalled();
-  });
-
-  it("adult who opts in: the entry is queued and sent", async () => {
-    const { fetch, outbox } = setup();
-    start();
-    fireEvent.click(screen.getByRole("button", { name: "Yes, I'm 18 or over" }));
-    fillForm("Sam", "Sam@Example.com");
-    fireEvent.change(screen.getByLabelText(/Postcode/), { target: { value: "3000" } });
-    fireEvent.click(screen.getByRole("button", { name: "Laundry" }));
-    fireEvent.click(screen.getByLabelText(baseConfig.consent.marketingLabel));
-    fireEvent.click(screen.getByRole("button", { name: "Play" }));
-    await flush();
-    await outbox.flush();
-    expect(iframe()).not.toBeNull();
-    expect(fetch).toHaveBeenCalled();
-    const body = JSON.parse(String(fetch.mock.calls[0]?.[1]?.body));
-    expect(body.entries).toHaveLength(1);
-    expect(body.entries[0]).toMatchObject({
-      adultConfirmed: true,
-      firstName: "Sam",
-      email: "sam@example.com",
-      postcode: "3000",
-      appliance: "laundry",
-      consentMarketing: true,
-      consentVersion: baseConfig.consent.version,
-    });
-    // The game only ever gets the opaque session id.
-    const src = new URL(iframe()?.getAttribute("src") ?? "");
-    expect([...src.searchParams.keys()]).toEqual(["session"]);
-    expect(src.toString()).not.toContain("sam");
-  });
-
-  it("prize draw: a draw entry without marketing consent is kept", async () => {
-    const { outbox, fetch } = setup({ prizeDraw: true });
-    start();
-    fireEvent.click(screen.getByRole("button", { name: "Yes, I'm 18 or over" }));
-    fillForm();
-    fireEvent.click(screen.getByLabelText(/prize draw/));
-    fireEvent.click(screen.getByRole("button", { name: "Play" }));
-    await flush();
-    await outbox.flush();
-    const body = JSON.parse(String(fetch.mock.calls[0]?.[1]?.body));
-    expect(body.entries[0]).toMatchObject({ consentMarketing: false, prizeDrawEntry: true });
-  });
-
-  it("shows accessible errors and does not start the game when invalid", async () => {
-    const { outbox } = setup();
-    start();
-    fireEvent.click(screen.getByRole("button", { name: "Yes, I'm 18 or over" }));
-    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "sam@" } });
-    fireEvent.click(screen.getByLabelText(baseConfig.consent.marketingLabel));
-    fireEvent.click(screen.getByRole("button", { name: "Play" }));
-    const email = screen.getByLabelText("Email");
-    expect(email.getAttribute("aria-invalid")).toBe("true");
-    const describedBy = email.getAttribute("aria-describedby") ?? "";
-    expect(document.getElementById(describedBy.split(" ")[0] ?? "")?.textContent).toMatch(/email/i);
-    expect(screen.getByLabelText("First name").getAttribute("aria-invalid")).toBe("true");
-    expect(document.activeElement).toBe(screen.getByLabelText("First name"));
-    expect(document.querySelector("[aria-live]")?.textContent).toMatch(/First name/);
-    expect(iframe()).toBeNull();
-    await flush();
-    expect(await outbox.depth()).toBe(0);
-  });
-
-  it("uses kiosk-safe input attributes and an unticked opt-in", () => {
+describe("attract screen", () => {
+  it("asks for nothing: one tap starts the game", () => {
     setup();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
     start();
-    fireEvent.click(screen.getByRole("button", { name: "Yes, I'm 18 or over" }));
-    const name = screen.getByLabelText("First name");
-    const email = screen.getByLabelText("Email");
-    const postcode = screen.getByLabelText(/Postcode/);
-    for (const input of [name, email, postcode])
-      expect(input.getAttribute("autocomplete")).toBe("off");
-    expect(email.getAttribute("type")).toBe("email");
-    expect(email.getAttribute("inputmode")).toBe("email");
-    expect(postcode.getAttribute("inputmode")).toBe("numeric");
-    expect(
-      (screen.getByLabelText(baseConfig.consent.marketingLabel) as HTMLInputElement).checked,
-    ).toBe(false);
-    fireEvent.click(screen.getByRole("button", { name: "I'm visiting from overseas" }));
-    expect((postcode as HTMLInputElement).disabled).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "Privacy & terms" }));
-    expect(screen.getByRole("dialog", { name: "Privacy & terms" })).toBeTruthy();
-    expect(screen.getByText("Para two.")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(iframe()).not.toBeNull();
+  });
+
+  it("plays the attract video muted and looping when one is set", () => {
+    setup({ attractVideoUrl: "/play/attract.mp4" });
+    const video = document.querySelector("video");
+    expect(video?.getAttribute("src")).toBe("/play/attract.mp4");
+    expect(video?.muted).toBe(true);
+    expect(video?.loop).toBe(true);
   });
 });
 
 describe("game iframe and messages", () => {
-  function toGame(probeResults?: boolean[]) {
-    const ctx = setup({}, probeResults);
-    start();
-    fireEvent.click(screen.getByRole("button", { name: "No, I'm under 18" }));
-    return ctx;
-  }
-
   it("embeds the game sandboxed with autoplay and an opaque session", () => {
     toGame();
     const frame = iframe();
     expect(frame?.getAttribute("sandbox")).toBe("allow-scripts allow-same-origin");
     expect(frame?.getAttribute("allow")).toBe("autoplay");
     expect(frame?.getAttribute("src")?.startsWith(baseConfig.gameUrl)).toBe(true);
+    expect([...new URL(frame?.getAttribute("src") ?? "").searchParams.keys()]).toEqual(["session"]);
     expect(sessionOf(frame)).toMatch(/^[0-9a-f-]{36}$/);
   });
 
@@ -264,6 +102,7 @@ describe("game iframe and messages", () => {
   it("ignores messages from the wrong origin, the wrong window or another session", () => {
     toGame();
     post(gameMessage("game:ready", {}), { origin: "https://evil.example.com" });
+    post(gameMessage("game:ready", {}), { origin: window.location.origin });
     post(gameMessage("game:ready", {}), { source: window });
     post(gameMessage("game:ready", {}, "11111111-2222-4333-8444-555555555555"));
     expect(screen.getByText("Loading the game…")).toBeTruthy();
@@ -281,19 +120,119 @@ describe("game iframe and messages", () => {
     expect(sessionOf(iframe())).not.toBe(first);
     expect(screen.getByText("Game is warming up…")).toBeTruthy();
   });
+
+  it("game:error after ready (e.g. WebGL context lost) ends the game", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    toGame();
+    post(gameMessage("game:ready", {}));
+    post(gameMessage("game:error", { code: "WEBGL_CONTEXT_LOST" }));
+    expect(screen.getByText("Thanks for playing!")).toBeTruthy();
+    expect(screen.queryByText(/You scored/)).toBeNull();
+  });
+});
+
+describe("races and failures around ready", () => {
+  it("load and game:activity before a re-render: neither undoes the other", () => {
+    toGame();
+    const frame = iframe();
+    if (!frame) throw new Error("no iframe");
+    const session = sessionOf(frame);
+    act(() => {
+      frame.dispatchEvent(new Event("load"));
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: gameMessage("game:activity", {}, session),
+          origin: GAME_ORIGIN,
+          source: frame.contentWindow,
+        }),
+      );
+    });
+    expect(screen.queryByText("Loading the game…")).toBeNull();
+    // Still ready: the ready timeout does not fire a retry.
+    act(() => vi.advanceTimersByTime(30_000));
+    expect(iframe()).toBe(frame);
+    // And the activity counted: the idle prompt runs.
+    act(() => vi.advanceTimersByTime(30_000));
+    expect(screen.getByText("Still playing?")).toBeTruthy();
+  });
+
+  it("game:error LOAD_FAILED after load (assets failed) retries rather than thanking the guest", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    toGame();
+    const frame = iframe();
+    if (!frame) throw new Error("no iframe");
+    const first = sessionOf(frame);
+    fireEvent.load(frame);
+    post(gameMessage("game:error", { code: "LOAD_FAILED" }));
+    expect(screen.queryByText("Thanks for playing!")).toBeNull();
+    expect(sessionOf(iframe())).not.toBe(first);
+    expect(screen.getByText("Game is warming up…")).toBeTruthy();
+  });
+
+  it("link down at 'Tap to play': 'Game back in a moment', not the frame's error page", async () => {
+    const { reload, probe } = toGame({}, [false, true]);
+    const frame = iframe();
+    if (!frame) throw new Error("no iframe");
+    // A failed frame still fires load.
+    fireEvent.load(frame);
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+    expect(iframe()).toBeNull();
+    expect(screen.getByText("Game back in a moment")).toBeTruthy();
+    await act(async () => vi.advanceTimersByTimeAsync(5_000));
+    expect(probe).toHaveBeenCalledTimes(2);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("a late failed start probe does not touch a game that already ended", async () => {
+    installFakeTimers();
+    let answer: (ok: boolean) => void = () => {};
+    const probe = vi.fn(() => new Promise<boolean>((resolve) => (answer = resolve)));
+    const reload = vi.fn();
+    render(
+      <KioskApp config={baseConfig} createServices={() => ({ probe, reload, newId: newUuid })} />,
+    );
+    start();
+    post(gameMessage("game:ready", {}));
+    post(gameMessage("game:over", { score: 3, durationMs: 1 }));
+    await act(async () => answer(false));
+    expect(screen.getByText("Thanks for playing!")).toBeTruthy();
+    expect(screen.queryByText("Game back in a moment")).toBeNull();
+  });
+});
+
+describe("a same-origin game (/game/index.html)", () => {
+  it("resolves the path on this origin and accepts messages from this origin only", () => {
+    toGame({ gameUrl: "/game/index.html" });
+    const src = new URL(iframe()?.getAttribute("src") ?? "");
+    expect(src.origin).toBe(window.location.origin);
+    expect(src.pathname).toBe("/game/index.html");
+    post(gameMessage("game:ready", {}), { origin: GAME_ORIGIN });
+    expect(screen.getByText("Loading the game…")).toBeTruthy();
+    post(gameMessage("game:ready", {}), { origin: window.location.origin });
+    expect(screen.queryByText("Loading the game…")).toBeNull();
+  });
+});
+
+describe("a stock PlayCanvas build that posts no messages", () => {
+  it("the iframe's load event counts as ready, and the hard cap ends the game", async () => {
+    const { reload } = toGame({ timers: { maxGameMs: 120_000 } });
+    const frame = iframe();
+    if (!frame) throw new Error("no iframe");
+    fireEvent.load(frame);
+    expect(screen.queryByText("Loading the game…")).toBeNull();
+    // No retry: the ready timeout is off once loaded.
+    act(() => vi.advanceTimersByTime(60_000));
+    expect(iframe()).toBe(frame);
+    act(() => vi.advanceTimersByTime(60_000));
+    expect(screen.getByText("Thanks for playing!")).toBeTruthy();
+    await act(async () => vi.advanceTimersByTimeAsync(5_000));
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("timers", () => {
-  function toGame(probeResults?: boolean[]) {
-    installFakeTimers();
-    const ctx = setup({}, probeResults);
-    start();
-    fireEvent.click(screen.getByRole("button", { name: "No, I'm under 18" }));
-    return ctx;
-  }
-
-  it("no ready in 25 s: retries once, then the offline screen; reloads once reachable", async () => {
-    const { reload, probe } = toGame([false, true]);
+  it("not ready in 25 s: retries once, then the offline screen; reloads once reachable", async () => {
+    const { reload, probe } = toGame({}, [true, false, true]);
     const first = sessionOf(iframe());
     act(() => vi.advanceTimersByTime(24_999));
     expect(sessionOf(iframe())).toBe(first);
@@ -306,7 +245,7 @@ describe("timers", () => {
     expect(screen.getByText("Game back in a moment")).toBeTruthy();
     expect(reload).not.toHaveBeenCalled();
     await act(async () => vi.advanceTimersByTimeAsync(5_000));
-    expect(probe).toHaveBeenCalledTimes(2);
+    expect(probe).toHaveBeenCalledTimes(3);
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
@@ -318,7 +257,7 @@ describe("timers", () => {
     expect(reload).not.toHaveBeenCalled();
   });
 
-  it("after game:activity, 60 s without more: 'Still playing?' with a 10 s countdown, then reset", async () => {
+  it("after game:activity, 60 s without more: 'Still playing?' with a 10 s countdown, then thanks and reset", async () => {
     const { reload } = toGame();
     post(gameMessage("game:ready", {}));
     act(() => vi.advanceTimersByTime(20_000));
@@ -328,7 +267,10 @@ describe("timers", () => {
     act(() => vi.advanceTimersByTime(1_000));
     expect(screen.getByText("Still playing?")).toBeTruthy();
     expect(screen.getByText(/Starting again in 10 s/)).toBeTruthy();
-    await act(async () => vi.advanceTimersByTimeAsync(10_000));
+    act(() => vi.advanceTimersByTime(10_000));
+    expect(screen.getByText("Thanks for playing!")).toBeTruthy();
+    expect(iframe()).toBeNull();
+    await act(async () => vi.advanceTimersByTimeAsync(5_000));
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
@@ -360,37 +302,25 @@ describe("timers", () => {
     expect(screen.queryByText("Still playing?")).toBeNull();
   });
 
-  it("hard cap: resets after maxGameMs even with activity", async () => {
-    installFakeTimers();
-    const { reload } = setup({ timers: { maxGameMs: 120_000 } });
-    start();
-    fireEvent.click(screen.getByRole("button", { name: "No, I'm under 18" }));
+  it("hard cap: ends the game after maxGameMs even with activity", async () => {
+    const { reload } = toGame({ timers: { maxGameMs: 120_000 } });
     post(gameMessage("game:ready", {}));
     for (let i = 0; i < 3; i += 1) {
       act(() => vi.advanceTimersByTime(39_000));
       post(gameMessage("game:activity", {}));
     }
-    expect(reload).not.toHaveBeenCalled();
-    await act(async () => vi.advanceTimersByTimeAsync(3_000));
+    expect(screen.queryByText("Thanks for playing!")).toBeNull();
+    act(() => vi.advanceTimersByTime(3_000));
+    expect(screen.getByText("Thanks for playing!")).toBeTruthy();
+    await act(async () => vi.advanceTimersByTimeAsync(5_000));
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
-  it("form idle: 'Need more time?' after 45 s, then reset", async () => {
-    installFakeTimers();
-    const { reload } = setup();
-    start();
-    fireEvent.click(screen.getByRole("button", { name: "Yes, I'm 18 or over" }));
-    act(() => vi.advanceTimersByTime(45_000));
-    expect(screen.getByText("Need more time?")).toBeTruthy();
-    await act(async () => vi.advanceTimersByTimeAsync(10_000));
-    expect(reload).toHaveBeenCalledTimes(1);
-  });
-
-  it("thank-you screen resets after 8 s", async () => {
+  it("thank-you screen resets after 5 s", async () => {
     const { reload } = toGame();
     post(gameMessage("game:ready", {}));
     post(gameMessage("game:over", { score: 5, durationMs: 1 }));
-    await act(async () => vi.advanceTimersByTimeAsync(7_999));
+    await act(async () => vi.advanceTimersByTimeAsync(4_999));
     expect(reload).not.toHaveBeenCalled();
     await act(async () => vi.advanceTimersByTimeAsync(1));
     expect(reload).toHaveBeenCalledTimes(1);
@@ -398,11 +328,8 @@ describe("timers", () => {
 });
 
 describe("staff reset", () => {
-  it("five taps within 3 s in the top-right corner reset the kiosk", async () => {
-    installFakeTimers();
-    const { reload } = setup();
-    start();
-    fireEvent.click(screen.getByRole("button", { name: "No, I'm under 18" }));
+  it("five taps within 3 s in the top-right corner reload the kiosk", async () => {
+    const { reload } = toGame();
     const corner = screen.getByTestId("staff-corner");
     for (let i = 0; i < 4; i += 1) {
       fireEvent.pointerDown(corner);
@@ -415,21 +342,23 @@ describe("staff reset", () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
-  it("works on the offline screen too: a straight reload, no probe", async () => {
-    installFakeTimers();
-    const { reload, probe } = setup({}, [false]);
-    start();
-    fireEvent.click(screen.getByRole("button", { name: "No, I'm under 18" }));
+  it("probes first: with the link down it shows 'Game back in a moment', never a dead reload", async () => {
+    const { reload, probe } = toGame({}, [true, false, false, true]);
     post(gameMessage("game:ready", {}));
-    post(gameMessage("game:over", { score: 5, durationMs: 1 }));
-    fireEvent.click(screen.getByRole("button", { name: "Finish" }));
     await act(async () => vi.advanceTimersByTimeAsync(0));
-    expect(screen.getByText("Game back in a moment")).toBeTruthy();
-    const probes = probe.mock.calls.length;
     const corner = screen.getByTestId("staff-corner");
     for (let i = 0; i < 5; i += 1) fireEvent.pointerDown(corner);
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+    expect(reload).not.toHaveBeenCalled();
+    expect(screen.getByText("Game back in a moment")).toBeTruthy();
+    expect(iframe()).toBeNull();
+    // More staff taps start nothing new; the offline screen keeps probing and reloads.
+    for (let i = 0; i < 5; i += 1) fireEvent.pointerDown(corner);
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+    expect(probe).toHaveBeenCalledTimes(2);
+    await act(async () => vi.advanceTimersByTimeAsync(10_000));
+    expect(probe).toHaveBeenCalledTimes(4);
     expect(reload).toHaveBeenCalledTimes(1);
-    expect(probe.mock.calls.length).toBe(probes);
   });
 
   it("sits in the configured corner (top-right by default)", () => {
@@ -455,10 +384,8 @@ describe("staff reset", () => {
 
 describe("reset after the thank-you screen", () => {
   function toThanks(probeResults: boolean[]) {
-    installFakeTimers();
-    const ctx = setup({}, probeResults);
-    start();
-    fireEvent.click(screen.getByRole("button", { name: "No, I'm under 18" }));
+    // The first probe is the one "Tap to play" makes.
+    const ctx = toGame({}, [true, ...probeResults]);
     post(gameMessage("game:ready", {}));
     post(gameMessage("game:over", { score: 5, durationMs: 1 }));
     return ctx;
@@ -468,7 +395,7 @@ describe("reset after the thank-you screen", () => {
     const { reload, probe } = toThanks([true]);
     fireEvent.click(screen.getByRole("button", { name: "Finish" }));
     await act(async () => vi.advanceTimersByTimeAsync(0));
-    expect(probe).toHaveBeenCalledTimes(1);
+    expect(probe).toHaveBeenCalledTimes(2);
     expect(reload).toHaveBeenCalledTimes(1);
     expect(screen.queryByText("Game back in a moment")).toBeNull();
   });
@@ -483,76 +410,24 @@ describe("reset after the thank-you screen", () => {
     await act(async () => vi.advanceTimersByTimeAsync(5_000));
     expect(reload).not.toHaveBeenCalled();
     await act(async () => vi.advanceTimersByTimeAsync(5_000));
-    expect(probe).toHaveBeenCalledTimes(3);
+    expect(probe).toHaveBeenCalledTimes(4);
     expect(reload).toHaveBeenCalledTimes(1);
   });
 });
 
-describe("entry safety", () => {
-  function toForm(options: SetupOptions = {}) {
-    const ctx = setup({}, [true], options);
-    start();
-    fireEvent.click(screen.getByRole("button", { name: "Yes, I'm 18 or over" }));
-    fillForm();
-    fireEvent.click(screen.getByLabelText(baseConfig.consent.marketingLabel));
-    return ctx;
-  }
-
-  it("a double tap on Play makes one entry, with the id made when the form opened", async () => {
-    const { saveEntry, outbox } = toForm();
-    const play = screen.getByRole("button", { name: "Play" });
-    fireEvent.click(play);
-    fireEvent.click(play);
-    await flush();
-    expect(saveEntry).toHaveBeenCalledTimes(1);
-    expect(await outbox.depth()).toBeLessThanOrEqual(1);
-  });
-
-  it("does not say 'you're in' when the entry could not be written or sent", async () => {
-    toForm({ saveEntry: async () => "held" });
-    fireEvent.click(screen.getByRole("button", { name: "Play" }));
-    await flush();
-    post(gameMessage("game:ready", {}));
-    post(gameMessage("game:over", { score: 5, durationMs: 1 }));
-    expect(screen.getByText("Thanks for playing!")).toBeTruthy();
-    expect(screen.queryByText("Thanks, you're in!")).toBeNull();
-  });
-
-  it("says 'you're in' once the entry is in the outbox", async () => {
-    toForm();
-    fireEvent.click(screen.getByRole("button", { name: "Play" }));
-    await flush();
-    post(gameMessage("game:ready", {}));
-    post(gameMessage("game:over", { score: 5, durationMs: 1 }));
-    expect(screen.getByText("Thanks, you're in!")).toBeTruthy();
-  });
-
-  it("never strands the guest on the form if saving throws", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    toForm({
-      saveEntry: async () => {
-        throw new Error("boom");
-      },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Play" }));
-    await flush();
-    expect(iframe()).not.toBeNull();
-  });
-});
-
-describe("config and staff status", () => {
+describe("config", () => {
   it("shows the set-up screen with the reason when the config is invalid", () => {
     setup({ gameUrl: "not a url" });
-    expect(screen.getByText("This iPad is not set up yet")).toBeTruthy();
+    expect(screen.getByText("The game is not set up yet")).toBeTruthy();
     expect(screen.getByText(/gameUrl/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Tap to play" })).toBeNull();
   });
 
-  it("shows the last failure on the staff dot", () => {
-    setup({}, [true], { health: { outboxDepth: 2, lastError: "401 bad token" } });
-    const status = screen.getByTestId("staff-status");
-    expect(status.textContent).toContain("2 queued");
-    expect(status.textContent).toContain("401 bad token");
-    expect(status.querySelector(".hk-dot")?.getAttribute("data-state")).toBe("error");
+  it("keeps nothing in browser storage", () => {
+    toGame();
+    post(gameMessage("game:ready", {}));
+    post(gameMessage("game:over", { score: 5, durationMs: 1 }));
+    expect(localStorage.length).toBe(0);
+    expect(sessionStorage.length).toBe(0);
   });
 });

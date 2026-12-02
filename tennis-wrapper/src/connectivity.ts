@@ -8,9 +8,10 @@
 export interface ProbeCheck {
   url: string;
   /**
-   * `ok`: a normal (same-origin or CORS) `GET` that must answer 2xx, for our own health endpoint.
-   * `reachable`: a `no-cors` `HEAD` where any answer counts, for the game host, which sends no
-   * CORS headers (the response is opaque).
+   * `ok`: a normal (same-origin or CORS) `GET` that must answer 2xx, for our own health endpoint
+   * and a game served from our own origin.
+   * `reachable`: a `no-cors` `HEAD` where any answer counts, for a game on another origin, which
+   * sends no CORS headers (the response is opaque).
    */
   kind: "ok" | "reachable";
 }

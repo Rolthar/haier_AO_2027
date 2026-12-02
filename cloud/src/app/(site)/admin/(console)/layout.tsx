@@ -17,7 +17,6 @@ export default async function ConsoleLayout({ children }: { children: ReactNode 
         <strong>Haier Performance Lab</strong>
         <Link href="/admin">Overview</Link>
         {ops && <Link href="/admin/photos">Photos &amp; email</Link>}
-        <Link href="/admin/leads">Leads</Link>
         {ops && <Link href="/admin/devices">Devices</Link>}
         {admin && <Link href="/admin/users">Users</Link>}
         {admin && <Link href="/admin/audit">Audit log</Link>}

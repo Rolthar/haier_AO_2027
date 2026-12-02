@@ -20,7 +20,7 @@ export function errorResponse(error: unknown): Response {
   return json(body, 500);
 }
 
-/** Bodies above this are refused before parsing (the largest is a 50-entry batch). */
+/** Bodies above this are refused before parsing (device bodies are a few kilobytes). */
 const MAX_BODY_BYTES = 256 * 1024;
 
 export async function readJson<S extends z.ZodType>(

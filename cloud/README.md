@@ -13,13 +13,13 @@ services set up through Vercel, all in Sydney, plus Resend for the photo emails:
 
 | Path | What |
 |---|---|
-| `/api/v1/device/*` | Device API (heartbeat, photos register/complete/commands/status, tennis entries). Bearer token per device |
-| `/api/v1/health` | `200 {ok:true}`, no auth, no detail. The tennis kiosk's reload probe |
+| `/api/v1/device/*` | Device API for the Photo Pi (heartbeat, photos register/complete/commands/status). Bearer token per device |
+| `/api/v1/health` | `200 {ok:true}`, no auth, no detail. The tennis kiosk's connectivity check before it reloads |
 | `PUT /api/v1/device/photos/<id>/upload` | Where the Pi uploads the photo: the signed URL register returns (HMAC, 2 hours) |
 | `/p/<token>` | Photo download page. On the download host (`DOWNLOAD_BASE_URL` with no path) it is served at `/<token>` |
 | `/p/<token>/image` | The photo itself, streamed from the private Blob store while the link is live (`private, no-store`, no referrer). Download and Share use it too |
-| `/play` | The bench iPad tennis kiosk (`@haier/tennis-wrapper`). On the play host (`PLAY_BASE_URL`) it is served at `/` |
-| `/admin` | Admin: Overview, Photos & email, Leads, Devices, Users, Audit log, CSV export |
+| `/play` | The bench iPad tennis kiosk (`@haier/tennis-wrapper`), a wrapper around the PlayCanvas game. It collects no guest data and reads no database. On the play host (`PLAY_BASE_URL`) it is served at `/` |
+| `/admin` | Admin: Overview, Photos & email, Devices, Users, Audit log, CSV export |
 | `/api/auth/*` | Better Auth (sign-in, two-factor, sign-out). Sign-up is off |
 | `/api/cron/email-sweep`, `/api/cron/cleanup` | Vercel Cron (`vercel.json`), `Authorization: Bearer $CRON_SECRET` |
 | `/api/webhooks/resend` | Resend webhooks (delivered, bounced, complained), Svix-signed |
@@ -42,7 +42,7 @@ Then, from the repo root:
 pnpm install
 cp cloud/.env.example cloud/.env.local      # fake storage, fake email, admin dev bypass
 pnpm --filter @haier/cloud db:migrate
-pnpm --filter @haier/cloud db:seed          # dev admin users, consent texts, dev device tokens
+pnpm --filter @haier/cloud db:seed          # dev admin users, photo consent text, dev device tokens
 pnpm --filter @haier/cloud dev              # http://localhost:3000/admin
 ```
 
@@ -57,19 +57,18 @@ build output don't make it recompile. That is also why `cloud/tsconfig.json` is 
 copy of the base options rather than extending `../tsconfig.base.json`. Import another workspace
 package from cloud? Add its folder to `turbopackAdditionalRoots` too.
 
-The seed prints fixed dev device tokens (`dev-token-photo-1`, `dev-token-bench-1`,
-`dev-token-precision-1`, …) for pointing the Photo Pi, stations and wrapper at a local cloud.
+The seed prints a fixed dev device token (`dev-token-photo-1`) for pointing the Photo Pi at a
+local cloud. The Photo Pi is the only device. The game stations (Precision, Rally) never call the
+cloud, and the bench iPads have no token and call no device API.
 Nothing is ever sent to Resend outside production. The fake email provider logs only the
 idempotency key (never the address, the content or the link token); open
 http://localhost:3000/api/dev/email to read what it would have sent, links included, and
 http://localhost:3000/api/dev/email?html=0 to see the newest one as a mail app would.
 
-The kiosk: set `TENNIS_GAME_URL`, `TENNIS_CONSENT_NOTICE` and `TENNIS_CONSENT_FULL_TEXT` in
-`.env.local`, then open http://localhost:3000/play?device=bench-1&k=dev-token-bench-1. The
-wrapper's mock game (`pnpm --filter @haier/tennis-wrapper dev`, http://localhost:5174/) only posts
-to the origins in its `ALLOWED_PARENT_ORIGINS`, so add `http://localhost:3000` there to play it
-end to end against this app. The bench heartbeat's `appVersion` is `APP_VERSION`, else the
-deployed commit (`VERCEL_GIT_COMMIT_SHA`), else `cloud-<package version>`.
+The kiosk: set `TENNIS_GAME_URL` (and optionally `TENNIS_ATTRACT_VIDEO_URL`) in `.env.local`,
+then open http://localhost:3000/play. The game URL is either an absolute URL on another origin
+or a same-origin path such as `/game/index.html` for a PlayCanvas build unzipped into
+`cloud/public/game/`. See `tennis-wrapper/README.md` for its mock game.
 
 Run the cron jobs by hand:
 
@@ -88,15 +87,15 @@ pnpm --filter @haier/cloud build
 
 ## Consent texts
 
-Every consent a device records must be on file in `consent_texts`, with the exact wording shown:
+Every consent the Photo Pi records must be on file in `consent_texts`, with the exact wording shown:
 
 - **Photo:** the Photo Pi's `CONSENT_VERSION` and `CONSENT_TEXT` (defaults in
   `photo/src/photo_station/config.py`) must match a row with activation `photo`, purpose
   `delivery`. Register refuses an unknown version with a 400, which the Pi shows as needing
   attention. `db:seed` creates the Pi's default, `photo-delivery-v2`, and a test checks the
   wording still matches the Pi's.
-- **Tennis:** `TENNIS_CONSENT_VERSION` must match a row with activation `tennis`, purpose
-  `marketing`; its body is the opt-in label on the iPad. `/play` shows "setup needed" without it.
+- The Photo moment is the only activation that records consent (or any guest data). The tennis
+  kiosk collects nothing, and Precision and Rally keep display names on the station only.
 - New wording means a new version (a new row): existing versions are never edited.
 
 ## How the email outbox behaves
@@ -164,25 +163,24 @@ laptop with this repo checked out (`pnpm install` done), and step 9, in Resend.
      (`Haier Performance Lab <photos@<sending domain>>`), `EMAIL_REPLY_TO` (optional),
      `RESEND_WEBHOOK_SECRET` (from step 9; redeploy after setting it), `OPS_ALERT_EMAIL`
    - `CRON_SECRET` (random; Vercel Cron sends it)
-   - `TENNIS_GAME_URL`, `TENNIS_CONSENT_VERSION`, `TENNIS_CONSENT_NOTICE`,
-     `TENNIS_CONSENT_FULL_TEXT`, and `TENNIS_PRIZE_DRAW`/`TENNIS_PRIZE_DRAW_LABEL` if there is a draw
+   - `TENNIS_GAME_URL`, and `TENNIS_ATTRACT_VIDEO_URL` if there is an attract video
    - Leave `ADMIN_DEV_BYPASS` unset.
    Then Settings > Domains: add `admin.<domain>`, `p.<domain>` and `play.<domain>`, and deploy.
 5. **Migrate.** Copy the database URL from the Neon dashboard and pass it inline, from the repo
    root. Never write production secrets into `.env.local` or any file on the laptop:
    `DATABASE_URL='postgres://…ap-southeast-2.aws.neon.tech/…' pnpm --filter @haier/cloud db:migrate`.
    `scripts/migrate.ts` is the one way to migrate; it records what ran in `_migrations`.
-6. **Consent texts and the first admin**, with the same inline `DATABASE_URL='…'` in front of each:
-   - `pnpm --filter @haier/cloud consent:add -- --activation photo --purpose delivery --version <Pi CONSENT_VERSION> --text '<Pi CONSENT_TEXT, exactly>'`
-   - `pnpm --filter @haier/cloud consent:add -- --activation tennis --purpose marketing --version <TENNIS_CONSENT_VERSION> --text '<opt-in label>'`
+6. **The photo consent text and the first admin**, with the same inline `DATABASE_URL='…'` in front of each:
+   - `pnpm --filter @haier/cloud consent:add -- --version <Pi CONSENT_VERSION> --text '<Pi CONSENT_TEXT, exactly>'`
    - `BETTER_AUTH_SECRET='<same as Vercel>' APP_BASE_URL=https://admin.<domain> pnpm --filter @haier/cloud admin:create -- --email <you> --role admin`
      prints a starting password once (or set `ADMIN_PASSWORD` inline too).
 7. **Sign in** at `https://admin.<domain>/admin/login`, and scan the QR code into an
    authenticator app (two-step sign in is required for every admin). Then Users: add the other
    admins with a starting password each (give it to them in person or by phone). Have everyone
    **sign in and set up two-step early**, well before the event (the plan says by 8 January).
-8. **Devices:** Admin > Devices > Add a device, for each Pi, station and bench iPad. The token is
-   shown once.
+8. **Devices:** Admin > Devices > Add a device, for the Photo Pi. The token is shown once. The
+   game stations need no device: they never call the cloud. Nor do the bench iPads: their Home
+   Screen URL is just `https://play.<domain>/`.
 9. **Resend** (resend.com, an account for Haier or Rootech):
    - **Domain.** Domains > Add domain: a subdomain Haier controls, e.g. `photos.haier.com.au`
      or `mail.<domain>`. Add the DNS records Resend shows: the **SPF** (`TXT` on the `send`
@@ -199,7 +197,9 @@ laptop with this repo checked out (`pnpm install` done), and step 9, in Resend.
      arrives in the inbox (not spam) with the photo attached, that "show original" says SPF,
      DKIM and DMARC pass, and that admin shows it as delivered. Send one to
      `bounced@resend.dev` and check admin shows "Email bounced".
-10. **Neon Badger's host** must send `frame-ancestors https://play.<domain>` for the tennis game.
+10. **The tennis game.** If `TENNIS_GAME_URL` is on another origin, that host must allow
+    framing by `https://play.<domain>` (`frame-ancestors`). A build self-hosted under
+    `cloud/public/game/` needs nothing more.
 11. **Go-live check: the Blob store.** The app cannot see the store's settings. In the Vercel
     dashboard (Project > Storage > the Blob store), confirm it shows **Private** and **Sydney
     (syd1)**. If either is wrong, create a new store and connect that one instead.
@@ -266,5 +266,5 @@ the secret and then reset two-step for every admin (Users screen) so they enrol 
   the status, error name and bounce type are kept.
 - The Resend webhook is authenticated by its Svix signature, not a secret in the URL, so nothing
   secret appears in request logs.
-- If Sentry is added: scrub email addresses, link tokens (16 base62 characters after `/p/` or on
-  the download host) and the `k=` device token on `/play` in `beforeSend` and breadcrumbs.
+- If Sentry is added: scrub email addresses and link tokens (16 base62 characters after `/p/` or
+  on the download host) in `beforeSend` and breadcrumbs.

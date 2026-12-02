@@ -32,11 +32,7 @@ export default async function OverviewPage({
   ]);
   const { denied } = await searchParams;
   const exportOptions: ExportOption[] = [
-    { value: "leads", label: "Marketing leads, with consent text" },
-    ...(hasRole(session.role, EXPORT_MIN_ROLE.prize_draw)
-      ? [{ value: "prize_draw", label: "Prize draw entries, with consent text" }]
-      : []),
-    { value: "counts", label: "Counts by day and activation" },
+    { value: "counts", label: "Photo and email counts by day" },
     ...(hasRole(session.role, EXPORT_MIN_ROLE.delivery)
       ? [{ value: "delivery", label: "Email delivery summary" }]
       : []),
@@ -48,7 +44,8 @@ export default async function OverviewPage({
       {denied && <div className="banner alert">Your role cannot open that screen.</div>}
       {ops && allDevicesStale(devices) && (
         <div className="banner alert">
-          5G link down? No device has reported for over 10 minutes.
+          No heartbeat from the Photo Pi for over 10 minutes: the booth's 5G link is down, or the Pi
+          is off.
         </div>
       )}
       {alerts.map((a) => (
@@ -78,12 +75,6 @@ export default async function OverviewPage({
           />
         )}
         {ops && <Tile value={overview.flaggedPhotos} label='"Not your photo?" flags' />}
-        <Tile value={overview.entriesToday} label="Tennis entries" />
-        <Tile value={overview.leadsToday} label="Marketing opt-ins today" />
-        <Tile value={overview.leadsTotal} label="Marketing opt-ins, event" />
-        {overview.playsToday.map((p) => (
-          <Tile key={p.station} value={p.plays} label={`${p.station} plays`} />
-        ))}
       </div>
 
       <h2>Export (CSV)</h2>

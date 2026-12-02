@@ -13,7 +13,6 @@
     "./tennis-contract": "./src/tennis-contract.ts",
     "./display-name": "./src/display-name.ts",
     "./email": "./src/email.ts",
-    "./phone": "./src/phone.ts",
     "./ranking": "./src/ranking.ts",
     "./json-schema/*": "./json-schema/*",
     "./fixtures/*": "./fixtures/*"
@@ -24,7 +23,6 @@
     "export-json-schema": "node scripts/export-json-schema.ts"
   },
   "dependencies": {
-    "libphonenumber-js": "1.13.17",
     "obscenity": "0.4.6",
     "zod": "4.6.7"
   },

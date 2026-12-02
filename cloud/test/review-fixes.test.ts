@@ -1,21 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { GET as health } from "../src/app/api/v1/health/route.ts";
 import { consumeExportLink, createExportLink } from "../src/lib/admin/exports.ts";
-import {
-  deleteEntry,
-  listLeads,
-  parsePhotoSearch,
-  searchPhotoQueue,
-} from "../src/lib/admin/queries.ts";
+import { parsePhotoSearch, searchPhotoQueue } from "../src/lib/admin/queries.ts";
 import type { AdminSession } from "../src/lib/admin/roles.ts";
 import { loadConfig, productionConfigProblems } from "../src/lib/config.ts";
 import { createContext } from "../src/lib/context.ts";
-import { hashToken, sha256Hex } from "../src/lib/crypto.ts";
+import { sha256Hex } from "../src/lib/crypto.ts";
 import { FakeEmailProvider } from "../src/lib/email/fake.ts";
-import { recordEntries } from "../src/lib/entries.ts";
 import { completePhoto, registerPhoto } from "../src/lib/photos.ts";
-import { tennisKioskBase } from "../src/lib/tennis.ts";
-import { playHeaders } from "../src/proxy.ts";
 import {
   createTestContext,
   createTestDb,
@@ -25,12 +17,10 @@ import {
   type TestContext,
   type TestDb,
   uploadPhoto,
-  uuid,
 } from "./helpers.ts";
 
 let db: TestDb;
 let ctx: TestContext;
-const admin: AdminSession = { email: "lead@example.com", role: "admin", devBypass: false };
 const ops: AdminSession = { email: "ops@example.com", role: "ops", devBypass: false };
 const client: AdminSession = { email: "haier@example.com", role: "client", devBypass: false };
 
@@ -120,7 +110,7 @@ describe("storage", () => {
   });
 });
 
-describe("admin: search, delete and lead datasets", () => {
+describe("admin: search and export datasets", () => {
   it("finds photos by full email address, masked, and audits the search", async () => {
     const device = await makeDevice(db.sql, "photo");
     const { req: photo } = await uploadPhoto(ctx, device, { email: "searchme@example.com" });
@@ -137,125 +127,31 @@ describe("admin: search, delete and lead datasets", () => {
     expect(JSON.stringify(audits)).not.toContain("search");
   });
 
-  it("tombstones an entry: personal data gone, audited, never revived", async () => {
-    const bench = await makeDevice(db.sql, "bench");
-    const entry = {
-      id: uuid(),
-      createdAt: "2027-01-20T01:00:00.000Z",
-      adultConfirmed: true as const,
-      firstName: "Pat",
-      email: "pat@example.com",
-      consentMarketing: true as const,
-      consentVersion: "tennis-marketing-2027-01",
-    };
-    await recordEntries(ctx, bench, { entries: [entry] });
-    await deleteEntry(ctx, admin, entry.id);
-    const [row] =
-      await db.sql`select first_name, email, deleted_at from entries where id = ${entry.id}`;
-    expect(row).toMatchObject({ first_name: null, email: null });
-    expect(row?.deleted_at).not.toBeNull();
-    expect((await recordEntries(ctx, bench, { entries: [entry] })).stored).toEqual([entry.id]);
-    const [again] = await db.sql`select email from entries where id = ${entry.id}`;
-    expect(again?.email).toBeNull();
-    const [audit] = await db.sql`select actor from audit_log where action = 'entry.delete'`;
-    expect(audit?.actor).toBe("admin:lead@example.com");
-  });
-
-  it("gives the client marketing leads only; prize-draw entries are admin only", async () => {
-    const bench = await makeDevice(db.sql, "bench");
-    const base = {
-      createdAt: "2027-01-20T01:00:00.000Z",
-      adultConfirmed: true as const,
-      firstName: "Sam",
-      consentVersion: "tennis-marketing-2027-01",
-    };
-    const marketingId = uuid();
-    const drawOnlyId = uuid();
-    await recordEntries(ctx, bench, {
-      entries: [
-        { ...base, id: marketingId, email: "m@example.com", consentMarketing: true },
-        {
-          ...base,
-          id: drawOnlyId,
-          email: "d@example.com",
-          consentMarketing: false,
-          prizeDrawEntry: true,
-        },
-      ],
-    });
-    const marketing = (await listLeads(ctx, "marketing")).map((l) => l.id);
-    expect(marketing).toContain(marketingId);
-    expect(marketing).not.toContain(drawOnlyId);
-    expect((await listLeads(ctx, "prize_draw")).map((l) => l.id)).toContain(drawOnlyId);
-
-    const leads = await consumeExportLink(
+  it("lets the client export counts only, never addresses; delivery is ops and up", async () => {
+    const device = await makeDevice(db.sql, "photo");
+    await uploadPhoto(ctx, device, { email: "counted@example.com" });
+    const counts = await consumeExportLink(
       ctx,
       client,
-      await createExportLink(ctx, client, "leads"),
+      await createExportLink(ctx, client, "counts"),
     );
-    expect(leads.csv).toContain("m@example.com");
-    expect(leads.csv).not.toContain("d@example.com");
-    await expect(createExportLink(ctx, client, "prize_draw")).rejects.toThrow(/role/);
-    await expect(createExportLink(ctx, ops, "prize_draw")).rejects.toThrow(/role/);
-    const draw = await consumeExportLink(
+    expect(counts.csv).toContain("photos_with_email");
+    expect(counts.csv).not.toContain("counted@example.com");
+    await expect(createExportLink(ctx, client, "delivery")).rejects.toThrow(/role/);
+    const delivery = await consumeExportLink(
       ctx,
-      admin,
-      await createExportLink(ctx, admin, "prize_draw"),
+      ops,
+      await createExportLink(ctx, ops, "delivery"),
     );
-    expect(draw.csv).toContain("d@example.com");
+    expect(delivery.csv).not.toContain("counted@example.com");
   });
 });
 
-describe("/play and health", () => {
+describe("health", () => {
   it("health answers 200 {ok:true} with no-store", async () => {
     const response = health();
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true });
     expect(response.headers.get("cache-control")).toBe("no-store");
-  });
-
-  it("sends no-referrer, no-store and a CSP for the game origin on /play", () => {
-    expect(playHeaders("https://game.example.com/tennis/index.html")).toMatchObject({
-      "Referrer-Policy": "no-referrer",
-      "Cache-Control": "no-store",
-      "Content-Security-Policy":
-        "frame-src https://game.example.com; connect-src 'self' https://game.example.com",
-    });
-    expect(playHeaders(undefined)["Content-Security-Policy"]).toBe(
-      "frame-src 'none'; connect-src 'self'",
-    );
-  });
-
-  it("builds the kiosk config from env and the consent_texts row", async () => {
-    const config = {
-      ...ctx.config,
-      tennisGameUrl: "https://game.example.com/tennis/",
-      tennisConsentVersion: "tennis-test-v1",
-      tennisConsentNotice: "Haier collects your details to …",
-      tennisConsentFullText: "Full text.\n\nSecond paragraph.",
-    };
-    const kioskCtx = { ...ctx, config };
-    expect(await tennisKioskBase(kioskCtx)).toMatchObject({ ok: false, reason: /consent_texts/ });
-    const label = "Yes, Haier Australia can email me news and offers.";
-    await db.sql`
-      insert into consent_texts (activation, purpose, version, sha256, body)
-      values ('tennis', 'marketing', 'tennis-test-v1', ${hashToken(label)}, ${label})
-    `;
-    const setup = await tennisKioskBase(kioskCtx);
-    expect(setup).toMatchObject({
-      ok: true,
-      base: {
-        apiBaseUrl: "",
-        gameUrl: "https://game.example.com/tennis/",
-        allowedGameOrigins: ["https://game.example.com"],
-        consent: { version: "tennis-test-v1", marketingLabel: label },
-      },
-    });
-    expect(
-      await tennisKioskBase({ ...ctx, config: { ...config, tennisGameUrl: undefined } }),
-    ).toEqual({
-      ok: false,
-      reason: "TENNIS_GAME_URL is not set",
-    });
   });
 });

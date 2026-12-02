@@ -44,12 +44,13 @@ export interface AppConfig {
 
   cronSecret: string | undefined;
 
+  /**
+   * The PlayCanvas tennis game /play frames: an absolute URL on another origin, or a same-origin
+   * path such as `/game/index.html`.
+   */
   tennisGameUrl: string | undefined;
-  tennisConsentVersion: string;
-  tennisConsentNotice: string | undefined;
-  tennisConsentFullText: string | undefined;
-  tennisPrizeDraw: boolean;
-  tennisPrizeDrawLabel: string | undefined;
+  /** Optional video looped on the /play attract screen. */
+  tennisAttractVideoUrl: string | undefined;
 
   adminDevBypass: boolean;
   adminDevEmail: string;
@@ -119,12 +120,7 @@ export function loadConfig(env: Env = process.env): AppConfig {
     cronSecret: blankToUndefined(env.CRON_SECRET),
 
     tennisGameUrl: blankToUndefined(env.TENNIS_GAME_URL),
-    tennisConsentVersion: env.TENNIS_CONSENT_VERSION ?? "tennis-marketing-2027-01",
-    tennisConsentNotice: blankToUndefined(env.TENNIS_CONSENT_NOTICE),
-    // A literal "\n" in the env value is a line break (env files can't hold real ones unquoted).
-    tennisConsentFullText: blankToUndefined(env.TENNIS_CONSENT_FULL_TEXT)?.replace(/\\n/g, "\n"),
-    tennisPrizeDraw: env.TENNIS_PRIZE_DRAW === "1",
-    tennisPrizeDrawLabel: blankToUndefined(env.TENNIS_PRIZE_DRAW_LABEL),
+    tennisAttractVideoUrl: blankToUndefined(env.TENNIS_ATTRACT_VIDEO_URL),
 
     adminDevBypass: env.ADMIN_DEV_BYPASS === "1",
     adminDevEmail: (env.ADMIN_DEV_EMAIL ?? "dev-admin@localhost").toLowerCase(),

@@ -6,13 +6,7 @@
  * can be repeated safely. Errors use `ApiErrorSchema` with a 4xx or 5xx status.
  */
 import { z } from "zod";
-import {
-  ConsentVersionSchema,
-  DayKeySchema,
-  IsoDateTimeSchema,
-  StationIdSchema,
-  UuidSchema,
-} from "./common.ts";
+import { ConsentVersionSchema, IsoDateTimeSchema, UuidSchema } from "./common.ts";
 import { EmailSchema } from "./email.ts";
 
 export const DEVICE_API_BASE = "/api/v1/device";
@@ -24,7 +18,6 @@ export const deviceApiPaths = {
   photoCommands: (photoId: string) => `${DEVICE_API_BASE}/photos/${photoId}/commands`,
   /** `GET`, with `?ids=<uuid>,<uuid>,…` (at most `PHOTO_STATUS_MAX_IDS`). */
   photoStatus: `${DEVICE_API_BASE}/photos/status`,
-  entries: `${DEVICE_API_BASE}/entries`,
 } as const;
 
 // ---------------------------------------------------------------------------------------------
@@ -50,9 +43,11 @@ export const ApiErrorSchema = z.object({
 export type ApiError = z.infer<typeof ApiErrorSchema>;
 
 // ---------------------------------------------------------------------------------------------
-// Heartbeat: POST /api/v1/device/heartbeat, every 60 s from every station and bench iPad
+// Heartbeat: POST /api/v1/device/heartbeat, every 60 s from the Photo Pi
 
-const HeartbeatBaseSchema = z.object({
+/** The game stations never call the cloud, so the Photo Pi is the only device that sends one. */
+export const HeartbeatRequestSchema = z.object({
+  kind: z.literal("photo"),
   sentAt: IsoDateTimeSchema,
   appVersion: z.string().min(1).max(64),
   uptimeS: z.number().int().nonnegative(),
@@ -60,50 +55,11 @@ const HeartbeatBaseSchema = z.object({
   cpuTempC: z.number().optional(),
   wifiRssiDbm: z.number().optional(),
   lastError: z.string().max(500).optional(),
-});
-
-/** Precision Pi and Rally mini PC. Counts and top scores only, never names. */
-export const StationHeartbeatSchema = HeartbeatBaseSchema.extend({
-  kind: z.literal("station"),
-  station: StationIdSchema,
-  stats: z.object({
-    day: DayKeySchema,
-    plays: z.number().int().nonnegative(),
-    /** Best first. Error in ms for Precision, duration in ms for Rally. */
-    topScores: z.array(z.number().nonnegative()).max(10),
-  }),
-});
-
-export const PhotoHeartbeatSchema = HeartbeatBaseSchema.extend({
-  kind: z.literal("photo"),
   cameraOk: z.boolean(),
   lastCaptureAt: IsoDateTimeSchema.nullable(),
   queueDepth: z.number().int().nonnegative(),
   oldestPendingAgeS: z.number().int().nonnegative().nullable(),
 });
-
-export const BenchStateSchema = z.enum([
-  "attract",
-  "form",
-  "loading",
-  "playing",
-  "thanks",
-  "offline",
-]);
-
-export const BenchHeartbeatSchema = HeartbeatBaseSchema.extend({
-  kind: z.literal("bench"),
-  state: BenchStateSchema,
-  outboxDepth: z.number().int().nonnegative(),
-  gameReachable: z.boolean(),
-  lastGameAt: IsoDateTimeSchema.nullable(),
-});
-
-export const HeartbeatRequestSchema = z.discriminatedUnion("kind", [
-  StationHeartbeatSchema,
-  PhotoHeartbeatSchema,
-  BenchHeartbeatSchema,
-]);
 export type HeartbeatRequest = z.infer<typeof HeartbeatRequestSchema>;
 
 /**
@@ -276,85 +232,6 @@ export const PhotoStatusResponseSchema = z.object({
 export type PhotoStatusResponse = z.infer<typeof PhotoStatusResponseSchema>;
 
 // ---------------------------------------------------------------------------------------------
-// Tennis entries: POST /api/v1/device/entries, from the bench iPads' outbox
-
-const TennisEntryBaseSchema = z.object({
-  id: UuidSchema,
-  createdAt: IsoDateTimeSchema,
-  /** Only adults give details, so every entry has `adultConfirmed: true`. */
-  adultConfirmed: z.literal(true),
-  firstName: z.string().trim().min(1).max(50),
-  email: z.email().max(254),
-  /** Australian postcode, optional. */
-  postcode: z
-    .string()
-    .regex(/^\d{4}$/)
-    .optional(),
-  /** Appliance interest, optional, e.g. `fridge`. */
-  appliance: z
-    .string()
-    .regex(/^[a-z0-9_-]{1,32}$/)
-    .optional(),
-  consentVersion: ConsentVersionSchema,
-});
-
-/**
- * One tennis lead. An entry is stored only with a marketing opt-in or as a prize-draw entry, so
- * at least one of `consentMarketing: true` and `prizeDrawEntry: true` is required. An entry with
- * neither is never sent. `prizeDrawEntry` may be left out, meaning false.
- */
-export const TennisEntrySchema = z.union([
-  TennisEntryBaseSchema.extend({
-    consentMarketing: z.literal(true),
-    prizeDrawEntry: z.boolean().optional(),
-  }),
-  TennisEntryBaseSchema.extend({
-    consentMarketing: z.boolean(),
-    prizeDrawEntry: z.literal(true),
-  }),
-]);
-export type TennisEntry = z.infer<typeof TennisEntrySchema>;
-
-export const ENTRIES_MAX_BATCH = 50;
-
-/**
- * POST /api/v1/device/entries. The iPad validates each entry with this before queueing it.
- *
- * The cloud answers 200 with a result per entry (`stored` and `rejected`) whenever the batch
- * envelope is valid, so one bad entry never blocks the outbox. It parses the body with
- * `EntriesBatchEnvelopeSchema`, then each entry with `TennisEntrySchema`. A 4xx means the whole
- * request was unusable (bad token, bad envelope); the iPad keeps the batch and logs it.
- */
-export const EntriesBatchRequestSchema = z.object({
-  entries: z.array(TennisEntrySchema).min(1).max(ENTRIES_MAX_BATCH),
-});
-export type EntriesBatchRequest = z.infer<typeof EntriesBatchRequestSchema>;
-
-/** The cloud's first pass: just enough to report on each entry by id. */
-export const EntriesBatchEnvelopeSchema = z.object({
-  entries: z
-    .array(z.looseObject({ id: UuidSchema }))
-    .min(1)
-    .max(ENTRIES_MAX_BATCH),
-});
-export type EntriesBatchEnvelope = z.infer<typeof EntriesBatchEnvelopeSchema>;
-
-/**
- * Why an entry was refused. `invalid`: it fails `TennisEntrySchema`. `conflict`: the id is already
- * stored with different content. The iPad drops rejected entries from its outbox.
- */
-export const EntryRejectionCodeSchema = z.enum(["invalid", "conflict"]);
-export type EntryRejectionCode = z.infer<typeof EntryRejectionCodeSchema>;
-
-export const EntriesBatchResponseSchema = z.object({
-  /** Every ID now stored, new or already seen. The iPad removes these from its outbox. */
-  stored: z.array(UuidSchema),
-  /** Entries the cloud will never accept. The iPad removes these too. */
-  rejected: z.array(z.object({ id: UuidSchema, code: EntryRejectionCodeSchema })),
-});
-export type EntriesBatchResponse = z.infer<typeof EntriesBatchResponseSchema>;
-
-// ---------------------------------------------------------------------------------------------
 
 /** Every device API body schema, by name. Used for the JSON Schema export and the fixtures. */
 export const deviceApiSchemas = {
@@ -368,6 +245,4 @@ export const deviceApiSchemas = {
   "photo-command-request": PhotoCommandRequestSchema,
   "photo-command-response": PhotoCommandResponseSchema,
   "photo-status-response": PhotoStatusResponseSchema,
-  "entries-batch-request": EntriesBatchRequestSchema,
-  "entries-batch-response": EntriesBatchResponseSchema,
 } as const;
