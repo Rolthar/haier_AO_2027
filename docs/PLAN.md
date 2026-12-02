@@ -335,7 +335,7 @@ An email address is required: no address, no photo. The read-back matters: a mis
 
 ## 4. iPad tennis wrapper
 
-**What it is.** Neon Badger builds the tennis game in PlayCanvas. Our part is a PlayCanvas wrapper that hosts it on the web: a thin kiosk page that shows the game and resets for the next guest. It collects no data. There is no age question, form, email, postcode, consent, marketing opt-in, prize draw or entry, and nothing is stored on the iPad or sent to the cloud.
+**What it is.** Neon Badger builds the tennis game in PlayCanvas. Our part is a PlayCanvas wrapper that hosts it on the web: a thin kiosk page that shows the game and resets for the next guest. It collects no data. There is no age question, form, email, postcode, consent, marketing opt-in, prize draw or entry. The wrapper stores nothing on the iPad and sends nothing to the cloud, and the game gets only an anonymous session id.
 
 **Staffing:** a docent is at the bench. Guests just tap and play. The docent helps and uses the staff reset, and the idle timers are only a safety net.
 
@@ -361,7 +361,7 @@ See [tennis-wrapper/README.md](../tennis-wrapper/README.md) for both.
 4. A thank-you screen.
 5. A connectivity check, then a full page reload, ready for the next guest.
 
-**Game embedding.** The game loads in an iframe with `sandbox="allow-scripts allow-same-origin"`. There is no top-navigation, popup or alert permission. When the game is on another origin, that keeps it out of the wrapper page, so it cannot take a guest out of the kiosk, and its host must allow our domain in `frame-ancestors` and send no `X-Frame-Options`. When the game is a zip export on our own origin, the sandbox gives no isolation: the build can reach the wrapper page. That is accepted because the build is a static upload we review and the page holds no secrets and no guest data.
+**Game embedding.** The game loads in an iframe with `sandbox="allow-scripts allow-same-origin"`. There is no top-navigation, popup or alert permission. When the game is on another origin, that keeps it out of the wrapper page, so it cannot take a guest out of the kiosk, and its host must allow our domain in `frame-ancestors` and send no `X-Frame-Options`. When the game is a zip export on our own origin, the sandbox gives no isolation: the build can reach the wrapper page. That is accepted because the build is a static upload we review, the page holds no secrets and no guest data, and the admin runs on its own hostname, which does not serve the game.
 
 **`postMessage` contract v1** (Neon Badger to implement if they can; we supply a mock game page this week):
 
@@ -386,12 +386,12 @@ Timers cover everything else:
 - no `game:activity` for 60 s, once the game has sent one: "Still playing?" with a 10 s countdown, then the thank-you screen. Touches inside the iframe never reach the wrapper, so this check needs the game's help
 - a hard cap on game length (6 minutes, counted from ready)
 
-Staff reset is five taps within 3 s in the top-right corner. It reloads straight away without the connectivity check, so if the internet is down Safari may show its error page; relaunch the wrapper from the Home Screen icon.
+Staff reset is five taps within 3 s in the top-right corner. Like the reset after each game, it checks the internet before reloading.
 
 **Resilience.**
 
 - Nothing is saved, so a dropout loses no guest data. It only stops new games loading until the link returns.
-- **Before each reload, the wrapper checks that the internet is reachable.** If it is not, the wrapper removes the game and shows "Game back in a moment" rather than a Safari error page, then reloads once the link returns.
+- **Before each reload, the wrapper checks that the internet is reachable.** If it is not, the wrapper removes the game and shows "Game back in a moment" rather than a Safari error page, then reloads once the link returns. It also checks when a guest taps "Tap to play", because the attract screen can sit for hours, and a frame that fails to load still fires `load`.
 - The reload after each game also frees Safari's WebGL memory, so memory does not build up from guest to guest.
 
 **iPad set-up checklist:**

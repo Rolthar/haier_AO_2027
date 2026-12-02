@@ -286,7 +286,7 @@ Start-up behaviour: both Pis and the mini PC should boot straight into their app
 | Problem | What still works | What to do |
 |---|---|---|
 | 5G drops | Both games, and photos are still taken | Photos queue on the Pi and send later. New tennis games will not load: the bench iPads show "Game back in a moment" and reload when the link returns |
-| A bench iPad is frozen or blank | Everything else | Use the staff reset (five quick taps in the top-right corner). If it shows a Safari error page, open the game again from the Home Screen icon. If that fails, restart that iPad |
+| A bench iPad is frozen or blank | Everything else | Use the staff reset (five quick taps in the top-right corner). If that fails, restart that iPad |
 | Booth Wi-Fi drops | Nothing can be started from the iPads | Restart the router. Check it is not blocked inside the enclosure |
 | Precision Pi fails | Rally, photos, tennis game | Swap in the spare Pi with the spare SD card |
 | LED strip section dead | Rally, photos, tennis game | Swap the roll for the spare |
