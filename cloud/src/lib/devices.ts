@@ -8,14 +8,13 @@ import type { Db } from "./db.ts";
 import { isUniqueViolation } from "./db.ts";
 import { AppError } from "./errors.ts";
 
-export const DEVICE_KINDS = ["station", "photo"] as const;
+export const DEVICE_KINDS = ["photo"] as const;
 export type DeviceKind = (typeof DEVICE_KINDS)[number];
 
 export const DEVICE_SCOPES = ["heartbeat", "photos"] as const;
 export type DeviceScope = (typeof DEVICE_SCOPES)[number];
 
 export const DEFAULT_SCOPES: Record<DeviceKind, DeviceScope[]> = {
-  station: ["heartbeat"],
   photo: ["heartbeat", "photos"],
 };
 

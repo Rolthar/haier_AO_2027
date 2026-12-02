@@ -74,9 +74,6 @@ export default async function OverviewPage({
           />
         )}
         {ops && <Tile value={overview.flaggedPhotos} label='"Not your photo?" flags' />}
-        {overview.playsToday.map((p) => (
-          <Tile key={p.station} value={p.plays} label={`${p.station} plays`} />
-        ))}
       </div>
 
       <h2>Export (CSV)</h2>

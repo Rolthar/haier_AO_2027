@@ -76,7 +76,7 @@ How the pieces talk:
 - **Ambassador iPads** open a web page served by their station's own computer. Each station computer has a fixed address on the router, so the iPad always finds it.
 - **The photo iPad** opens a web page served by the photo Pi. It only sends the trigger; the Pi does the upload.
 - **The bench iPads** open the hosted tennis wrapper over the internet, like any website. They send nothing back.
-- **The game stations** send the cloud an anonymous health check with play counts and top scores, never names, whenever the link is up. The games never wait for it.
+- **The game stations** never use the internet and send nothing to the cloud, not even a health check. The ambassador at each station watches it on the ambassador iPad, which shows whether the game is connected.
 - **Cloud stack:** Vercel hosts the tennis wrapper and the photo service, Neon Postgres (Sydney) stores the photo records and email addresses, a private Vercel Blob store (Sydney) holds photos, and Resend sends the photo emails. The tennis game is Neon Badger's PlayCanvas build. Where it is hosted is still open (see [Open decisions](#open-decisions)). See [PLAN.md](PLAN.md).
 
 ## 1. Precision Game
@@ -261,7 +261,7 @@ sequenceDiagram
 - Each game has its own leaderboard, shown on that game's TV.
 - Each leaderboard is stored on that game's own computer, so it works without the internet. The two are not linked.
 - The ambassador types the player's display name on the iPad before starting the game, and that name is what appears on the leaderboard. It stays on that game's computer and nowhere else.
-- The game stations send the cloud play counts and top scores for monitoring, but never names.
+- Play counts stay on each game's computer too. Nothing about the games is sent to the cloud, and the admin shows no game play counts.
 - Names appear on a public screen with a brand's logo on it, so they need a profanity filter or ambassador approval.
 - The iPad tennis game has no leaderboard in this build.
 

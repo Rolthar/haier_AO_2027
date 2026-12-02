@@ -13,7 +13,7 @@ services set up through Vercel, all in Sydney, plus Resend for the photo emails:
 
 | Path | What |
 |---|---|
-| `/api/v1/device/*` | Device API for the stations and the Photo Pi (heartbeat, photos register/complete/commands/status). Bearer token per device |
+| `/api/v1/device/*` | Device API for the Photo Pi (heartbeat, photos register/complete/commands/status). Bearer token per device |
 | `/api/v1/health` | `200 {ok:true}`, no auth, no detail. The tennis kiosk's connectivity check before it reloads |
 | `PUT /api/v1/device/photos/<id>/upload` | Where the Pi uploads the photo: the signed URL register returns (HMAC, 2 hours) |
 | `/p/<token>` | Photo download page. On the download host (`DOWNLOAD_BASE_URL` with no path) it is served at `/<token>` |
@@ -57,9 +57,9 @@ build output don't make it recompile. That is also why `cloud/tsconfig.json` is 
 copy of the base options rather than extending `../tsconfig.base.json`. Import another workspace
 package from cloud? Add its folder to `turbopackAdditionalRoots` too.
 
-The seed prints fixed dev device tokens (`dev-token-photo-1`, `dev-token-precision-1`,
-`dev-token-rally-1`) for pointing the Photo Pi and the stations at a local cloud. The bench iPads
-are not devices: they have no token and call no device API.
+The seed prints a fixed dev device token (`dev-token-photo-1`) for pointing the Photo Pi at a
+local cloud. The Photo Pi is the only device. The game stations (Precision, Rally) never call the
+cloud, and the bench iPads have no token and call no device API.
 Nothing is ever sent to Resend outside production. The fake email provider logs only the
 idempotency key (never the address, the content or the link token); open
 http://localhost:3000/api/dev/email to read what it would have sent, links included, and
@@ -178,9 +178,9 @@ laptop with this repo checked out (`pnpm install` done), and step 9, in Resend.
    authenticator app (two-step sign in is required for every admin). Then Users: add the other
    admins with a starting password each (give it to them in person or by phone). Have everyone
    **sign in and set up two-step early**, well before the event (the plan says by 8 January).
-8. **Devices:** Admin > Devices > Add a device, for the Photo Pi and each station. The token is
-   shown once. The bench iPads need no device: their Home Screen URL is just
-   `https://play.<domain>/`.
+8. **Devices:** Admin > Devices > Add a device, for the Photo Pi. The token is shown once. The
+   game stations need no device: they never call the cloud. Nor do the bench iPads: their Home
+   Screen URL is just `https://play.<domain>/`.
 9. **Resend** (resend.com, an account for Haier or Rootech):
    - **Domain.** Domains > Add domain: a subdomain Haier controls, e.g. `photos.haier.com.au`
      or `mail.<domain>`. Add the DNS records Resend shows: the **SPF** (`TXT` on the `send`

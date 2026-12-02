@@ -1,7 +1,8 @@
 /**
  * Each data migration applies cleanly on top of a database used under the migrations before it,
  * and converts what it holds: email delivery on an SMS-era database, then no tennis data on a
- * database holding tennis entries and bench devices.
+ * database holding tennis entries and bench devices, then no station devices on a database holding
+ * station devices and their play counts.
  */
 import { copyFile, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -14,12 +15,14 @@ import { MIGRATIONS_DIR, migrate } from "../src/lib/migrate.ts";
 
 const EMAIL_MIGRATION = "20261204000000_email_delivery.sql";
 const NO_TENNIS_MIGRATION = "20261205000000_no_tennis_data.sql";
+const NO_STATION_MIGRATION = "20261206000000_no_station_devices.sql";
 
 let pg: PGlite;
 let server: PGLiteSocketServer;
 let sql: Sql;
 let smsDir: string;
 let emailDir: string;
+let tennisDir: string;
 
 /** A temporary copy of the migrations named before `first`, as the database was before it. */
 async function migrationsBefore(first: string): Promise<string> {
@@ -42,6 +45,7 @@ beforeAll(async () => {
   sql = createSql(`postgres://postgres@127.0.0.1:${address.port}/postgres`, { max: 2 });
   smsDir = await migrationsBefore(EMAIL_MIGRATION);
   emailDir = await migrationsBefore(NO_TENNIS_MIGRATION);
+  tennisDir = await migrationsBefore(NO_STATION_MIGRATION);
 });
 afterAll(async () => {
   await sql.end({ timeout: 1 });
@@ -49,6 +53,7 @@ afterAll(async () => {
   await pg.close();
   await rm(smsDir, { recursive: true, force: true });
   await rm(emailDir, { recursive: true, force: true });
+  await rm(tennisDir, { recursive: true, force: true });
 });
 
 describe("email delivery migration", () => {
@@ -184,7 +189,7 @@ describe("no tennis data migration", () => {
       values ('admin:x', 'device.create', 'device', ${bench?.id ?? ""})
     `;
 
-    expect(await migrate(sql)).toEqual([NO_TENNIS_MIGRATION]);
+    expect(await migrate(sql, tennisDir)).toEqual([NO_TENNIS_MIGRATION]);
 
     const [entries] = await sql`select to_regclass('entries') as name`;
     expect(entries?.name).toBeNull();
@@ -228,6 +233,56 @@ describe("no tennis data migration", () => {
     await expect(sql`update export_links set dataset = 'leads'`).rejects.toThrow(
       /export_links_dataset_check/,
     );
+
+    // Running it again does nothing.
+    expect(await migrate(sql, tennisDir)).toEqual([]);
+  });
+});
+
+describe("no station devices migration", () => {
+  it("deletes station devices and play counts, and keeps the Photo Pi and its photos", async () => {
+    // Runs on the database the tennis test left: rally-1 (a station) with play counts, and
+    // photo-1 with a photo and a queued email.
+    const [station] = await sql<{ id: string }[]>`
+      insert into devices (slug, kind, token_hash, scopes, last_seen_at, last_status)
+      values ('precision-1', 'station', 'hp', '{heartbeat}', now(), '{"kind":"station"}')
+      returning id
+    `;
+    await sql`
+      insert into play_stats (device_id, day, station, plays, top_scores)
+      values (${station?.id ?? ""}, '2027-01-20', 'precision', 12, '[1.8, 2.4]')
+    `;
+    await sql`
+      insert into audit_log (actor, action, target_type, target_id)
+      values ('admin:x', 'device.create', 'device', ${station?.id ?? ""})
+    `;
+
+    expect(await migrate(sql)).toEqual([NO_STATION_MIGRATION]);
+
+    const [playStats] = await sql`select to_regclass('play_stats') as name`;
+    expect(playStats?.name).toBeNull();
+    const devices = await sql`select slug, kind, scopes from devices order by slug`;
+    expect(devices.map((d) => ({ ...d }))).toEqual([
+      { slug: "photo-1", kind: "photo", scopes: ["photos"] },
+    ]);
+    const photos = await sql`
+      select p.email, p.status, d.slug from photos p join devices d on d.id = p.device_id
+      order by p.id
+    `;
+    expect(photos.map((p) => ({ ...p }))).toEqual([
+      { email: null, status: "uploaded", slug: "photo-1" },
+      { email: "guest@example.com", status: "uploaded", slug: "photo-1" },
+    ]);
+    const [queued] =
+      await sql`select status, to_address from messages where idempotency_key = 'guest'`;
+    expect({ ...queued }).toEqual({ status: "queued", to_address: "guest@example.com" });
+    const [audit] = await sql`select count(*)::int as n from audit_log`;
+    expect(audit?.n).toBe(2);
+
+    // The new rule holds.
+    await expect(
+      sql`insert into devices (slug, kind, token_hash, scopes) values ('s', 'station', 'x', '{}')`,
+    ).rejects.toThrow(/devices_kind_check/);
 
     // Running it again does nothing.
     expect(await migrate(sql)).toEqual([]);

@@ -130,9 +130,6 @@ async function countsDataset(db: Db) {
       select to_char(bounced_at at time zone ${tz}, 'YYYY-MM-DD'), 'photo', 'emails_bounced',
         count(*)::int
       from messages where bounced_at is not null group by 1
-      union all
-      select to_char(day, 'YYYY-MM-DD'), station, 'plays', sum(plays)::int
-      from play_stats group by 1, 2
     ) counts
     order by day, activation, metric
   `;

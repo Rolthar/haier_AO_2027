@@ -19,7 +19,6 @@ export interface Overview {
   oldestQueuedAgeS: number | null;
   emailPaused: boolean;
   emailDailyCap: number;
-  playsToday: { station: string; plays: number }[];
   flaggedPhotos: number;
 }
 
@@ -57,11 +56,6 @@ export async function getOverview(ctx: AppContext): Promise<Overview> {
       min(created_at) filter (where status = 'queued') as oldest
     from messages
   `;
-  const plays = await ctx.sql<{ station: string; plays: number }[]>`
-    select station, sum(plays)::int as plays from play_stats
-    where day = (${now}::timestamptz at time zone ${tz})::date
-    group by station order by station
-  `;
   const sent = await sentToday(ctx);
   return {
     photosToday: photos?.total ?? 0,
@@ -77,7 +71,6 @@ export async function getOverview(ctx: AppContext): Promise<Overview> {
       : null,
     emailPaused: sent >= ctx.config.emailDailyCap,
     emailDailyCap: ctx.config.emailDailyCap,
-    playsToday: [...plays],
   };
 }
 
@@ -214,10 +207,6 @@ function statusSummary(status: Record<string, unknown> | null): string {
     add("queue", status.queueDepth);
     add("oldest s", status.oldestPendingAgeS);
     add("camera", status.cameraOk === false ? "FAULT" : "ok");
-  }
-  if (status.kind === "station") {
-    const stats = status.stats as { plays?: number } | undefined;
-    add("plays", stats?.plays);
   }
   add("disk MB", status.diskFreeMb);
   add("temp C", status.cpuTempC);

@@ -3,7 +3,7 @@
 The software architecture for the Haier Performance Lab (Australian Open 2027): the cloud app, the photo queue with email delivery, the two game stations, the photo station, the bench iPad wrapper for the tennis game, and the admin and data export.
 
 - Hardware and wiring: [HARDWARE.md](HARDWARE.md). Guest experience: [ACTIVATIONS.md](ACTIVATIONS.md).
-- Status: written 29 November 2026; photo delivery changed from SMS to email on 30 November 2026; on 2 December 2026 the photo moment became the only activation that collects guest information, and the tennis game became a PlayCanvas game in a wrapper that collects nothing ([why](#changes-to-the-agreed-design)). The code is in this repo, in the folders listed under [Monorepo](#monorepo) and in the [README](../README.md).
+- Status: written 29 November 2026; photo delivery changed from SMS to email on 30 November 2026; on 2 December 2026 the photo moment became the only activation that collects guest information, the tennis game became a PlayCanvas game in a wrapper that collects nothing, and the game stations stopped talking to the cloud ([why](#changes-to-the-agreed-design)). The code is in this repo, in the folders listed under [Monorepo](#monorepo) and in the [README](../README.md).
 - How it was made: five research agents each proposed one area ([research/](planning/research/)). A panel of four reviewers then critiqued the whole proposal: live-event reliability, Australian privacy, delivery, and security ([panel/](planning/panel/)). This document is the reconciled result. Where the reviewers disagreed, the decision and the reason are listed in [How disagreements were settled](#how-disagreements-were-settled).
 - Guiding rule: **as simple as possible**. The research proposals added up to about 120 developer-days of work, and about 70 are available before bump-in. Everything here is sized to fit.
 
@@ -38,14 +38,14 @@ The software architecture for the Haier Performance Lab (Australian Open 2027): 
 | Photo queue | A plain Postgres outbox table. Sent straight away after upload, and swept by a per-minute Vercel cron. No separate queue service |
 | Email | Resend, from a verified sending domain chosen by Haier and Taboo (SPF, DKIM, DMARC). Ops alerts go by email too. No SMS and no ClickSend |
 | Photo delivery | One email with the framed photo attached and a link to a branded download page. An email address is required. No QR code, no SMS |
-| Game stations | One generic station server (Node 24 LTS, Fastify, `better-sqlite3`, zod) per game station. It owns players, sessions and the leaderboard, and serves the docent's iPad page. Each game is a separate program that **polls** it over three local HTTP calls |
+| Game stations | One generic station server (Node 24 LTS, Fastify, `better-sqlite3`, zod) per game station. It owns players, sessions and the leaderboard, and serves the docent's iPad page. Each game is a separate program that **polls** it over three local HTTP calls. Entirely local: a game station never uses the internet |
 | Docent and TV pages | One React + Vite docent page, served by each station server. Precision's TV is a web page served by its game program; Rally's TV is Unity |
 | Precision LEDs | The Pi sends a single `LAUNCH` command; the Plasma animates the light on its own clock; the Pi judges the hit. Firmware in MicroPython first, with C as the fallback |
 | Rally | Unity polls the station server on the same PC. Unity shows attract mode, the game and the leaderboard |
 | Photo station | One Python process (FastAPI + Picamera2). Its iPad page is built from the shared React code |
 | Tennis wrapper | A route in the Next.js app that hosts Neon Badger's PlayCanvas game in a sandboxed iframe and does a full reload after each game. It collects no data. A small `postMessage` contract, which the wrapper can also do without |
 | Station security | The password-protected booth Wi-Fi only. No logins on the station pages |
-| Device → cloud | One API under `/api/v1/device/*`, with a bearer token per device, for the two game stations and the Photo Pi. The bench iPads call no device API |
+| Device → cloud | One API under `/api/v1/device/*`, with a bearer token, for the Photo Pi only. The game stations and the bench iPads call no device API |
 | Admin | Better Auth inside the app (data in Neon): email, password and an authenticator code (required for every admin, asked at every sign-in), no public sign-up, three roles, CSV export. Haier sees counts only |
 | Staffing | A docent runs every activation, including the tennis bench. "Ambassador" in this plan and in the code means the docent |
 | Children | Only the photo moment takes contact details, and it asks "Are you 18 or over?". Nobody under 18 gives contact details |
@@ -62,9 +62,14 @@ These change HARDWARE.md and ACTIVATIONS.md. Send them to the hardware owner and
 4. **One age and consent policy** for the booth ([see below](#age-consent-and-data-policy)). Since 2 December the age question and consent exist at the photo moment only, because no other activation collects contact details.
 5. **The photo is uploaded at web size only, with the frame added.** The 12 MP original is never uploaded and is not used for marketing.
 6. **Only the photo moment sends or stores guest information.** Decided by the product owner on 2 December 2026. Its behaviour does not change.
-   - **Precision and Rally are local-only leaderboards.** A display name lives on the station's own machine and nowhere else. The stations' heartbeat to the cloud stays, because it is device monitoring: health, play counts and top scores, with no names.
+   - **Precision and Rally are local-only leaderboards.** A display name lives on the station's own machine and nowhere else.
    - **The bench tennis game collects nothing.** No age question, form, email, postcode, consent, marketing opt-in, prize draw or entries. Neon Badger builds the game in PlayCanvas, not Unity WebGL. Our part is a thin wrapper that hosts it on the web and resets it for the next guest ([details](#4-ipad-tennis-wrapper)).
    - This removes the tennis entries and their consent texts, the admin Leads screen and the leads and prize draw exports. The bench iPads no longer have a device token or send a heartbeat.
+7. **The game stations never use the internet.** Decided by the product owner on 2 December 2026, replacing the station heartbeat that change 6 had kept. Precision and Rally each have their own local server, leaderboard page and docent iPad page, and nothing goes to the cloud.
+   - No heartbeat, no device token and no device API call from either station. They are not on the admin Devices screen, and admin shows no game play counts.
+   - Play counts live only in each station's local SQLite. Monitoring a game station is the docent at the station, who sees the game and its devices on the docent page.
+   - The photo moment is unchanged: its Pi still syncs photos to the cloud for email and still sends its heartbeat. The bench iPads stay cloud-hosted web pages that collect nothing.
+   - This removes the station device kind, the cloud's play counts table, the game play tiles on the admin Overview and the game rows of the counts export.
 
 **Hardware additions (all cheap)**
 
@@ -99,8 +104,6 @@ flowchart LR
     RS["Resend email<br/>(no Australian region)"]
     Inbox["Guest's inbox"]
     NB["Neon Badger PlayCanvas game<br/>(hosting to be agreed)"]
-    PrecPi -- "heartbeat, play counts, no names" --> Router
-    RallyPC -- "heartbeat, play counts, no names" --> Router
     PhotoPi -- "photo upload, heartbeat" --> Router
     Bench -- "load wrapper and game" --> Router
     Router == 5G ==> Next
@@ -115,9 +118,9 @@ What runs where:
 
 | Device | Runs | Needs internet |
 |---|---|---|
-| Precision Pi | Station server, TV page (Chromium kiosk), button reader, Plasma serial link | No (heartbeat only) |
+| Precision Pi | Station server, TV page (Chromium kiosk), button reader, Plasma serial link | No |
 | Plasma 2350 | LED firmware: animation, current cap, watchdog | No |
-| Rally mini PC | Station server (Windows service), Unity game, watchdog script | No (heartbeat only) |
+| Rally mini PC | Station server (Windows service), Unity game, watchdog script | No |
 | Photo Pi | Python photo service: camera, preview, frame, upload queue, iPad page | Yes, to deliver photos |
 | Ambassador and photo iPads | The station's page, saved to the Home Screen, locked with Guided Access | No |
 | Bench iPads | The `/play` wrapper and the PlayCanvas tennis game. Nothing is saved | Yes |
@@ -178,7 +181,7 @@ One generic station server, identical at both game stations. It owns players, se
 - **Restarts:** if the station server restarts mid-game, it restores the game in progress. If a game program restarts, it picks the session up again on its next poll.
 - **No walk-up mode.** A docent runs every station.
 - **Storage:** SQLite in WAL mode, `synchronous=FULL`, a nightly backup on the device. The leaderboard has "today" (from 5 am Melbourne time, so late night sessions count as the same day) and "event" views (from a settable event start date).
-- **Cloud link:** a heartbeat every 60 s with health and the day's play counts and top scores. It carries no names or any other guest data: it is device monitoring only. Display names never leave the station. The game never waits on the cloud.
+- **No cloud link.** The station server never talks to the cloud: no heartbeat, no device token, and no names, scores or play counts leave the machine. Play counts live only in the station's SQLite. The docent at the station does the monitoring, from the docent page.
 
 ### Device → cloud API
 
@@ -186,7 +189,7 @@ One API, one scheme: `Authorization: Bearer <device token>`, one token per devic
 
 | Endpoint | Caller |
 |---|---|
-| `POST /api/v1/device/heartbeat` | Precision, Rally and the Photo Pi |
+| `POST /api/v1/device/heartbeat` | Photo Pi |
 | `POST /api/v1/device/photos` (register, get a signed upload URL) | Photo Pi |
 | `PUT /api/v1/device/photos/{id}/upload` (the signed upload URL, which carries its own signature instead of the device token) | Photo Pi |
 | `POST /api/v1/device/photos/{id}/complete` | Photo Pi |
@@ -197,19 +200,18 @@ One API, one scheme: `Authorization: Bearer <device token>`, one token per devic
 | `POST /api/webhooks/resend` | Resend delivery, bounce and complaint events (Svix-signed) |
 | `GET /api/cron/*` | Vercel Cron (with `CRON_SECRET`) |
 
-No database or storage key is ever stored on a booth device. Device tokens are set when each device is set up, never baked into the SD card image. The bench iPads have no device token and call none of these endpoints.
+No database or storage key is ever stored on a booth device. The Photo Pi's device token is set when it is set up, never baked into the SD card image. The game stations and the bench iPads have no device token and call none of these endpoints.
 
 ### Data model (Neon Postgres)
 
 | Table | Key columns |
 |---|---|
-| `devices` | id, slug, kind (`station` or `photo`), token_hash, scopes, revoked_at, last_seen_at, last_status (jsonb) |
+| `devices` | id, slug, kind (`photo`, the only kind), token_hash, scopes, revoked_at, last_seen_at, last_status (jsonb) |
 | `consent_texts` | id, activation (photo only), purpose (delivery), version, sha256, body |
 | `photos` | id (from the Pi), device_id, captured_at, email, adult_confirmed, minor_in_photo, consent_version, consent_text_id, storage_path, sha256, status, delete_after, flagged_at, deleted_at |
 | `download_links` | id, photo_id, token_hash (unique), expires_at, revoked_at, open_count |
 | `messages` (email outbox) | id, idempotency_key (unique), photo_id, to_address, body, status, attempts, next_attempt_at, locked_until, provider_message_id, sent_at, delivered_at, bounced_at, last_error |
 | `photo_commands` | idempotency_key, photo_id, type (`fix_email` or `resend`), actor: Fix email and Resend, from the Pi or admin |
-| `play_stats` | device_id, day, station, plays, top scores without names (from heartbeats) |
 | `export_links` | One-time CSV export links, dataset `counts` or `delivery` |
 | `ops_alerts` | The ops alerts shown in admin and emailed to `OPS_ALERT_EMAIL` |
 | `admin_users`, `audit_log` (insert-only), and Better Auth's `auth_*` tables | |
@@ -455,7 +457,7 @@ The email is factual only and identifies Haier as the sender. It has no marketin
 
   | Role | Who | Sees |
   |---|---|---|
-  | `client` | Haier | Counts only: photos taken and uploaded, emails sent and delivered, and game plays from the stations' heartbeats. Live count tiles, and export of the counts |
+  | `client` | Haier | Counts only: photos taken and uploaded, emails sent and delivered. Live count tiles, and export of the counts. Game play counts stay on each station |
   | `ops` | Rootech on site | Above, plus bounced, failed and queued emails and "Not your photo?" flags, the photo queue with masked addresses (`k•••@gmail.com`), search by a guest's full email address (results masked, and audited), email status, resend and fix email, device health, ops alerts, the email delivery export |
   | `admin` | Rootech lead | Above, plus deleting a photo, users, device tokens, and the audit log |
 
@@ -463,10 +465,10 @@ The email is factual only and identifies Haier as the sender. It has no marketin
 - **Screens** (refresh every 15 s):
   - Overview, for every role: today's counts. `ops` also sees outbox health, ops alerts and the "5G link down" banner.
   - Photos and email (`ops`).
-  - Devices (`ops`): the two game stations and the Photo Pi, green, amber or red from heartbeats, plus queue depth.
+  - Devices (`ops`): the Photo Pi, green, amber or red from its heartbeat, plus queue depth. The game stations are not on it.
   - Users and Audit log (`admin`).
 - **Export:** CSV (opens in Excel).
-  - Datasets: counts by day and activation (`client`); email delivery summary (`ops`).
+  - Datasets: photo and email counts by day (`client`); email delivery summary (`ops`).
   - Every field is escaped so a spreadsheet can't run a formula.
   - Each export is logged and downloaded through a one-time link.
   - The final handover is the counts export, sent to one named Haier person, followed by deletion on the agreed date. It holds no guest contact details.
@@ -517,7 +519,6 @@ The app refuses to run in production if its database is not in `ap-southeast-2`.
 - **Vercel's edge network and logs.** Requests pass through Vercel's global edge (encrypted in transit). Runtime logs may be stored outside Sydney, so personal data is kept out of logs.
 - **CSV exports** sit on the downloader's computer. The final handover goes to one named Haier person.
 - **The tennis game** receives no guest data from the wrapper, only an anonymous session id. Whoever hosts it (PlayCanvas, Neon Badger or our own app) still sees ordinary web request data: the booth router's IP address, the browser's user agent and our wrapper's origin. What PlayCanvas's hosting logs or measures has not been checked; ask before choosing it.
-- **The game stations' heartbeats** carry health, play counts and top scores, never names.
 
 **Pre-event security checklist:**
 
@@ -531,11 +532,12 @@ The app refuses to run in production if its database is not in `ap-southeast-2`.
 
 ## Monitoring and on-site operations
 
-- **Heartbeats** every 60 s from both Pis and the mini PC. When every device goes stale at once, admin shows one "5G link down" banner instead of many alerts.
+- **Heartbeat** every 60 s from the Photo Pi. When it has been silent for over 10 minutes, admin shows a "5G link down" banner.
+- **Game stations** never use the internet, so they are not on the admin Devices screen. The docent at each station watches it: the docent page shows whether the game, and at Precision the button and LED controller, are connected. Play counts are on the station only, in its SQLite and its nightly backup.
 - **Bench iPads** send no heartbeat, so they are not on the admin Devices screen. The docent at the bench notices a dead iPad by looking at it: "Game back in a moment" means the game or the internet is down and the iPad will recover by itself; a frozen or blank screen needs the five-tap staff reset, then a restart of that iPad if the reset does not help. The bench runbook card says so, and the daily open includes a test game on each bench iPad.
 - **External uptime monitor** (for example Healthchecks.io or Better Stack), so ops still hear about it when Vercel or the booth is down. It is pinged by the cron sweeper and the Photo Pi.
 - **Booth status page** on the photo Pi, at `photo.lab:8080/status`. It checks every station over the Wi-Fi, so staff can open it on any iPad even with no internet.
-- **Remote access:** Tailscale on both Pis and the mini PC, Teltonika RMS for the router and its SIM data balance.
+- **Remote access:** Tailscale on both Pis and the mini PC, Teltonika RMS for the router and its SIM data balance. Tailscale is only Rootech's way in for deploys and support; the station software itself never uses the internet.
 - **Laminated runbook cards per station**, in ambassador language: the symptom, the one thing to do, and who to call.
 - **Daily open:** router first and wait for 5G; check the status page is all green; test-play each station and each bench iPad; send a test photo to a staff email address; check Guided Access is on.
 - **Daily close:** photo queue at zero; leaderboard backup checked; iPads on charge.
@@ -587,7 +589,8 @@ There is no slack, so the feature freeze is firm.
 | QR code on the photo iPad | Cut | Client decision: one delivery channel only |
 | Uploading the 12 MP original | Cut | Privacy, and no agreed use |
 | 3-shot burst and pick | Deferred | One shot plus retake is faster at peak |
-| Live sync of leaderboard names to the cloud | Cut | Heartbeats carry counts and top scores without names |
+| Live sync of leaderboard names to the cloud | Cut | Leaderboards are local only |
+| Game station heartbeat, device tokens and play counts in admin | Cut on 2 Dec | Product owner decision: the game stations never use the internet |
 | Tennis data capture: age question, form, entries, marketing opt-in, prize draw, and the admin Leads screen | Cut on 2 Dec | Product owner decision: only the photo moment collects guest information |
 | Service worker / offline wrapper shell | Cut | The game can't load offline anyway. The pre-reload connectivity check covers it |
 | Wrapper device tokens, heartbeat, pairing flow, remote commands, analytics funnel | Cut | The wrapper saves and sends nothing, so it needs no identity |
@@ -650,7 +653,7 @@ There is no slack, so the feature freeze is firm.
 | Security on the station pages | Security reviewer: separate networks, pairing, staff PIN | **Client decision:** the password-protected Wi-Fi is enough. Kept: email sending limits, phone login off |
 | Admin MFA | Delivery: none, to avoid support calls. Security and privacy: required | **Required** for every admin, at every sign-in ("trust this device" is refused on the server). It is built into Better Auth and the admin holds children's photo data. Users are set up before 8 Jan |
 | What Haier sees in admin | Cloud research: everything. Privacy: counts only. Security: counts plus opted-in leads | Counts only. No activation collects leads (see [change 6](#changes-to-the-agreed-design)). Never photos or email addresses |
-| Cloud sync of leaderboards | Cloud research: sync everything. Delivery: cut it. Privacy: no names | Counts and top scores without names, carried in the heartbeat. No extra pipeline |
+| Cloud sync of leaderboards | Cloud research: sync everything. Delivery: cut it. Privacy: no names | Nothing is synced. Counts and top scores without names went in a heartbeat until 2 Dec, when the product owner cut every cloud link from the game stations (see [change 7](#changes-to-the-agreed-design)) |
 | Plasma firmware | Precision research: C. Delivery: MicroPython. Reliability: arduino-pico | MicroPython with the same commands, time-boxed to 11 Dec, then C if it looks steppy |
 | Read-only root filesystem | Delivery: skip it. Reliability: mandatory | Turned on at code freeze (8 Jan), so it doesn't slow development |
 | SQLite driver, UI framework, port | Research reports differed | `better-sqlite3`, React, port 8080 everywhere |

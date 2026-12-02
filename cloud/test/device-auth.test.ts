@@ -57,7 +57,7 @@ describe("device auth", () => {
   });
 
   it("stores only a hash of the token", async () => {
-    const device = await makeDevice(db.sql, "station");
+    const device = await makeDevice(db.sql, "photo");
     const rows = await db.sql`select token_hash from devices where id = ${device.id}`;
     expect(rows[0]?.token_hash).toMatch(/^[0-9a-f]{64}$/);
     expect(rows[0]?.token_hash).not.toContain(device.token);
@@ -70,11 +70,16 @@ describe("device auth", () => {
   });
 
   it("enforces scopes", async () => {
-    const station = await makeDevice(db.sql, "station");
+    const device = await createDevice(db.sql, {
+      slug: "heartbeat-only",
+      kind: "photo",
+      scopes: ["heartbeat"],
+      actor: "test",
+    });
     await expect(
-      authenticateDevice(db.sql, `Bearer ${station.token}`, "heartbeat"),
+      authenticateDevice(db.sql, `Bearer ${device.token}`, "heartbeat"),
     ).resolves.toBeTruthy();
-    await expectCode(authenticateDevice(db.sql, `Bearer ${station.token}`, "photos"), "forbidden");
+    await expectCode(authenticateDevice(db.sql, `Bearer ${device.token}`, "photos"), "forbidden");
   });
 
   it("rejects a revoked device, and a rotated token replaces the old one", async () => {
@@ -94,27 +99,29 @@ describe("device auth", () => {
     });
   });
 
-  it("refuses the retired bench kind", async () => {
-    await expectCode(
-      createDevice(db.sql, { slug: "bench-1", kind: "bench" as DeviceKind, actor: "test" }),
-      "bad_request",
-    );
+  it("refuses the retired bench and station kinds", async () => {
+    for (const kind of ["bench", "station"]) {
+      await expectCode(
+        createDevice(db.sql, { slug: `${kind}-1`, kind: kind as DeviceKind, actor: "test" }),
+        "bad_request",
+      );
+    }
   });
 
   it("refuses a duplicate slug and a bad slug", async () => {
-    await createDevice(db.sql, { slug: "dup-slug", kind: "station", actor: "test" });
+    await createDevice(db.sql, { slug: "dup-slug", kind: "photo", actor: "test" });
     await expectCode(
-      createDevice(db.sql, { slug: "dup-slug", kind: "station", actor: "test" }),
+      createDevice(db.sql, { slug: "dup-slug", kind: "photo", actor: "test" }),
       "conflict",
     );
     await expectCode(
-      createDevice(db.sql, { slug: "Bad Slug", kind: "station", actor: "test" }),
+      createDevice(db.sql, { slug: "Bad Slug", kind: "photo", actor: "test" }),
       "bad_request",
     );
   });
 
   it("writes device changes to the audit log", async () => {
-    const device = await makeDevice(db.sql, "station");
+    const device = await makeDevice(db.sql, "photo");
     const rows = await db.sql`
       select action from audit_log where target_id = ${device.id} order by id
     `;
@@ -123,41 +130,24 @@ describe("device auth", () => {
 });
 
 describe("heartbeat", () => {
-  it("records last seen and play stats, and repeats safely", async () => {
-    const device = await makeDevice(db.sql, "station");
+  it("records last seen and the status, and repeats safely", async () => {
+    const device = await makeDevice(db.sql, "photo");
     const body = {
-      kind: "station" as const,
-      station: "precision" as const,
+      kind: "photo" as const,
       sentAt: "2027-01-20T01:00:00.000Z",
       appVersion: "1.0.0",
       uptimeS: 100,
-      stats: { day: "2027-01-20", plays: 12, topScores: [3, 5, 9] },
+      cameraOk: true,
+      lastCaptureAt: null,
+      queueDepth: 2,
+      oldestPendingAgeS: 45,
     };
     const response = await recordHeartbeat(ctx, device, body);
     expect(response).toMatchObject({ ok: true, commands: [] });
     await recordHeartbeat(ctx, device, body);
-    const stats =
-      await db.sql`select plays, top_scores from play_stats where device_id = ${device.id}`;
-    expect(stats).toHaveLength(1);
-    expect(stats[0]).toMatchObject({ plays: 12, top_scores: [3, 5, 9] });
-    const [row] = await db.sql`select last_seen_at from devices where id = ${device.id}`;
+    const [row] =
+      await db.sql`select last_seen_at, last_status from devices where id = ${device.id}`;
     expect(row?.last_seen_at).toEqual(ctx.now());
-  });
-
-  it("refuses a heartbeat of another device kind", async () => {
-    const device = await makeDevice(db.sql, "station");
-    await expectCode(
-      recordHeartbeat(ctx, device, {
-        kind: "photo",
-        sentAt: "2027-01-20T01:00:00.000Z",
-        appVersion: "1",
-        uptimeS: 1,
-        cameraOk: true,
-        lastCaptureAt: null,
-        queueDepth: 0,
-        oldestPendingAgeS: null,
-      }),
-      "forbidden",
-    );
+    expect(row?.last_status).toMatchObject({ kind: "photo", queueDepth: 2 });
   });
 });

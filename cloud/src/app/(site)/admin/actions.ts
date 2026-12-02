@@ -20,13 +20,7 @@ import { actorOf, isAdminRole } from "@/lib/admin/roles.ts";
 import { requireAdminOrThrow } from "@/lib/admin/session.ts";
 import { adminAuthConfigured } from "@/lib/config.ts";
 import { getAppContext } from "@/lib/context.ts";
-import {
-  createDevice,
-  DEVICE_KINDS,
-  type DeviceKind,
-  revokeDevice,
-  rotateDeviceToken,
-} from "@/lib/devices.ts";
+import { createDevice, revokeDevice, rotateDeviceToken } from "@/lib/devices.ts";
 import { purgeInBackground } from "@/lib/download.ts";
 import { dispatchInBackground } from "@/lib/email/outbox.ts";
 import { AppError } from "@/lib/errors.ts";
@@ -155,13 +149,9 @@ export async function deletePhoto(form: FormData): Promise<void> {
 export async function createDeviceAction(_prev: ActionState, form: FormData): Promise<ActionState> {
   try {
     const session = await requireAdminOrThrow("admin");
-    const kind = text(form, "kind");
-    if (!(DEVICE_KINDS as readonly string[]).includes(kind)) {
-      return { ok: false, message: "Choose a device kind" };
-    }
     const created = await createDevice(getAppContext().sql, {
       slug: text(form, "slug").toLowerCase(),
-      kind: kind as DeviceKind,
+      kind: "photo",
       label: text(form, "label") || null,
       actor: actorOf(session),
     });
