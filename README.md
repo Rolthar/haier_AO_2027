@@ -1,6 +1,6 @@
 # Haier Performance Lab, Australian Open 2027
 
-Software for the Haier Performance Lab booth: two game stations (Precision and Rally), the photo moment that emails each guest their photo (attached, plus a download link), the bench iPad wrapper that hosts the PlayCanvas tennis game, and the cloud app with admin and data export. Only the photo moment sends or stores guest information in the cloud, and the game stations never use the internet: each keeps its leaderboard and play counts on its own machine.
+Software for the Haier Performance Lab booth: two game stations (Precision and Rally), the photo moment that emails each guest their photo (attached, plus a download link), the bench iPad wrapper that hosts the PlayCanvas tennis game, and the cloud app with admin and data export. Only the photo moment sends or stores guest information in the cloud, and the game stations never talk to the cloud: each keeps its leaderboard and play counts on its own machine.
 
 The plan is in [docs/PLAN.md](docs/PLAN.md). The architecture diagrams in [docs/ARCHITECTURE.pdf](docs/ARCHITECTURE.pdf) predate the switch from SMS to email (30 November 2026) and the 2 December 2026 changes that left the photo moment as the only activation collecting guest data and cut the game stations off from the cloud, so they still show SMS delivery, a tennis lead form with entries and a heartbeat from the game stations; where they differ, PLAN.md is current. The guest experience is in [docs/ACTIVATIONS.md](docs/ACTIVATIONS.md) and the hardware in [docs/HARDWARE.md](docs/HARDWARE.md).
 

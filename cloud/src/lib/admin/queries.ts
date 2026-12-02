@@ -184,10 +184,10 @@ export function deviceHealth(lastSeenAt: Date | null, now: Date): Health {
   return "red";
 }
 
+/** A Photo Pi: since 2 Dec 2026 the only kind of device. */
 export interface DeviceRow {
   id: string;
   slug: string;
-  kind: string;
   label: string | null;
   scopes: string[];
   revoked: boolean;
@@ -203,11 +203,9 @@ function statusSummary(status: Record<string, unknown> | null): string {
     if (value !== undefined && value !== null) parts.push(`${label} ${String(value)}`);
   };
   add("v", status.appVersion);
-  if (status.kind === "photo") {
-    add("queue", status.queueDepth);
-    add("oldest s", status.oldestPendingAgeS);
-    add("camera", status.cameraOk === false ? "FAULT" : "ok");
-  }
+  add("queue", status.queueDepth);
+  add("oldest s", status.oldestPendingAgeS);
+  add("camera", status.cameraOk === false ? "FAULT" : "ok");
   add("disk MB", status.diskFreeMb);
   add("temp C", status.cpuTempC);
   if (typeof status.lastError === "string") parts.push(`error: ${status.lastError}`);
@@ -220,7 +218,6 @@ export async function listDevices(ctx: AppContext): Promise<DeviceRow[]> {
     {
       id: string;
       slug: string;
-      kind: string;
       label: string | null;
       scopes: string[];
       revoked_at: Date | null;
@@ -228,13 +225,12 @@ export async function listDevices(ctx: AppContext): Promise<DeviceRow[]> {
       last_status: Record<string, unknown> | null;
     }[]
   >`
-    select id, slug, kind, label, scopes, revoked_at, last_seen_at, last_status
-    from devices order by kind, slug
+    select id, slug, label, scopes, revoked_at, last_seen_at, last_status
+    from devices order by slug
   `;
   return rows.map((r) => ({
     id: r.id,
     slug: r.slug,
-    kind: r.kind,
     label: r.label,
     scopes: r.scopes,
     revoked: r.revoked_at !== null,
@@ -244,7 +240,11 @@ export async function listDevices(ctx: AppContext): Promise<DeviceRow[]> {
   }));
 }
 
-/** True when every live device that has ever reported is stale: probably the booth's 5G. */
+/**
+ * True when every live device that has ever reported is stale. The Photo Pi is the only device
+ * (the game stations never call the cloud), so this cannot tell the booth's 5G link going down
+ * from the Pi itself being off: the banner names both.
+ */
 export function allDevicesStale(devices: DeviceRow[]): boolean {
   const live = devices.filter((d) => !d.revoked && d.lastSeenAt !== null);
   return live.length > 0 && live.every((d) => d.health === "red");

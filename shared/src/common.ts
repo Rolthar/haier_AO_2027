@@ -33,10 +33,6 @@ export function newUuid(): string {
 export const IsoDateTimeSchema = z.iso.datetime({ offset: true });
 export type IsoDateTime = z.infer<typeof IsoDateTimeSchema>;
 
-/** A leaderboard day key, `YYYY-MM-DD`, as produced by `todayKey`. */
-export const DayKeySchema = z.iso.date();
-export type DayKey = z.infer<typeof DayKeySchema>;
-
 /** The two game stations. */
 export const StationIdSchema = z.enum(["precision", "rally"]);
 export type StationId = z.infer<typeof StationIdSchema>;

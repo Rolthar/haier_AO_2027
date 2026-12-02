@@ -32,7 +32,7 @@ export default async function OverviewPage({
   ]);
   const { denied } = await searchParams;
   const exportOptions: ExportOption[] = [
-    { value: "counts", label: "Counts by day and activation" },
+    { value: "counts", label: "Photo and email counts by day" },
     ...(hasRole(session.role, EXPORT_MIN_ROLE.delivery)
       ? [{ value: "delivery", label: "Email delivery summary" }]
       : []),
@@ -44,7 +44,8 @@ export default async function OverviewPage({
       {denied && <div className="banner alert">Your role cannot open that screen.</div>}
       {ops && allDevicesStale(devices) && (
         <div className="banner alert">
-          5G link down? No device has reported for over 10 minutes.
+          No heartbeat from the Photo Pi for over 10 minutes: the booth's 5G link is down, or the Pi
+          is off.
         </div>
       )}
       {alerts.map((a) => (

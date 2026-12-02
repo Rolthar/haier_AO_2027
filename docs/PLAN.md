@@ -38,7 +38,7 @@ The software architecture for the Haier Performance Lab (Australian Open 2027): 
 | Photo queue | A plain Postgres outbox table. Sent straight away after upload, and swept by a per-minute Vercel cron. No separate queue service |
 | Email | Resend, from a verified sending domain chosen by Haier and Taboo (SPF, DKIM, DMARC). Ops alerts go by email too. No SMS and no ClickSend |
 | Photo delivery | One email with the framed photo attached and a link to a branded download page. An email address is required. No QR code, no SMS |
-| Game stations | One generic station server (Node 24 LTS, Fastify, `better-sqlite3`, zod) per game station. It owns players, sessions and the leaderboard, and serves the docent's iPad page. Each game is a separate program that **polls** it over three local HTTP calls. Entirely local: a game station never uses the internet |
+| Game stations | One generic station server (Node 24 LTS, Fastify, `better-sqlite3`, zod) per game station. It owns players, sessions and the leaderboard, and serves the docent's iPad page. Each game is a separate program that **polls** it over three local HTTP calls. Entirely local: a game station never talks to the cloud |
 | Docent and TV pages | One React + Vite docent page, served by each station server. Precision's TV is a web page served by its game program; Rally's TV is Unity |
 | Precision LEDs | The Pi sends a single `LAUNCH` command; the Plasma animates the light on its own clock; the Pi judges the hit. Firmware in MicroPython first, with C as the fallback |
 | Rally | Unity polls the station server on the same PC. Unity shows attract mode, the game and the leaderboard |
@@ -65,7 +65,7 @@ These change HARDWARE.md and ACTIVATIONS.md. Send them to the hardware owner and
    - **Precision and Rally are local-only leaderboards.** A display name lives on the station's own machine and nowhere else.
    - **The bench tennis game collects nothing.** No age question, form, email, postcode, consent, marketing opt-in, prize draw or entries. Neon Badger builds the game in PlayCanvas, not Unity WebGL. Our part is a thin wrapper that hosts it on the web and resets it for the next guest ([details](#4-ipad-tennis-wrapper)).
    - This removes the tennis entries and their consent texts, the admin Leads screen and the leads and prize draw exports. The bench iPads no longer have a device token or send a heartbeat.
-7. **The game stations never use the internet.** Decided by the product owner on 2 December 2026, replacing the station heartbeat that change 6 had kept. Precision and Rally each have their own local server, leaderboard page and docent iPad page, and nothing goes to the cloud.
+7. **The game stations never talk to the cloud.** Decided by the product owner on 2 December 2026, replacing the station heartbeat that change 6 had kept. Precision and Rally each have their own local server, leaderboard page and docent iPad page, and nothing goes to the cloud.
    - No heartbeat, no device token and no device API call from either station. They are not on the admin Devices screen, and admin shows no game play counts.
    - Play counts live only in each station's local SQLite. Monitoring a game station is the docent at the station, who sees the game and its devices on the docent page.
    - The photo moment is unchanged: its Pi still syncs photos to the cloud for email and still sends its heartbeat. The bench iPads stay cloud-hosted web pages that collect nothing.
@@ -463,7 +463,7 @@ The email is factual only and identifies Haier as the sender. It has no marketin
 
   No guest contact details are ever shown to `client`: no photos and no email addresses.
 - **Screens** (refresh every 15 s):
-  - Overview, for every role: today's counts. `ops` also sees outbox health, ops alerts and the "5G link down" banner.
+  - Overview, for every role: today's counts. `ops` also sees outbox health, ops alerts and the "Photo Pi silent" banner (the 5G link or the Pi is down).
   - Photos and email (`ops`).
   - Devices (`ops`): the Photo Pi, green, amber or red from its heartbeat, plus queue depth. The game stations are not on it.
   - Users and Audit log (`admin`).
@@ -532,12 +532,12 @@ The app refuses to run in production if its database is not in `ap-southeast-2`.
 
 ## Monitoring and on-site operations
 
-- **Heartbeat** every 60 s from the Photo Pi. When it has been silent for over 10 minutes, admin shows a "5G link down" banner.
-- **Game stations** never use the internet, so they are not on the admin Devices screen. The docent at each station watches it: the docent page shows whether the game, and at Precision the button and LED controller, are connected. Play counts are on the station only, in its SQLite and its nightly backup.
+- **Heartbeat** every 60 s from the Photo Pi. When it has been silent for over 10 minutes, admin shows a banner: the booth's 5G link is down, or the Pi is off. With the Photo Pi the only device, admin cannot tell the two apart. Staff at the booth can: if the Photo Pi's status page opens, the Pi is on.
+- **Game stations** never call the cloud, so they are not on the admin Devices screen. The docent at each station watches it: the docent page shows whether the game, and at Precision the button and LED controller, are connected. Play counts are on the station only, in its SQLite and its nightly backup.
 - **Bench iPads** send no heartbeat, so they are not on the admin Devices screen. The docent at the bench notices a dead iPad by looking at it: "Game back in a moment" means the game or the internet is down and the iPad will recover by itself; a frozen or blank screen needs the five-tap staff reset, then a restart of that iPad if the reset does not help. The bench runbook card says so, and the daily open includes a test game on each bench iPad.
 - **External uptime monitor** (for example Healthchecks.io or Better Stack), so ops still hear about it when Vercel or the booth is down. It is pinged by the cron sweeper and the Photo Pi.
 - **Booth status page** on the photo Pi, at `photo.lab:8080/status`. It checks every station over the Wi-Fi, so staff can open it on any iPad even with no internet.
-- **Remote access:** Tailscale on both Pis and the mini PC, Teltonika RMS for the router and its SIM data balance. Tailscale is only Rootech's way in for deploys and support; the station software itself never uses the internet.
+- **Remote access:** Tailscale on both Pis and the mini PC, Teltonika RMS for the router and its SIM data balance. At the game stations, Tailscale (Rootech's way in for deploys and support) and the operating system's clock sync are the only internet use; the station software itself never calls the cloud.
 - **Laminated runbook cards per station**, in ambassador language: the symptom, the one thing to do, and who to call.
 - **Daily open:** router first and wait for 5G; check the status page is all green; test-play each station and each bench iPad; send a test photo to a staff email address; check Guided Access is on.
 - **Daily close:** photo queue at zero; leaderboard backup checked; iPads on charge.
@@ -590,7 +590,7 @@ There is no slack, so the feature freeze is firm.
 | Uploading the 12 MP original | Cut | Privacy, and no agreed use |
 | 3-shot burst and pick | Deferred | One shot plus retake is faster at peak |
 | Live sync of leaderboard names to the cloud | Cut | Leaderboards are local only |
-| Game station heartbeat, device tokens and play counts in admin | Cut on 2 Dec | Product owner decision: the game stations never use the internet |
+| Game station heartbeat, device tokens and play counts in admin | Cut on 2 Dec | Product owner decision: the game stations never talk to the cloud |
 | Tennis data capture: age question, form, entries, marketing opt-in, prize draw, and the admin Leads screen | Cut on 2 Dec | Product owner decision: only the photo moment collects guest information |
 | Service worker / offline wrapper shell | Cut | The game can't load offline anyway. The pre-reload connectivity check covers it |
 | Wrapper device tokens, heartbeat, pairing flow, remote commands, analytics funnel | Cut | The wrapper saves and sends nothing, so it needs no identity |

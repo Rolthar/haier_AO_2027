@@ -23,12 +23,16 @@ let sql: Sql;
 let smsDir: string;
 let emailDir: string;
 let tennisDir: string;
+let stationDir: string;
 
-/** A temporary copy of the migrations named before `first`, as the database was before it. */
-async function migrationsBefore(first: string): Promise<string> {
+/**
+ * A temporary copy of the migrations named before `first` (or up to and including it, with
+ * `inclusive`), as the database was before it (or right after it).
+ */
+async function migrationsBefore(first: string, inclusive = false): Promise<string> {
   const dir = await mkdtemp(path.join(tmpdir(), "haier-migrations-"));
   for (const file of await readdir(MIGRATIONS_DIR)) {
-    if (file.endsWith(".sql") && file < first) {
+    if (file.endsWith(".sql") && (file < first || (inclusive && file === first))) {
       await copyFile(path.join(MIGRATIONS_DIR, file), path.join(dir, file));
     }
   }
@@ -46,6 +50,7 @@ beforeAll(async () => {
   smsDir = await migrationsBefore(EMAIL_MIGRATION);
   emailDir = await migrationsBefore(NO_TENNIS_MIGRATION);
   tennisDir = await migrationsBefore(NO_STATION_MIGRATION);
+  stationDir = await migrationsBefore(NO_STATION_MIGRATION, true);
 });
 afterAll(async () => {
   await sql.end({ timeout: 1 });
@@ -54,6 +59,7 @@ afterAll(async () => {
   await rm(smsDir, { recursive: true, force: true });
   await rm(emailDir, { recursive: true, force: true });
   await rm(tennisDir, { recursive: true, force: true });
+  await rm(stationDir, { recursive: true, force: true });
 });
 
 describe("email delivery migration", () => {
@@ -242,7 +248,14 @@ describe("no tennis data migration", () => {
 describe("no station devices migration", () => {
   it("deletes station devices and play counts, and keeps the Photo Pi and its photos", async () => {
     // Runs on the database the tennis test left: rally-1 (a station) with play counts, and
-    // photo-1 with a photo and a queued email.
+    // photo-1 with a photo and a queued email. photo-1 gets the scopes and last heartbeat a real
+    // Photo Pi has, so the test shows the migration leaves them alone.
+    const photoStatus = { kind: "photo", queueDepth: 3, cameraOk: true };
+    await sql`
+      update devices set scopes = '{heartbeat,photos}', last_seen_at = now(),
+        last_status = ${sql.json(photoStatus)}
+      where slug = 'photo-1'
+    `;
     const [station] = await sql<{ id: string }[]>`
       insert into devices (slug, kind, token_hash, scopes, last_seen_at, last_status)
       values ('precision-1', 'station', 'hp', '{heartbeat}', now(), '{"kind":"station"}')
@@ -257,13 +270,44 @@ describe("no station devices migration", () => {
       values ('admin:x', 'device.create', 'device', ${station?.id ?? ""})
     `;
 
-    expect(await migrate(sql)).toEqual([NO_STATION_MIGRATION]);
+    // A station token never had the photos scope, so no photo can point at a station. If one
+    // did, the foreign key stops the delete and the whole migration rolls back: nothing is half
+    // done, and it can run again once the row is dealt with.
+    const strayId = "55555555-5555-4555-8555-555555555555";
+    await sql`
+      insert into photos (id, device_id, captured_at, adult_confirmed, minor_in_photo,
+        consent_version, frame_version, storage_path, sha256, bytes, status, link_token_hash,
+        delete_after)
+      values (${strayId}, ${station?.id ?? ""}, now(), true, false, 'photo-delivery-v2', 'f',
+        'photos/s.jpg', ${"f".repeat(64)}, 10, 'uploaded', 'hash-stray',
+        now() + interval '30 days')
+    `;
+    await expect(migrate(sql, stationDir)).rejects.toThrow(/photos_device_id_fkey/);
+    const [kept] = await sql`select to_regclass('play_stats') as name`;
+    expect(kept?.name).toBe("play_stats");
+    const [stationKept] = await sql`select count(*)::int as n from devices where kind = 'station'`;
+    expect(stationKept?.n).toBe(2);
+    const [notRecorded] =
+      await sql`select count(*)::int as n from _migrations where name = ${NO_STATION_MIGRATION}`;
+    expect(notRecorded?.n).toBe(0);
+    await sql`delete from photos where id = ${strayId}`;
+
+    expect(await migrate(sql, stationDir)).toEqual([NO_STATION_MIGRATION]);
 
     const [playStats] = await sql`select to_regclass('play_stats') as name`;
     expect(playStats?.name).toBeNull();
-    const devices = await sql`select slug, kind, scopes from devices order by slug`;
+    const devices = await sql`
+      select slug, kind, scopes, last_seen_at is not null as seen, last_status from devices
+      order by slug
+    `;
     expect(devices.map((d) => ({ ...d }))).toEqual([
-      { slug: "photo-1", kind: "photo", scopes: ["photos"] },
+      {
+        slug: "photo-1",
+        kind: "photo",
+        scopes: ["heartbeat", "photos"],
+        seen: true,
+        last_status: photoStatus,
+      },
     ]);
     const photos = await sql`
       select p.email, p.status, d.slug from photos p join devices d on d.id = p.device_id
@@ -276,8 +320,10 @@ describe("no station devices migration", () => {
     const [queued] =
       await sql`select status, to_address from messages where idempotency_key = 'guest'`;
     expect({ ...queued }).toEqual({ status: "queued", to_address: "guest@example.com" });
-    const [audit] = await sql`select count(*)::int as n from audit_log`;
-    expect(audit?.n).toBe(2);
+    // The bench device's audit row from the tennis test and the station's both stay.
+    const audit = await sql`select target_id from audit_log order by id`;
+    expect(audit.map((a) => a.target_id)).toHaveLength(2);
+    expect(audit.map((a) => a.target_id)).toContain(station?.id);
 
     // The new rule holds.
     await expect(
@@ -285,6 +331,6 @@ describe("no station devices migration", () => {
     ).rejects.toThrow(/devices_kind_check/);
 
     // Running it again does nothing.
-    expect(await migrate(sql)).toEqual([]);
+    expect(await migrate(sql, stationDir)).toEqual([]);
   });
 });

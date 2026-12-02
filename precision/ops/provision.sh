@@ -7,7 +7,7 @@
 # It installs packages and Node, creates the `haier` user and /data/precision, installs the udev
 # rule, the station and game services and the kiosk, sets auto-login, no screen blanking, the
 # saved portrait rotation (kanshi), clock-sync waiting and no Wi-Fi power saving. It does not
-# deploy the app (see README.md) or set the device token.
+# deploy the app (see README.md). The station has no device token: it never calls the cloud.
 set -euo pipefail
 
 NODE_VERSION="v24.22.3"

@@ -76,7 +76,7 @@ How the pieces talk:
 - **Ambassador iPads** open a web page served by their station's own computer. Each station computer has a fixed address on the router, so the iPad always finds it.
 - **The photo iPad** opens a web page served by the photo Pi. It only sends the trigger; the Pi does the upload.
 - **The bench iPads** open the hosted tennis wrapper over the internet, like any website. They send nothing back.
-- **The game stations** never use the internet and send nothing to the cloud, not even a health check. The ambassador at each station watches it on the ambassador iPad, which shows whether the game is connected.
+- **The game stations** never talk to the cloud and send it nothing, not even a health check. The ambassador at each station watches it on the ambassador iPad, which shows whether the game is connected.
 - **Cloud stack:** Vercel hosts the tennis wrapper and the photo service, Neon Postgres (Sydney) stores the photo records and email addresses, a private Vercel Blob store (Sydney) holds photos, and Resend sends the photo emails. The tennis game is Neon Badger's PlayCanvas build. Where it is hosted is still open (see [Open decisions](#open-decisions)). See [PLAN.md](PLAN.md).
 
 ## 1. Precision Game
