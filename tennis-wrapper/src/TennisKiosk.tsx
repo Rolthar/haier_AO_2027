@@ -1,32 +1,33 @@
 "use client";
 /**
- * The bench iPad tennis wrapper (docs/PLAN.md, "4. iPad tennis wrapper").
+ * The bench iPad tennis wrapper (docs/PLAN.md, "4. iPad tennis wrapper"): a thin host for the
+ * PlayCanvas game that collects nothing.
  *
- * attract → "Are you 18 or over?" → (adult: form or Skip) → game iframe → thank you → reset.
- * Reset probes the internet, then `location.reload()`s; if the internet is down it shows "Game back
- * in a moment" with the iframe removed and reloads once it is back.
+ * attract → game iframe → thank you (on `game:over`, the "Still playing?" timeout or the hard cap)
+ * → reset. Reset probes the internet, then `location.reload()`s; if the internet is down it shows
+ * "Game back in a moment" with the iframe removed and reloads once it is back.
+ *
+ * A stock PlayCanvas build that posts no messages still works: the iframe's `load` event counts as
+ * ready, and the hard cap and the staff reset end the game.
  *
  * Nothing browser-only runs at import or render time: services start in an effect, so this
  * renders on the server inside Next.js.
  */
 import { buildTennisGameUrl, type TennisMessage } from "@haier/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { type KioskConfig, resolveTimers, validateKioskConfig } from "./config.ts";
+import {
+  type GameTarget,
+  type KioskConfig,
+  resolveGame,
+  resolveTimers,
+  validateKioskConfig,
+} from "./config.ts";
 import { createResetter, type Resetter } from "./connectivity.ts";
-import { buildEntry, type EntryFormValues } from "./entry.ts";
 import { createGameMessageListener } from "./game-messages.ts";
-import type { BenchState } from "./heartbeat.ts";
 import { KioskSetupNeeded } from "./KioskSetupNeeded.tsx";
-import {
-  type CreateServices,
-  createBrowserServices,
-  type DeviceHealth,
-  type KioskServices,
-} from "./services.ts";
+import { type CreateServices, createBrowserServices, type KioskServices } from "./services.ts";
 import { createIdleTimer, createTapCounter, type IdleTimer } from "./timers.ts";
-import { EntryForm } from "./ui/EntryForm.tsx";
 import {
-  AgeGateScreen,
   AttractScreen,
   GameFrame,
   IdleOverlay,
@@ -35,37 +36,15 @@ import {
 } from "./ui/screens.tsx";
 import { KIOSK_CSS } from "./ui/styles.ts";
 
-export type ResetReason = "completed" | "idle" | "timeout" | "staff" | "error" | "offline";
+export type ResetReason = "completed" | "offline";
 
 export type KioskScreen =
   | { name: "attract" }
-  | { name: "age" }
-  /** `entryId` is made once when the form opens, so a double tap can never make two entries. */
-  | { name: "form"; entryId: string }
   /** `activity`: the game has sent `game:activity`, so the in-game idle check is on. */
   | { name: "game"; sessionId: string; attempt: number; ready: boolean; activity: boolean }
   | { name: "thanks"; score: number | null }
   | { name: "resetting"; reason: ResetReason }
   | { name: "offline" };
-
-type IdleWarning = { kind: "form" | "game"; deadline: number } | null;
-
-export function benchStateFor(screen: KioskScreen): BenchState {
-  switch (screen.name) {
-    case "attract":
-      return "attract";
-    case "age":
-    case "form":
-      return "form";
-    case "game":
-      return screen.ready ? "playing" : "loading";
-    case "thanks":
-    case "resetting":
-      return "thanks";
-    case "offline":
-      return "offline";
-  }
-}
 
 const STAFF_TAPS = 5;
 const STAFF_WINDOW_MS = 3_000;
@@ -99,34 +78,23 @@ function KioskRunner(props: { config: KioskConfig; createServices: CreateService
   const { config, createServices } = props;
   const timers = useMemo(() => resolveTimers(config), [config]);
   const [screen, setScreen] = useState<KioskScreen>({ name: "attract" });
-  const [idleWarning, setIdleWarning] = useState<IdleWarning>(null);
-  const [entryKept, setEntryKept] = useState(false);
-  const [health, setHealth] = useState<DeviceHealth>({ outboxDepth: 0, lastError: null });
+  const [idleWarning, setIdleWarning] = useState<{ deadline: number } | null>(null);
+  /** Resolved against the page's URL once mounted (a same-origin path needs `location`). */
+  const [game, setGame] = useState<GameTarget | null>(null);
 
   const servicesRef = useRef<KioskServices | null>(null);
   const resetterRef = useRef<Resetter | null>(null);
   const screenRef = useRef(screen);
   screenRef.current = screen;
-  const gameReachableRef = useRef(true);
   const iframeRef = useRef<HTMLIFrameElement>(null);
-  const submittingRef = useRef(false);
   const idleRef = useRef<IdleTimer | null>(null);
   const recoveringRef = useRef(false);
 
-  // Background services: outbox (flushes on load) and heartbeat.
   useEffect(() => {
     const services = createServices(config, timers);
     servicesRef.current = services;
-    const stop = services.start(
-      () => ({
-        state: benchStateFor(screenRef.current),
-        gameReachable: gameReachableRef.current,
-        lastGameAt: services.lastGameAt(),
-      }),
-      setHealth,
-    );
+    setGame(resolveGame(config.gameUrl, window.location.href));
     return () => {
-      stop();
       resetterRef.current?.stop();
       resetterRef.current = null;
       servicesRef.current = null;
@@ -151,10 +119,7 @@ function KioskRunner(props: { config: KioskConfig; createServices: CreateService
       const resetter = createResetter({
         probe: services.probe,
         reload: services.reload,
-        onOffline: () => {
-          gameReachableRef.current = false;
-          setScreen({ name: "offline" });
-        },
+        onOffline: () => setScreen({ name: "offline" }),
         intervalMs: timers.probeIntervalMs,
       });
       resetterRef.current = resetter;
@@ -177,7 +142,7 @@ function KioskRunner(props: { config: KioskConfig; createServices: CreateService
     });
   }, []);
 
-  /** No `game:ready` in time (or an error while loading): retry once, then the offline screen. */
+  /** Not ready in time (or an error while loading): retry once, then the offline screen. */
   const retryOrOffline = useCallback(() => {
     const current = screenRef.current;
     const services = servicesRef.current;
@@ -191,62 +156,36 @@ function KioskRunner(props: { config: KioskConfig; createServices: CreateService
         activity: false,
       });
     } else {
-      gameReachableRef.current = false;
       recover("offline", true);
     }
   }, [recover]);
 
-  const onAgeAnswer = useCallback(
-    (adult: boolean) => {
-      const services = servicesRef.current;
-      if (adult && services) setScreen({ name: "form", entryId: services.newId() });
-      else startGame();
-    },
-    [startGame],
-  );
+  const markReady = useCallback((sessionId: string) => {
+    const current = screenRef.current;
+    if (current.name === "game" && current.sessionId === sessionId && !current.ready) {
+      setScreen({ ...current, ready: true });
+    }
+  }, []);
 
-  const onFormSubmit = useCallback(
-    async (values: EntryFormValues) => {
-      const services = servicesRef.current;
-      const current = screenRef.current;
-      if (!services || current.name !== "form" || submittingRef.current) return;
-      submittingRef.current = true;
-      try {
-        const entry = buildEntry(values, {
-          id: current.entryId,
-          now: services.now(),
-          consentVersion: config.consent.version,
-          prizeDraw: config.prizeDraw === true,
-        });
-        if (entry) {
-          const result = await services.saveEntry(entry);
-          setEntryKept(result === "queued" || result === "sent");
-        }
-      } catch (error) {
-        // Never strand a guest on the form: log (no personal data) and let them play.
-        console.error(
-          `[kiosk] could not save entry (${error instanceof Error ? error.name : "error"})`,
-        );
-      }
-      startGame();
-    },
-    [config.consent.version, config.prizeDraw, startGame],
-  );
+  const endGame = useCallback((score: number | null) => {
+    setIdleWarning(null);
+    setScreen({ name: "thanks", score });
+  }, []);
 
   // --- Game: messages, ready timeout, hard cap, idle -------------------------------------------
 
   const gameSession = screen.name === "game" ? screen.sessionId : null;
   const gameReady = screen.name === "game" && screen.ready;
+  const gameOrigin = game?.origin ?? null;
 
   useEffect(() => {
-    if (!gameSession) return;
+    if (!gameSession || !gameOrigin) return;
     const onMessage = (message: TennisMessage) => {
       const current = screenRef.current;
       if (current.name !== "game" || current.sessionId !== gameSession) return;
       switch (message.type) {
         case "game:ready":
-          gameReachableRef.current = true;
-          if (!current.ready) setScreen({ ...current, ready: true });
+          markReady(gameSession);
           return;
         case "game:activity":
           if (!current.activity) setScreen({ ...current, activity: true });
@@ -254,24 +193,18 @@ function KioskRunner(props: { config: KioskConfig; createServices: CreateService
           setIdleWarning(null);
           return;
         case "game:over":
-          servicesRef.current?.markGameOver();
-          setIdleWarning(null);
-          setScreen({ name: "thanks", score: message.payload.score });
+          endGame(message.payload.score);
           return;
         case "game:error":
           console.warn(`[kiosk] game error ${message.payload.code}`);
-          if (current.ready) {
-            setIdleWarning(null);
-            setScreen({ name: "thanks", score: null });
-          } else {
-            retryOrOffline();
-          }
+          if (current.ready) endGame(null);
+          else retryOrOffline();
           return;
       }
     };
     const listener = createGameMessageListener(
       {
-        allowedOrigins: config.allowedGameOrigins,
+        allowedOrigins: [gameOrigin],
         expectedSource: () => iframeRef.current?.contentWindow,
         sessionId: gameSession,
       },
@@ -279,7 +212,7 @@ function KioskRunner(props: { config: KioskConfig; createServices: CreateService
     );
     window.addEventListener("message", listener);
     return () => window.removeEventListener("message", listener);
-  }, [gameSession, config.allowedGameOrigins, retryOrOffline]);
+  }, [gameSession, gameOrigin, markReady, endGame, retryOrOffline]);
 
   useEffect(() => {
     if (!gameSession || gameReady) return;
@@ -287,54 +220,32 @@ function KioskRunner(props: { config: KioskConfig; createServices: CreateService
     return () => clearTimeout(t);
   }, [gameSession, gameReady, timers.readyTimeoutMs, retryOrOffline]);
 
+  // Hard cap. Also what ends a game that never posts `game:over`.
   useEffect(() => {
     if (!gameSession || !gameReady) return;
-    const t = setTimeout(() => reset("timeout"), timers.maxGameMs);
+    const t = setTimeout(() => endGame(null), timers.maxGameMs);
     return () => clearTimeout(t);
-  }, [gameSession, gameReady, timers.maxGameMs, reset]);
+  }, [gameSession, gameReady, timers.maxGameMs, endGame]);
 
-  // "Still playing?" Touches inside the cross-origin iframe never reach this page, so this runs
-  // only once the game has sent a `game:activity`. A game that never sends one gets no in-game
-  // idle prompt; the hard cap and the game's own `game:over` (outcome `timeout`) cover it.
+  // "Still playing?" Touches inside the game iframe never reach this page (a cross-origin frame
+  // keeps its events, and PlayCanvas handles them on its own canvas), so this runs only once the
+  // game has sent a `game:activity`. A game that never sends one gets no in-game idle prompt; the
+  // hard cap and the game's own `game:over` (outcome `timeout`) cover it.
   const gameActivity = screen.name === "game" && screen.activity;
   useEffect(() => {
     if (!gameSession || !gameReady || !gameActivity) return;
     const idle = createIdleTimer({
       idleMs: timers.gameIdleMs,
       countdownMs: timers.idleCountdownMs,
-      onWarn: () => setIdleWarning({ kind: "game", deadline: Date.now() + timers.idleCountdownMs }),
-      onExpire: () => reset("idle"),
+      onWarn: () => setIdleWarning({ deadline: Date.now() + timers.idleCountdownMs }),
+      onExpire: () => endGame(null),
     });
     idleRef.current = idle;
     return () => {
       idle.stop();
       idleRef.current = null;
     };
-  }, [gameSession, gameReady, gameActivity, timers.gameIdleMs, timers.idleCountdownMs, reset]);
-
-  // "Need more time?" on the age gate and the form.
-  const onFormScreens = screen.name === "age" || screen.name === "form";
-  useEffect(() => {
-    if (!onFormScreens) return;
-    const idle = createIdleTimer({
-      idleMs: timers.formIdleMs,
-      countdownMs: timers.idleCountdownMs,
-      onWarn: () => setIdleWarning({ kind: "form", deadline: Date.now() + timers.idleCountdownMs }),
-      onExpire: () => reset("idle"),
-    });
-    idleRef.current = idle;
-    const poke = () => {
-      idle.poke();
-      setIdleWarning(null);
-    };
-    const events = ["pointerdown", "keydown", "input"] as const;
-    for (const type of events) document.addEventListener(type, poke, true);
-    return () => {
-      idle.stop();
-      idleRef.current = null;
-      for (const type of events) document.removeEventListener(type, poke, true);
-    };
-  }, [onFormScreens, timers.formIdleMs, timers.idleCountdownMs, reset]);
+  }, [gameSession, gameReady, gameActivity, timers.gameIdleMs, timers.idleCountdownMs, endGame]);
 
   // Thank-you screen, then reset.
   const onThanks = screen.name === "thanks";
@@ -355,38 +266,20 @@ function KioskRunner(props: { config: KioskConfig; createServices: CreateService
     <div className="hk-root" data-screen={screen.name}>
       <style>{KIOSK_CSS}</style>
       {screen.name === "attract" ? (
-        <AttractScreen
-          videoUrl={config.attractVideoUrl}
-          deviceId={config.deviceId}
-          outboxDepth={health.outboxDepth}
-          lastError={health.lastError}
-          onStart={() => setScreen({ name: "age" })}
-        />
+        <AttractScreen videoUrl={config.attractVideoUrl} onStart={startGame} />
       ) : null}
-      {screen.name === "age" ? <AgeGateScreen onAnswer={onAgeAnswer} /> : null}
-      {screen.name === "form" ? (
-        <EntryForm
-          consent={config.consent}
-          prizeDraw={config.prizeDraw === true}
-          onSubmit={(values) => void onFormSubmit(values)}
-          onSkip={startGame}
-        />
-      ) : null}
-      {screen.name === "game" ? (
+      {screen.name === "game" && game ? (
         <GameFrame
           key={screen.sessionId}
-          src={buildTennisGameUrl(config.gameUrl, screen.sessionId)}
+          src={buildTennisGameUrl(game.url, screen.sessionId)}
           frameRef={iframeRef}
           ready={screen.ready}
           attempt={screen.attempt}
+          onLoad={() => markReady(screen.sessionId)}
         />
       ) : null}
       {screen.name === "thanks" ? (
-        <ThankYouScreen
-          score={screen.score}
-          entryKept={entryKept}
-          onDone={() => reset("completed")}
-        />
+        <ThankYouScreen score={screen.score} onDone={() => reset("completed")} />
       ) : null}
       {screen.name === "resetting" ? <MessageScreen title="Getting the next game ready…" /> : null}
       {screen.name === "offline" ? (
@@ -397,9 +290,9 @@ function KioskRunner(props: { config: KioskConfig; createServices: CreateService
       ) : null}
       {idleWarning ? (
         <IdleOverlay
-          title={idleWarning.kind === "game" ? "Still playing?" : "Need more time?"}
+          title="Still playing?"
           deadline={idleWarning.deadline}
-          continueLabel={idleWarning.kind === "game" ? "Keep playing" : "I need more time"}
+          continueLabel="Keep playing"
           onContinue={() => {
             idleRef.current?.poke();
             setIdleWarning(null);

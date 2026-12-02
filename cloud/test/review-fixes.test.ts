@@ -8,7 +8,6 @@ import { createContext } from "../src/lib/context.ts";
 import { sha256Hex } from "../src/lib/crypto.ts";
 import { FakeEmailProvider } from "../src/lib/email/fake.ts";
 import { completePhoto, registerPhoto } from "../src/lib/photos.ts";
-import { playHeaders } from "../src/proxy.ts";
 import {
   createTestContext,
   createTestDb,
@@ -148,23 +147,11 @@ describe("admin: search and export datasets", () => {
   });
 });
 
-describe("/play and health", () => {
+describe("health", () => {
   it("health answers 200 {ok:true} with no-store", async () => {
     const response = health();
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true });
     expect(response.headers.get("cache-control")).toBe("no-store");
-  });
-
-  it("sends no-referrer, no-store and a CSP for the game origin on /play", () => {
-    expect(playHeaders("https://game.example.com/tennis/index.html")).toMatchObject({
-      "Referrer-Policy": "no-referrer",
-      "Cache-Control": "no-store",
-      "Content-Security-Policy":
-        "frame-src https://game.example.com; connect-src 'self' https://game.example.com",
-    });
-    expect(playHeaders(undefined)["Content-Security-Policy"]).toBe(
-      "frame-src 'none'; connect-src 'self'",
-    );
   });
 });

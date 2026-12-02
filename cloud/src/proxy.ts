@@ -5,10 +5,10 @@
  *   noindex, no-referrer and no-store headers. (next.config.ts headers match the original path,
  *   not the rewritten one, so they are set here.)
  * - On the play hostname (the host of PLAY_BASE_URL), `/` is served by `/play`, so the bench
- *   iPads' Home Screen URL is `https://play.<domain>/?device=bench-1&k=<token>`.
- * - On `/play` (either way), the kiosk headers: no referrer (the URL carries the device token),
- *   no-store, and a CSP that only lets the game origin (TENNIS_GAME_URL) be framed. Read at
- *   request time, so changing TENNIS_GAME_URL needs no rebuild.
+ *   iPads' Home Screen URL is just `https://play.<domain>/`.
+ * - On `/play` (either way), the kiosk headers: a CSP that lets only the game be framed
+ *   (TENNIS_GAME_URL), no-store and noindex. Read at request time, so changing TENNIS_GAME_URL
+ *   needs no rebuild.
  */
 import { type NextRequest, NextResponse } from "next/server";
 
@@ -33,16 +33,34 @@ function origin(url: string | undefined): string | null {
 
 const PASS_THROUGH = /^\/(_next|api|p|opengraph-image[\w-]*|favicon\.ico)(\/|$)/;
 
-/** The `/play` response headers. */
-export function playHeaders(gameUrl: string | undefined): Record<string, string> {
+/**
+ * The CSP source for the game: its origin for an absolute URL on another site, `'self'` for a path
+ * on this site (a PlayCanvas export under `cloud/public/game/`), or null when unset or unusable.
+ */
+export function gameCspSource(raw: string | undefined): string | null {
+  const gameUrl = raw?.trim();
+  if (!gameUrl) return null;
+  if (/^\/(?![/\\])/.test(gameUrl)) return "'self'";
   const game = origin(gameUrl);
+  return game && /^https?:/.test(game) ? game : null;
+}
+
+/**
+ * The `/play` response headers.
+ * - CSP: only the game may be framed. `connect-src` allows the reload probe: `/api/v1/health` and
+ *   a `HEAD` to the game URL.
+ * - `no-store`: every reload after a game fetches the page fresh, so a new deploy or a changed
+ *   TENNIS_GAME_URL reaches the iPads at the next guest, never a stale cached copy.
+ * - Referrer-Policy is the site-wide `no-referrer` (next.config.ts); the game iframe overrides it
+ *   with `strict-origin`, so the game host sees our origin and nothing else.
+ */
+export function playHeaders(gameUrl: string | undefined): Record<string, string> {
+  const game = gameCspSource(gameUrl);
+  const connect = game && game !== "'self'" ? `'self' ${game}` : "'self'";
   return {
-    "Referrer-Policy": "no-referrer",
     "Cache-Control": "no-store",
     "X-Robots-Tag": "noindex, nofollow",
-    "Content-Security-Policy": game
-      ? `frame-src ${game}; connect-src 'self' ${game}`
-      : "frame-src 'none'; connect-src 'self'",
+    "Content-Security-Policy": `frame-src ${game ?? "'none'"}; connect-src ${connect}`,
   };
 }
 

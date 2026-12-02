@@ -1,59 +1,70 @@
 import { describe, expect, it } from "vitest";
-import { type KioskConfig, validateKioskConfig } from "../src/config.ts";
-import { healthUrl } from "../src/services.ts";
+import { type KioskConfig, resolveGame, validateKioskConfig } from "../src/config.ts";
+import { probeChecks } from "../src/services.ts";
 import { baseConfig } from "./helpers.ts";
 
 const withConfig = (patch: Partial<KioskConfig>) =>
   validateKioskConfig({ ...baseConfig, ...patch });
 
+const PAGE = "https://play.example.com/";
+
 describe("validateKioskConfig", () => {
-  it("accepts a good config", () => {
+  it("accepts an absolute game URL or a same-origin path", () => {
     expect(validateKioskConfig(baseConfig)).toBeNull();
-    expect(withConfig({ apiBaseUrl: "" })).toBeNull();
+    expect(withConfig({ gameUrl: "/game/index.html" })).toBeNull();
     expect(withConfig({ staffCorner: "bottom-left", healthPath: "/healthz" })).toBeNull();
+    expect(withConfig({ attractVideoUrl: "/play/attract.mp4" })).toBeNull();
+    expect(withConfig({ attractVideoUrl: "https://cdn.example.com/a.mp4" })).toBeNull();
   });
 
   it.each<[string, Partial<KioskConfig>, RegExp]>([
-    ["a bad game URL", { gameUrl: "game.example.com" }, /gameUrl/],
+    ["an empty game URL", { gameUrl: "" }, /gameUrl/],
+    ["a bare host", { gameUrl: "game.example.com" }, /gameUrl/],
     ["a non-http game URL", { gameUrl: "javascript:alert(1)" }, /gameUrl/],
-    ["a bad api base", { apiBaseUrl: "api.example.com" }, /apiBaseUrl/],
-    ["no allowed origins", { allowedGameOrigins: [] }, /empty/],
-    [
-      "an origin with a path",
-      { allowedGameOrigins: ["https://game.example.com/x"] },
-      /exact origins/,
-    ],
-    [
-      "the game's origin missing",
-      { allowedGameOrigins: ["https://other.example.com"] },
-      /gameUrl's origin/,
-    ],
-    ["a bad token", { deviceToken: "short" }, /token/],
-    ["a bad device id", { deviceId: "Bench 1" }, /device id/],
-    [
-      "a long consent version",
-      { consent: { ...baseConfig.consent, version: "x".repeat(65) } },
-      /version/,
-    ],
-    ["empty consent text", { consent: { ...baseConfig.consent, fullText: " " } }, /required/],
+    ["a protocol-relative game URL", { gameUrl: "//evil.example.com/" }, /gameUrl/],
+    ["a backslash game URL", { gameUrl: "/\\evil.example.com/" }, /gameUrl/],
+    ["a bad attract video", { attractVideoUrl: "data:video/mp4,x" }, /attractVideoUrl/],
     ["a bad timer", { timers: { readyTimeoutMs: Number.NaN } }, /readyTimeoutMs/],
     ["a negative timer", { timers: { maxGameMs: -1 } }, /maxGameMs/],
     ["a relative health path", { healthPath: "health" }, /healthPath/],
+    ["an absolute health URL", { healthPath: "https://x.example.com/health" }, /healthPath/],
     ["an unknown corner", { staffCorner: "middle" as never }, /staffCorner/],
   ])("rejects %s", (_label, patch, reason) => {
     expect(withConfig(patch)).toMatch(reason);
   });
+});
 
-  it("never puts the token in the reason", () => {
-    expect(withConfig({ gameUrl: "nope" })).not.toContain(baseConfig.deviceToken);
+describe("resolveGame", () => {
+  it("keeps a cross-origin game on its own origin", () => {
+    expect(resolveGame("https://game.example.com/t/index.html", PAGE)).toEqual({
+      url: "https://game.example.com/t/index.html",
+      origin: "https://game.example.com",
+      sameOrigin: false,
+    });
+  });
+
+  it("resolves a path against the page, as same-origin", () => {
+    expect(resolveGame("/game/index.html", PAGE)).toEqual({
+      url: "https://play.example.com/game/index.html",
+      origin: "https://play.example.com",
+      sameOrigin: true,
+    });
+    expect(resolveGame("https://play.example.com/game/", PAGE).sameOrigin).toBe(true);
   });
 });
 
-describe("healthUrl", () => {
-  it("is same-origin by default and configurable", () => {
-    expect(healthUrl({ apiBaseUrl: "" })).toBe("/api/v1/health");
-    expect(healthUrl({ apiBaseUrl: "https://api.example.com/", healthPath: "/healthz" })).toBe(
-      "https://api.example.com/healthz",
-    );
+describe("probeChecks", () => {
+  it("needs our health endpoint, and any answer from a cross-origin game", () => {
+    expect(probeChecks(baseConfig, PAGE, 42)).toEqual([
+      { url: "https://play.example.com/api/v1/health", kind: "ok" },
+      { url: "https://game.example.com/haier-ao/index.html?_probe=42", kind: "reachable" },
+    ]);
+  });
+
+  it("needs a 2xx from a same-origin game", () => {
+    expect(probeChecks({ gameUrl: "/game/index.html", healthPath: "/healthz" }, PAGE, 7)).toEqual([
+      { url: "https://play.example.com/healthz", kind: "ok" },
+      { url: "https://play.example.com/game/index.html?_probe=7", kind: "ok" },
+    ]);
   });
 });

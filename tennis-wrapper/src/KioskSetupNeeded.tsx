@@ -1,6 +1,6 @@
 /**
- * Shown when the Home Screen URL has no valid `?device=…&k=…`, or the config is unusable (then
- * `reason` says why). Plain markup, server-safe. The reason never includes the token.
+ * Shown when the kiosk config is missing or unusable (then `reason` says why). Plain markup,
+ * server-safe.
  */
 export function KioskSetupNeeded(props: { reason?: string }) {
   return (
@@ -20,11 +20,8 @@ export function KioskSetupNeeded(props: { reason?: string }) {
         textAlign: "center",
       }}
     >
-      <h1 style={{ fontSize: 36, margin: "0 0 16px" }}>This iPad is not set up yet</h1>
-      <p style={{ margin: 0, maxWidth: 640 }}>
-        Open the kiosk from its set-up link (it ends in <code>?device=bench-1&amp;k=…</code>) and
-        add that page to the Home Screen.
-      </p>
+      <h1 style={{ fontSize: 36, margin: "0 0 16px" }}>The game is not set up yet</h1>
+      <p style={{ margin: 0, maxWidth: 640 }}>Please check with a Haier team member.</p>
       {props.reason ? (
         <p style={{ margin: "16px 0 0", maxWidth: 640, opacity: 0.8 }}>Problem: {props.reason}</p>
       ) : null}

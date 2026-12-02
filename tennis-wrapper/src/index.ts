@@ -1,11 +1,7 @@
 export {
-  type ConsentConfig,
   DEFAULT_TIMERS,
-  type KioskBaseConfig,
   type KioskConfig,
   type KioskTimers,
-  kioskConfigFromParams,
-  readKioskConfigFromLocation,
   type StaffCorner,
   validateKioskConfig,
 } from "./config.ts";

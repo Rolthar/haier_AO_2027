@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { NextConfig } from "next";
 import { PHASE_DEVELOPMENT_SERVER } from "next/constants";
@@ -6,9 +5,6 @@ import { PHASE_DEVELOPMENT_SERVER } from "next/constants";
 // `next dev` and `next build` run from cloud/ (pnpm --filter runs scripts in the package folder).
 const cloudDir = process.cwd();
 const repoDir = path.resolve(cloudDir, "..");
-const { version } = JSON.parse(readFileSync(path.join(cloudDir, "package.json"), "utf8")) as {
-  version: string;
-};
 
 /**
  * Dev only: Turbopack watches its root, which it otherwise infers as the repo root. That holds
@@ -30,8 +26,6 @@ const devRoots: NextConfig = {
 
 const nextConfig: NextConfig = {
   transpilePackages: ["@haier/shared", "@haier/tennis-wrapper"],
-  // Sent as the bench iPads' appVersion when no commit SHA is available (see src/lib/tennis.ts).
-  env: { HAIER_CLOUD_VERSION: version },
   poweredByHeader: false,
   // Don't write an AGENTS.md into the package on `next dev`.
   agentRules: false,
@@ -61,8 +55,18 @@ const nextConfig: NextConfig = {
           { key: "Cache-Control", value: "no-store" },
         ],
       },
-      // /play's headers (CSP frame-src for the game origin, no-referrer, no-store) are set in
-      // src/proxy.ts at request time, because the play host's "/" is rewritten to /play.
+      // /play's headers (CSP frame-src for the game, no-store) are set in src/proxy.ts at request
+      // time, because the play host's "/" is rewritten to /play.
+      {
+        // A PlayCanvas export self-hosted in public/game/ (TENNIS_GAME_URL=/game/index.html) is
+        // framed by /play on this origin, so it may be framed by this origin only; this replaces
+        // the site-wide DENY for these files.
+        source: "/game/:path*",
+        headers: [
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+          { key: "Content-Security-Policy", value: "frame-ancestors 'self'" },
+        ],
+      },
       {
         source: "/api/:path*",
         headers: [{ key: "Cache-Control", value: "no-store" }],
