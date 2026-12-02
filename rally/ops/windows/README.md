@@ -34,8 +34,9 @@ All in an elevated PowerShell unless it says otherwise.
    Fit the HDMI EDID emulator between the PC and TV 2. On TV 2: Game Mode on; auto-off, eco and
    HDMI-CEC off.
 4. **Network.** Ethernet to the RUTX50, a DHCP reservation on the router (for example
-   192.168.10.20), and Tailscale for remote access. Optional: OpenSSH Server
-   (`Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0`).
+   192.168.10.20). Optional: OpenSSH Server
+   (`Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0`), for copying files over from a
+   laptop on the booth network.
 5. **Hardening.** Download [Sysinternals Autologon](https://learn.microsoft.com/sysinternals/downloads/autologon),
    then from this folder:
 
@@ -94,7 +95,7 @@ for the kiosk user (overwritten on every start).
 
 Never during session hours.
 
-**A new Unity build.** Copy the build folder over (Tailscale), then:
+**A new Unity build.** Copy the build folder over (from a laptop on the booth network, or a USB stick), then:
 
 ```powershell
 C:\HaierStation\rally\ops\watchdog.ps1 -Deploy D:\Rally-0.4.0

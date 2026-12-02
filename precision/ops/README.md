@@ -28,17 +28,16 @@ The game polls the station's game API on `127.0.0.1:8080/game/*`, exactly like R
 2. Copy this folder over and run `sudo ./provision.sh`.
 3. Log in on the desktop as `haier`, rotate the display to portrait in Screen Configuration (1080p60, not 4K) and save. This writes `~/.config/kanshi/config`, which the labwc autostart applies with `kanshi &` at every login.
 4. **Rotation check:** reboot with the TV connected, then switch the TV off and on again. The TV page must come back in portrait both times. With the EDID emulator fitted, also check after unplugging the HDMI cable. If it comes up landscape, open Screen Configuration again, save, and check `~/.config/kanshi/config` names the HDMI output.
-5. Install Tailscale (`curl -fsSL https://tailscale.com/install.sh | sh && sudo tailscale up`).
-6. Put the app version in `/etc/haier/precision.env`:
+5. Put the app version in `/etc/haier/precision.env`:
 
    ```sh
    APP_VERSION=<git sha>
    ```
-7. Deploy the app (below) and reboot. From power on, the TV should show attract mode in about 35 s.
+6. Deploy the app (below) and reboot. From power on, the TV should show attract mode in about 35 s.
 
 ## Deploy
 
-Build on a laptop and copy a release folder over Tailscale. The Pi installs dependencies itself, so the native modules (`better-sqlite3`, `serialport`) get their prebuilt arm64 binaries.
+Build on a laptop and copy a release folder over the booth Wi-Fi. The Pi installs dependencies itself, so the native modules (`better-sqlite3`, `serialport`) get their prebuilt arm64 binaries.
 
 ```sh
 # On the laptop, at the repo root
