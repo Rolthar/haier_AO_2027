@@ -1,6 +1,6 @@
 # Haier Performance Lab, Australian Open 2027
 
-Software for the Haier Performance Lab booth: two game stations (Precision and Rally), the photo moment that emails each guest their photo (attached, plus a download link), the iPad tennis wrapper, and the cloud app with admin and data export.
+Software for the Haier Performance Lab booth: two game stations (Precision and Rally), the photo moment that emails each guest their photo (attached, plus a download link), the bench iPad wrapper that hosts the PlayCanvas tennis game, and the cloud app with admin and data export. Only the photo moment sends or stores guest information in the cloud.
 
 The plan is in [docs/PLAN.md](docs/PLAN.md), with the architecture diagram in [docs/ARCHITECTURE.pdf](docs/ARCHITECTURE.pdf). The guest experience is in [docs/ACTIVATIONS.md](docs/ACTIVATIONS.md) and the hardware in [docs/HARDWARE.md](docs/HARDWARE.md).
 
@@ -8,14 +8,14 @@ The plan is in [docs/PLAN.md](docs/PLAN.md), with the architecture diagram in [d
 
 | Folder | What it is |
 |---|---|
-| `shared/` | `@haier/shared`: zod schemas for the device API, station WebSocket and tennis `postMessage` contracts, plus display name, email and ranking helpers. JSON Schema export and sample messages for Python and C# |
+| `shared/` | `@haier/shared`: zod schemas for the device API (game stations and Photo Pi), station WebSocket and tennis `postMessage` contracts, plus display name, email and ranking helpers. JSON Schema export and sample messages for Python and C# |
 | `station/server/` | `@haier/station-server`: Fastify, WebSocket and SQLite station server for Precision and Rally |
 | `station/ui/` | `@haier/station-ui`: React ambassador page, leaderboard and settings page |
 | `precision/` | `@haier/precision`: Precision station config, button reader, Plasma link and TV page. `precision/firmware/` is the MicroPython LED firmware |
 | `rally/` | `@haier/rally`: Rally station config and Windows service files. `rally/unity/` is the C# client for Unity |
 | `photo/` | Photo station service in Python (uv). `photo/web/` is `@haier/photo-web`, the photo iPad page in React |
-| `tennis-wrapper/` | `@haier/tennis-wrapper`: the bench iPad wrapper around Neon Badger's tennis game |
-| `cloud/` | `@haier/cloud`: Next.js 16 app (device API, photo download page, admin, cron). `cloud/migrations/` holds the database migrations (Neon Postgres) |
+| `tennis-wrapper/` | `@haier/tennis-wrapper`: the bench iPad kiosk page that hosts Neon Badger's PlayCanvas tennis game and resets for the next guest. It collects no data |
+| `cloud/` | `@haier/cloud`: Next.js 16 app (device API, photo download page, `/play` tennis wrapper, admin, cron). `cloud/migrations/` holds the database migrations (Neon Postgres) |
 | `docs/` | Plan, activations, hardware and planning notes |
 
 ## Set up

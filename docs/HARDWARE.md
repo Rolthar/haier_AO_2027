@@ -54,7 +54,7 @@ flowchart LR
     end
 
     Router["5G router (booth Wi-Fi)"]
-    Cloud["Cloud: photo storage and email, tennis wrapper and game, entries"]
+    Cloud["Cloud: photo storage and email, tennis wrapper and game"]
     PC -- Ethernet --- Router
     Router -.- Precision
     Router -.- Rally
@@ -68,7 +68,7 @@ Solid lines are cables. Dotted lines are Wi-Fi. The double line is the 5G link t
 Key points:
 
 - **The two games run locally, each on its own machine.** The Precision Pi and the Rally mini PC each run their own game and leaderboard server, so both games work with no internet, and one failing does not stop the other. There is no shared server.
-- **Two activations need the internet:** the photo moment, to upload photos for the cloud to email, and the iPad tennis game, which is hosted online and saves guest entries to the cloud.
+- **Two activations need the internet:** the photo moment, to upload photos for the cloud to email, and the iPad tennis game, which is hosted online. The tennis game loads over the internet but saves nothing.
 - **Every device joins the 5G router's Wi-Fi, except the Rally mini PC.** It shares the enclosure with the router and connects by a short Ethernet lead, the only network cable.
 
 ## Who supplies what
@@ -177,10 +177,10 @@ The camera needs a fixed, covered bracket built by Taboo, with a shelf for the P
 
 | Qty | Part | Use |
 |---|---|---|
-| 3 | iPad 11 inch (A16), Wi-Fi, 128GB | One per game to enter the player's details and start the game. One to trigger the photo camera |
+| 3 | iPad 11 inch (A16), Wi-Fi, 128GB | One per game to enter the player's display name and start the game. One to trigger the photo camera |
 | 3 | Rugged case with strap | All three iPads are handheld |
 
-These are separate from the three iPads on the tennis game bench, which Haier supplies. Those run Neon Badger's tennis game inside a small data collection web page, and join the same booth Wi-Fi. See [ACTIVATIONS.md](ACTIVATIONS.md#4-ipad-tennis-game).
+These are separate from the three iPads on the tennis game bench, which Haier supplies. Those run Neon Badger's PlayCanvas tennis game inside a small kiosk web page that collects no data, and join the same booth Wi-Fi. See [ACTIVATIONS.md](ACTIVATIONS.md#4-ipad-tennis-game).
 
 ## Network
 
