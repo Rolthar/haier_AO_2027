@@ -70,3 +70,18 @@ test("stock build that posts nothing: load counts as ready, staff reset reloads"
     await page.evaluate(() => localStorage.removeItem("mock-game:stock"));
   }
 });
+
+test("link down at 'Tap to play': 'Game back in a moment', then a reload once it is back", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.route("**/api/v1/health", (route) => route.abort("internetdisconnected"));
+  await page.getByRole("button", { name: "Tap to play" }).click();
+  await expect(page.getByText("Game back in a moment")).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator("iframe")).toHaveCount(0);
+
+  const reloaded = page.waitForEvent("load");
+  await page.unroute("**/api/v1/health");
+  await reloaded;
+  await expect(page.getByRole("button", { name: "Tap to play" })).toBeVisible();
+});

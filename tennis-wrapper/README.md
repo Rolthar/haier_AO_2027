@@ -41,7 +41,7 @@ its own origin and the origins in its `ALLOWED_PARENT_ORIGINS` (`localhost:5173`
 |---|---|
 | `dev` | The two-origin harness above |
 | `test` | Vitest (jsdom), including the bridge script on the engine stand-in |
-| `e2e` | Playwright against the harness: attract → game → thank you → probe → reload with the cross-origin and the same-origin mock game, and a stock build that posts nothing. Uses the pre-installed Chromium; `playwright test --trace off` |
+| `e2e` | Playwright against the harness: attract → game → thank you → probe → reload with the cross-origin and the same-origin mock game, a stock build that posts nothing, and a dead link at "Tap to play". Uses the pre-installed Chromium; `playwright test --trace off` |
 | `typecheck` | `tsc` |
 | `build` | `vite build` of the standalone kiosk into `dist/` (a bundling check; the cloud app builds the source itself) |
 
