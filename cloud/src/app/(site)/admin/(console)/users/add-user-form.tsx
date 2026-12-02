@@ -11,7 +11,7 @@ export function AddUserForm() {
     <form action={action} className="stack">
       <input name="email" type="email" placeholder="name@example.com" required aria-label="Email" />
       <select name="role" defaultValue="client" aria-label="Role">
-        <option value="client">client (Haier): counts and marketing leads</option>
+        <option value="client">client (Haier): counts only</option>
         <option value="ops">ops (on site): plus photos, email delivery and devices</option>
         <option value="admin">admin: plus users, device tokens, deletion, audit</option>
       </select>

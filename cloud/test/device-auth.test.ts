@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   authenticateDevice,
   createDevice,
+  type DeviceKind,
   parseBearer,
   revokeDevice,
   rotateDeviceToken,
@@ -56,7 +57,7 @@ describe("device auth", () => {
   });
 
   it("stores only a hash of the token", async () => {
-    const device = await makeDevice(db.sql, "bench");
+    const device = await makeDevice(db.sql, "station");
     const rows = await db.sql`select token_hash from devices where id = ${device.id}`;
     expect(rows[0]?.token_hash).toMatch(/^[0-9a-f]{64}$/);
     expect(rows[0]?.token_hash).not.toContain(device.token);
@@ -74,9 +75,6 @@ describe("device auth", () => {
       authenticateDevice(db.sql, `Bearer ${station.token}`, "heartbeat"),
     ).resolves.toBeTruthy();
     await expectCode(authenticateDevice(db.sql, `Bearer ${station.token}`, "photos"), "forbidden");
-    await expectCode(authenticateDevice(db.sql, `Bearer ${station.token}`, "entries"), "forbidden");
-    const bench = await makeDevice(db.sql, "bench");
-    await expectCode(authenticateDevice(db.sql, `Bearer ${bench.token}`, "photos"), "forbidden");
   });
 
   it("rejects a revoked device, and a rotated token replaces the old one", async () => {
@@ -96,14 +94,21 @@ describe("device auth", () => {
     });
   });
 
-  it("refuses a duplicate slug and a bad slug", async () => {
-    await createDevice(db.sql, { slug: "dup-slug", kind: "bench", actor: "test" });
+  it("refuses the retired bench kind", async () => {
     await expectCode(
-      createDevice(db.sql, { slug: "dup-slug", kind: "bench", actor: "test" }),
+      createDevice(db.sql, { slug: "bench-1", kind: "bench" as DeviceKind, actor: "test" }),
+      "bad_request",
+    );
+  });
+
+  it("refuses a duplicate slug and a bad slug", async () => {
+    await createDevice(db.sql, { slug: "dup-slug", kind: "station", actor: "test" });
+    await expectCode(
+      createDevice(db.sql, { slug: "dup-slug", kind: "station", actor: "test" }),
       "conflict",
     );
     await expectCode(
-      createDevice(db.sql, { slug: "Bad Slug", kind: "bench", actor: "test" }),
+      createDevice(db.sql, { slug: "Bad Slug", kind: "station", actor: "test" }),
       "bad_request",
     );
   });
@@ -140,7 +145,7 @@ describe("heartbeat", () => {
   });
 
   it("refuses a heartbeat of another device kind", async () => {
-    const device = await makeDevice(db.sql, "bench");
+    const device = await makeDevice(db.sql, "station");
     await expectCode(
       recordHeartbeat(ctx, device, {
         kind: "photo",

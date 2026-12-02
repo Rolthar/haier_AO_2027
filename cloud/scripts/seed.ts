@@ -3,10 +3,10 @@
  *
  * - admin users `dev-admin@localhost` (admin), `dev-ops@localhost` (ops), `dev-client@localhost`
  *   (client), or ADMIN_DEV_EMAIL as the admin;
- * - consent texts matching the Photo Pi's default (`photo-delivery-v2`) and the tennis kiosk's
- *   (`tennis-marketing-2027-01`), see src/lib/dev-consents.ts;
- * - devices with fixed, well-known dev tokens (`dev-token-<slug>`), so the Photo Pi, stations and
- *   wrapper can be pointed at a local cloud without copying tokens around.
+ * - the consent text matching the Photo Pi's default (`photo-delivery-v2`), see
+ *   src/lib/dev-consents.ts;
+ * - devices with fixed, well-known dev tokens (`dev-token-<slug>`), so the Photo Pi and the
+ *   stations can be pointed at a local cloud without copying tokens around.
  *
  * Refuses to run when NODE_ENV=production or against a non-local database: real device tokens
  * are made in admin, real admins with admin:create, real consent texts with consent:add.
@@ -47,9 +47,6 @@ const devices: [string, DeviceKind, string][] = [
   ["precision-1", "station", "Precision Pi"],
   ["rally-1", "station", "Rally mini PC"],
   ["photo-1", "photo", "Photo Pi"],
-  ["bench-1", "bench", "Bench iPad 1"],
-  ["bench-2", "bench", "Bench iPad 2"],
-  ["bench-3", "bench", "Bench iPad 3"],
 ];
 
 const sql = createSql(url, { max: 1 });

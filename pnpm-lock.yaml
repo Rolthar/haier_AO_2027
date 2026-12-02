@@ -192,9 +192,6 @@ importers:
 
   shared:
     dependencies:
-      libphonenumber-js:
-        specifier: 1.13.17
-        version: 1.13.17
       obscenity:
         specifier: 0.4.6
         version: 0.4.6
@@ -1653,9 +1650,6 @@ packages:
   kysely@0.29.9:
     resolution: {integrity: sha512-K48ErswC3MlIcBqR0pYIIEl+n9rIgwxgzaM1FxKHMXn7egxr1NHj7bCeF98mXl9A3/QoL5I7mo5S/mLXgeDgGA==}
     engines: {node: '>=22.0.0'}
-
-  libphonenumber-js@1.13.17:
-    resolution: {integrity: sha512-V92dxRHhYTsHF5B6IjR8rtKW6qL7xKuERPFFqZt7XQl8A+NikbwEzjhxGpM+R6JnWjaL7/wokWSdTG/eyYAscQ==}
 
   light-my-request@6.8.1:
     resolution: {integrity: sha512-20biUK0HAIPG9BZOK3/4s8uVAkAoi1+qW55lciHZCR0puTWipBgyMPEUjqXDWLjsZeqfO6DGsuwW5eyfsTGtyg==}
@@ -3360,8 +3354,6 @@ snapshots:
       postgres: 4.1.1
 
   kysely@0.29.9: {}
-
-  libphonenumber-js@1.13.17: {}
 
   light-my-request@6.8.1:
     dependencies:

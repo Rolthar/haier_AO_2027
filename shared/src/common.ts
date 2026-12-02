@@ -33,10 +33,6 @@ export function newUuid(): string {
 export const IsoDateTimeSchema = z.iso.datetime({ offset: true });
 export type IsoDateTime = z.infer<typeof IsoDateTimeSchema>;
 
-/** A phone number in E.164 form, for example `+61412345678`. Use `parsePhone` to produce one. */
-export const E164Schema = z.e164();
-export type E164 = z.infer<typeof E164Schema>;
-
 /** A leaderboard day key, `YYYY-MM-DD`, as produced by `todayKey`. */
 export const DayKeySchema = z.iso.date();
 export type DayKey = z.infer<typeof DayKeySchema>;

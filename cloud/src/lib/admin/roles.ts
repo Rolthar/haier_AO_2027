@@ -1,6 +1,7 @@
 /**
  * Admin roles (docs/PLAN.md, "Admin and data export"):
- * - client (Haier): counts and opted-in adult leads, and their export;
+ * - client (Haier): counts only (photos, emails, game plays) and their export, never guest
+ *   contact details;
  * - ops (Rootech on site): adds the photo queue with masked email addresses, delivery status,
  *   Resend and Fix email, and device health;
  * - admin (Rootech lead): adds users, device tokens, deletion and the audit log.
@@ -29,12 +30,10 @@ export function actorOf(session: AdminSession): string {
   return `admin:${session.email}`;
 }
 
-export type ExportDataset = "leads" | "prize_draw" | "counts" | "delivery";
+export type ExportDataset = "counts" | "delivery";
 
 /** Who may export each dataset. */
 export const EXPORT_MIN_ROLE: Record<ExportDataset, AdminRole> = {
-  leads: "client",
-  prize_draw: "admin",
   counts: "client",
   delivery: "ops",
 };

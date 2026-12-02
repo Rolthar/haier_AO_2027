@@ -1,6 +1,7 @@
 /**
- * The email migration applies cleanly on top of a database that was used under SMS delivery,
- * and converts what it holds.
+ * Each data migration applies cleanly on top of a database used under the migrations before it,
+ * and converts what it holds: email delivery on an SMS-era database, then no tennis data on a
+ * database holding tennis entries and bench devices.
  */
 import { copyFile, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -12,11 +13,24 @@ import { createSql, type Sql } from "../src/lib/db.ts";
 import { MIGRATIONS_DIR, migrate } from "../src/lib/migrate.ts";
 
 const EMAIL_MIGRATION = "20261204000000_email_delivery.sql";
+const NO_TENNIS_MIGRATION = "20261205000000_no_tennis_data.sql";
 
 let pg: PGlite;
 let server: PGLiteSocketServer;
 let sql: Sql;
-let oldDir: string;
+let smsDir: string;
+let emailDir: string;
+
+/** A temporary copy of the migrations named before `first`, as the database was before it. */
+async function migrationsBefore(first: string): Promise<string> {
+  const dir = await mkdtemp(path.join(tmpdir(), "haier-migrations-"));
+  for (const file of await readdir(MIGRATIONS_DIR)) {
+    if (file.endsWith(".sql") && file < first) {
+      await copyFile(path.join(MIGRATIONS_DIR, file), path.join(dir, file));
+    }
+  }
+  return dir;
+}
 
 beforeAll(async () => {
   pg = await PGlite.create();
@@ -26,24 +40,20 @@ beforeAll(async () => {
     server as unknown as { server: { address(): { port: number } } }
   ).server.address();
   sql = createSql(`postgres://postgres@127.0.0.1:${address.port}/postgres`, { max: 2 });
-  // The migrations as they were before email delivery.
-  oldDir = await mkdtemp(path.join(tmpdir(), "haier-migrations-"));
-  for (const file of await readdir(MIGRATIONS_DIR)) {
-    if (file.endsWith(".sql") && file < EMAIL_MIGRATION) {
-      await copyFile(path.join(MIGRATIONS_DIR, file), path.join(oldDir, file));
-    }
-  }
+  smsDir = await migrationsBefore(EMAIL_MIGRATION);
+  emailDir = await migrationsBefore(NO_TENNIS_MIGRATION);
 });
 afterAll(async () => {
   await sql.end({ timeout: 1 });
   await server.stop();
   await pg.close();
-  await rm(oldDir, { recursive: true, force: true });
+  await rm(smsDir, { recursive: true, force: true });
+  await rm(emailDir, { recursive: true, force: true });
 });
 
 describe("email delivery migration", () => {
   it("converts an SMS-era database", async () => {
-    await migrate(sql, oldDir);
+    await migrate(sql, smsDir);
     const [device] = await sql<{ id: string }[]>`
       insert into devices (slug, kind, token_hash, scopes)
       values ('photo-1', 'photo', 'h', '{photos}') returning id
@@ -77,7 +87,7 @@ describe("email delivery migration", () => {
     `;
     await sql`insert into ops_alerts (kind, message, sms_attempted) values ('sms_paused', 'm', true)`;
 
-    expect(await migrate(sql)).toEqual([EMAIL_MIGRATION]);
+    expect(await migrate(sql, emailDir)).toEqual([EMAIL_MIGRATION]);
 
     const [photo] = await sql`select * from photos where id = ${photoId}`;
     expect(photo).not.toHaveProperty("phone_e164");
@@ -107,6 +117,87 @@ describe("email delivery migration", () => {
     ).rejects.toThrow(/photos_email_adult_check/);
     await expect(sql`update export_links set dataset = 'sms'`).rejects.toThrow();
     await expect(sql`update download_links set revoke_reason = 'fix_number'`).rejects.toThrow();
+
+    // Running it again does nothing.
+    expect(await migrate(sql, emailDir)).toEqual([]);
+  });
+});
+
+describe("no tennis data migration", () => {
+  it("deletes tennis entries, tennis consent, bench devices and lead exports", async () => {
+    // Runs on the database the email test left, with every earlier migration applied.
+    const [bench] = await sql<{ id: string }[]>`
+      insert into devices (slug, kind, token_hash, scopes)
+      values ('bench-1', 'bench', 'hb', '{heartbeat,entries}') returning id
+    `;
+    const [station] = await sql<{ id: string }[]>`
+      insert into devices (slug, kind, token_hash, scopes)
+      values ('rally-1', 'station', 'hs', '{heartbeat,entries}') returning id
+    `;
+    await sql`
+      insert into play_stats (device_id, day, station, plays)
+      values (${bench?.id ?? ""}, '2027-01-20', 'rally', 1),
+             (${station?.id ?? ""}, '2027-01-20', 'rally', 7)
+    `;
+    const [tennisConsent] = await sql<{ id: string }[]>`
+      insert into consent_texts (activation, purpose, version, sha256, body)
+      values ('tennis', 'marketing', 'tennis-marketing-2027-01', ${"b".repeat(64)}, 'Yes')
+      returning id
+    `;
+    await sql`
+      insert into consent_texts (activation, purpose, version, sha256, body)
+      values ('photo', 'delivery', 'photo-delivery-v2', ${"c".repeat(64)}, 'I agree')
+    `;
+    await sql`
+      insert into entries (id, device_id, first_name, email, adult_confirmed, consent_marketing,
+        prize_draw_entry, consent_version, consent_text_id, created_at_device)
+      values ('33333333-3333-4333-8333-333333333333', ${bench?.id ?? ""}, 'Sam',
+        'sam@example.com', true, true, true, 'tennis-marketing-2027-01',
+        ${tennisConsent?.id ?? null}, now())
+    `;
+    await sql`
+      insert into export_links (token_hash, dataset, created_by, expires_at)
+      values ('l', 'leads', 'admin:x', now()), ('p', 'prize_draw', 'admin:x', now()),
+             ('c', 'counts', 'admin:x', now())
+    `;
+    await sql`
+      insert into audit_log (actor, action, target_type, target_id)
+      values ('admin:x', 'device.create', 'device', ${bench?.id ?? ""})
+    `;
+
+    expect(await migrate(sql)).toEqual([NO_TENNIS_MIGRATION]);
+
+    const [entries] = await sql`select to_regclass('entries') as name`;
+    expect(entries?.name).toBeNull();
+    const consents = await sql`select activation, version from consent_texts`;
+    expect(consents.map((c) => ({ ...c }))).toEqual([
+      { activation: "photo", version: "photo-delivery-v2" },
+    ]);
+    const devices = await sql`select slug, kind, scopes from devices order by slug`;
+    expect(devices.map((d) => ({ ...d }))).toEqual([
+      { slug: "photo-1", kind: "photo", scopes: ["photos"] },
+      { slug: "rally-1", kind: "station", scopes: ["heartbeat"] },
+    ]);
+    const stats = await sql`select device_id, plays from play_stats`;
+    expect(stats.map((r) => ({ ...r }))).toEqual([{ device_id: station?.id, plays: 7 }]);
+    const datasets = await sql`select dataset from export_links order by dataset`;
+    expect(datasets.map((d) => d.dataset)).toEqual(["counts", "delivery"]);
+    const [audit] = await sql`select count(*)::int as n from audit_log`;
+    expect(audit?.n).toBe(1);
+
+    // The new rules hold.
+    await expect(
+      sql`insert into devices (slug, kind, token_hash, scopes) values ('b', 'bench', 'x', '{}')`,
+    ).rejects.toThrow(/devices_kind_check/);
+    await expect(
+      sql`
+        insert into consent_texts (activation, purpose, version, sha256, body)
+        values ('tennis', 'marketing', 'v', ${"d".repeat(64)}, 'b')
+      `,
+    ).rejects.toThrow(/consent_texts_activation_check/);
+    await expect(sql`update export_links set dataset = 'leads'`).rejects.toThrow(
+      /export_links_dataset_check/,
+    );
 
     // Running it again does nothing.
     expect(await migrate(sql)).toEqual([]);

@@ -22,7 +22,7 @@ export function CreateDeviceForm() {
     <form action={action} className="stack">
       <input
         name="slug"
-        placeholder="slug, e.g. bench-4"
+        placeholder="slug, e.g. photo-1"
         required
         pattern="[a-z0-9][a-z0-9-]{0,62}"
       />
@@ -33,7 +33,6 @@ export function CreateDeviceForm() {
         </option>
         <option value="station">station (Precision, Rally): heartbeat</option>
         <option value="photo">photo (Photo Pi): heartbeat, photos</option>
-        <option value="bench">bench (tennis iPad): heartbeat, entries</option>
       </select>
       <button type="submit" disabled={pending}>
         Create device

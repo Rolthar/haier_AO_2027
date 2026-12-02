@@ -32,10 +32,6 @@ export default async function OverviewPage({
   ]);
   const { denied } = await searchParams;
   const exportOptions: ExportOption[] = [
-    { value: "leads", label: "Marketing leads, with consent text" },
-    ...(hasRole(session.role, EXPORT_MIN_ROLE.prize_draw)
-      ? [{ value: "prize_draw", label: "Prize draw entries, with consent text" }]
-      : []),
     { value: "counts", label: "Counts by day and activation" },
     ...(hasRole(session.role, EXPORT_MIN_ROLE.delivery)
       ? [{ value: "delivery", label: "Email delivery summary" }]
@@ -78,9 +74,6 @@ export default async function OverviewPage({
           />
         )}
         {ops && <Tile value={overview.flaggedPhotos} label='"Not your photo?" flags' />}
-        <Tile value={overview.entriesToday} label="Tennis entries" />
-        <Tile value={overview.leadsToday} label="Marketing opt-ins today" />
-        <Tile value={overview.leadsTotal} label="Marketing opt-ins, event" />
         {overview.playsToday.map((p) => (
           <Tile key={p.station} value={p.plays} label={`${p.station} plays`} />
         ))}

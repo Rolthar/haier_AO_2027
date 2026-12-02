@@ -11,7 +11,6 @@ import { createAdminAccount, resetAdminTwoFactor, setAdminPassword } from "@/lib
 import { getAuth } from "@/lib/admin/auth.ts";
 import { createExportLink, isExportDataset } from "@/lib/admin/exports.ts";
 import {
-  deleteEntry,
   disableAdminUser,
   type PhotoQueueRow,
   parsePhotoSearch,
@@ -149,15 +148,6 @@ export async function deletePhoto(form: FormData): Promise<void> {
   await requestPhotoRemoval(ctx, photoId, "admin", actorOf(session));
   after(() => purgeInBackground(ctx, photoId));
   revalidatePath("/admin/photos");
-}
-
-// ---- Leads (admin) ---------------------------------------------------------------------------
-
-/** Deletes a tennis entry on the guest's request, keeping a tombstone. */
-export async function deleteEntryAction(form: FormData): Promise<void> {
-  const session = await requireAdminOrThrow("admin");
-  await deleteEntry(getAppContext(), session, text(form, "entryId"));
-  revalidatePath("/admin/leads");
 }
 
 // ---- Devices (admin) -------------------------------------------------------------------------

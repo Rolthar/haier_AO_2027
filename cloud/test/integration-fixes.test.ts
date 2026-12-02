@@ -5,7 +5,6 @@ import { consumeExportLink } from "../src/lib/admin/exports.ts";
 import { DEV_CONSENT_TEXTS } from "../src/lib/dev-consents.ts";
 import { AppError } from "../src/lib/errors.ts";
 import { registerPhoto } from "../src/lib/photos.ts";
-import { kioskAppVersion } from "../src/lib/tennis.ts";
 import {
   createTestContext,
   createTestDb,
@@ -103,14 +102,5 @@ describe("CSV export from the admin form", () => {
     form.set("dataset", "everything");
     const state = await createExportAction({ ok: false, message: null, downloadUrl: null }, form);
     expect(state).toMatchObject({ ok: false, downloadUrl: null });
-  });
-});
-
-describe("kiosk appVersion", () => {
-  it("prefers APP_VERSION, then the commit, then the package version", () => {
-    expect(kioskAppVersion({ APP_VERSION: "1.2.3", VERCEL_GIT_COMMIT_SHA: "abc" })).toBe("1.2.3");
-    expect(kioskAppVersion({ VERCEL_GIT_COMMIT_SHA: "0123456789abcdef0123" })).toBe("0123456789ab");
-    expect(kioskAppVersion({ HAIER_CLOUD_VERSION: "0.1.0" })).toBe("cloud-0.1.0");
-    expect(kioskAppVersion({})).not.toBe("dev");
   });
 });

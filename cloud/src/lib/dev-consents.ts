@@ -1,16 +1,15 @@
 /**
- * The consent texts `db:seed` creates (and the tests use). Each must match what a device sends:
- * - photo: the Photo Pi's default `consent_version` and `consent_text`
- *   (photo/src/photo_station/config.py), copied exactly;
- * - tennis: TENNIS_CONSENT_VERSION, whose body is the opt-in label shown on the bench iPad.
+ * The consent texts `db:seed` creates (and the tests use). Photo is the only activation that
+ * records consent, and each text must match what the Photo Pi sends: its default
+ * `consent_version` and `consent_text` (photo/src/photo_station/config.py), copied exactly.
  * Production texts are Haier-approved wording, inserted the same way with their own versions.
  */
 import { sha256Hex } from "./crypto.ts";
 import type { Db } from "./db.ts";
 
 export interface ConsentTextSeed {
-  activation: "photo" | "tennis";
-  purpose: "delivery" | "marketing";
+  activation: "photo";
+  purpose: "delivery";
   version: string;
   body: string;
 }
@@ -24,12 +23,6 @@ export const DEV_CONSENT_TEXTS: ConsentTextSeed[] = [
       "I am 18 or over (or the adult responsible for the child in this photo). I agree to " +
       "Haier storing this photo and emailing it, with a download link, to this address. " +
       "The photo and address are deleted by 28 February 2027.",
-  },
-  {
-    activation: "tennis",
-    purpose: "marketing",
-    version: "tennis-marketing-2027-01",
-    body: "Yes, Haier Australia can email me news and offers. Unsubscribe anytime.",
   },
 ];
 

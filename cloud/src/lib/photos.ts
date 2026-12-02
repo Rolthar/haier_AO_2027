@@ -48,8 +48,8 @@ interface PhotoRow {
 
 export async function consentTextId(
   db: Db,
-  activation: "photo" | "tennis",
-  purpose: "delivery" | "marketing",
+  activation: "photo",
+  purpose: "delivery",
   version: string,
 ): Promise<string | null> {
   const [row] = await db<{ id: string }[]>`
