@@ -56,17 +56,11 @@ describe("common rules", () => {
 });
 
 describe("heartbeat", () => {
-  it("rejects an unknown kind, including the retired bench iPad", () => {
-    for (const kind of ["toaster", "bench"]) {
-      const body = { ...fixture("heartbeat-request--photo"), kind };
+  it("rejects an unknown kind, including the retired bench iPad and game stations", () => {
+    for (const kind of ["toaster", "bench", "station"]) {
+      const body = { ...fixture("heartbeat-request"), kind };
       expect(HeartbeatRequestSchema.safeParse(body).success, kind).toBe(false);
     }
-  });
-
-  it("caps top scores at 10", () => {
-    const body = fixture("heartbeat-request--station");
-    const stats = { day: "2027-01-20", plays: 1, topScores: Array(11).fill(1) };
-    expect(HeartbeatRequestSchema.safeParse({ ...body, stats }).success).toBe(false);
   });
 });
 

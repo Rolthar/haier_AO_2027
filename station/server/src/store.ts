@@ -324,14 +324,6 @@ export class Store {
     return row.n + 1;
   }
 
-  /** Plays (every finished session except aborts) and the top scores for a day, for the cloud. */
-  dayStats(day: string): { plays: number; topScores: number[] } {
-    const row = this.db
-      .prepare("SELECT COUNT(*) AS n FROM results WHERE day = ? AND outcome != 'aborted'")
-      .get(day) as { n: number };
-    return { plays: row.n, topScores: this.leaderboard(day).map((e) => e.score) };
-  }
-
   // -------------------------------------------------------------------------------------------
   // Backup
 

@@ -6,13 +6,7 @@
  * can be repeated safely. Errors use `ApiErrorSchema` with a 4xx or 5xx status.
  */
 import { z } from "zod";
-import {
-  ConsentVersionSchema,
-  DayKeySchema,
-  IsoDateTimeSchema,
-  StationIdSchema,
-  UuidSchema,
-} from "./common.ts";
+import { ConsentVersionSchema, IsoDateTimeSchema, UuidSchema } from "./common.ts";
 import { EmailSchema } from "./email.ts";
 
 export const DEVICE_API_BASE = "/api/v1/device";
@@ -49,9 +43,11 @@ export const ApiErrorSchema = z.object({
 export type ApiError = z.infer<typeof ApiErrorSchema>;
 
 // ---------------------------------------------------------------------------------------------
-// Heartbeat: POST /api/v1/device/heartbeat, every 60 s from every station and the Photo Pi
+// Heartbeat: POST /api/v1/device/heartbeat, every 60 s from the Photo Pi
 
-const HeartbeatBaseSchema = z.object({
+/** The game stations never call the cloud, so the Photo Pi is the only device that sends one. */
+export const HeartbeatRequestSchema = z.object({
+  kind: z.literal("photo"),
   sentAt: IsoDateTimeSchema,
   appVersion: z.string().min(1).max(64),
   uptimeS: z.number().int().nonnegative(),
@@ -59,32 +55,11 @@ const HeartbeatBaseSchema = z.object({
   cpuTempC: z.number().optional(),
   wifiRssiDbm: z.number().optional(),
   lastError: z.string().max(500).optional(),
-});
-
-/** Precision Pi and Rally mini PC. Counts and top scores only, never names. */
-export const StationHeartbeatSchema = HeartbeatBaseSchema.extend({
-  kind: z.literal("station"),
-  station: StationIdSchema,
-  stats: z.object({
-    day: DayKeySchema,
-    plays: z.number().int().nonnegative(),
-    /** Best first. Error in ms for Precision, duration in ms for Rally. */
-    topScores: z.array(z.number().nonnegative()).max(10),
-  }),
-});
-
-export const PhotoHeartbeatSchema = HeartbeatBaseSchema.extend({
-  kind: z.literal("photo"),
   cameraOk: z.boolean(),
   lastCaptureAt: IsoDateTimeSchema.nullable(),
   queueDepth: z.number().int().nonnegative(),
   oldestPendingAgeS: z.number().int().nonnegative().nullable(),
 });
-
-export const HeartbeatRequestSchema = z.discriminatedUnion("kind", [
-  StationHeartbeatSchema,
-  PhotoHeartbeatSchema,
-]);
 export type HeartbeatRequest = z.infer<typeof HeartbeatRequestSchema>;
 
 /**

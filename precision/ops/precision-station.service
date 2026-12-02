@@ -18,7 +18,7 @@ Environment=NODE_ENV=production
 Environment=STATION=precision
 Environment=PORT=8080
 Environment=DATA_DIR=/data/precision
-# CLOUD_URL, DEVICE_TOKEN and APP_VERSION go here. The heartbeat is off without CLOUD_URL.
+# APP_VERSION goes here.
 EnvironmentFile=-/etc/haier/precision.env
 ExecStart=/opt/node/bin/node src/main.ts
 Restart=always

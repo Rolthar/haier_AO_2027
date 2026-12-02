@@ -24,7 +24,7 @@ export async function startRally(config: Partial<StationConfig> = {}): Promise<{
   port: number;
 }> {
   const rally = await createRallyStation({
-    config: { port: 0, host: "127.0.0.1", dataDir: ":memory:", cloudUrl: null, ...config },
+    config: { port: 0, host: "127.0.0.1", dataDir: ":memory:", ...config },
     logger: silentLog,
     defaultSettings: testSettings,
     uiDir: null,

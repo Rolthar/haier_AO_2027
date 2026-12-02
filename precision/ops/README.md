@@ -4,7 +4,7 @@ The Pi runs two services and a kiosk:
 
 | What | Port | Code |
 |---|---|---|
-| `precision-station.service`: the station server (players, sessions, leaderboard, ambassador page and settings, game API, backup, heartbeat). The same server Rally runs | 8080, LAN | `station/server` |
+| `precision-station.service`: the station server (players, sessions, leaderboard, ambassador page and settings, game API, backup). The same server Rally runs | 8080, LAN | `station/server` |
 | `precision-game.service`: the game (button, LED controller, countdown, launch, judging, TV page) | 8081, loopback only | `precision` |
 | `precision-kiosk.service` (user service): Chromium showing the TV page | | |
 
@@ -29,15 +29,11 @@ The game polls the station's game API on `127.0.0.1:8080/game/*`, exactly like R
 3. Log in on the desktop as `haier`, rotate the display to portrait in Screen Configuration (1080p60, not 4K) and save. This writes `~/.config/kanshi/config`, which the labwc autostart applies with `kanshi &` at every login.
 4. **Rotation check:** reboot with the TV connected, then switch the TV off and on again. The TV page must come back in portrait both times. With the EDID emulator fitted, also check after unplugging the HDMI cable. If it comes up landscape, open Screen Configuration again, save, and check `~/.config/kanshi/config` names the HDMI output.
 5. Install Tailscale (`curl -fsSL https://tailscale.com/install.sh | sh && sudo tailscale up`).
-6. Put the cloud settings in `/etc/haier/precision.env` (mode 600):
+6. Put the app version in `/etc/haier/precision.env`:
 
    ```sh
-   CLOUD_URL=https://admin.<domain>
-   DEVICE_TOKEN=<token from admin>
    APP_VERSION=<git sha>
    ```
-
-   Leave `CLOUD_URL` out to run with no heartbeat.
 7. Deploy the app (below) and reboot. From power on, the TV should show attract mode in about 35 s.
 
 ## Deploy

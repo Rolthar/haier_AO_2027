@@ -70,8 +70,6 @@ export interface StationCoreOptions {
 export interface CoreHooks {
   /** The snapshot changed. */
   onChange(): void;
-  /** Whether the cloud answered lately. */
-  cloudReachable(): boolean;
 }
 
 const ok: CommandResult = { ok: true };
@@ -90,7 +88,7 @@ export class StationCore {
   readonly station: StationId;
   readonly store: Store;
   readonly log: Logger;
-  hooks: CoreHooks = { onChange: () => {}, cloudReachable: () => false };
+  hooks: CoreHooks = { onChange: () => {} };
 
   private state: StationState = "idle";
   private session: Session | null = null;
@@ -173,7 +171,6 @@ export class StationCore {
       // Device status is only as fresh as the game's last poll.
       button: connected ? this.devices.button : null,
       plasma: connected ? this.devices.plasma : null,
-      cloudReachable: this.hooks.cloudReachable(),
     };
   }
 

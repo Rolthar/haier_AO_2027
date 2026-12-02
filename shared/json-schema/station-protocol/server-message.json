@@ -497,16 +497,12 @@
                 "boolean",
                 "null"
               ]
-            },
-            "cloudReachable": {
-              "type": "boolean"
             }
           },
           "required": [
             "gameConnected",
             "button",
-            "plasma",
-            "cloudReachable"
+            "plasma"
           ]
         }
       },

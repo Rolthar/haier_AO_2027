@@ -61,8 +61,7 @@
   "health": {
     "gameConnected": true,
     "button": true,
-    "plasma": true,
-    "cloudReachable": false
+    "plasma": true
   },
   "settings": {
     "station": "precision",

@@ -56,7 +56,6 @@ describe("Store", () => {
     ]);
     expect(store.rankOf(early, "2027-01-20")).toBe(2);
     expect(store.rankOf(early, null)).toBe(3);
-    expect(store.dayStats("2027-01-20")).toEqual({ plays: 4, topScores: [1.5, 5, 5] });
   });
 
   it("ranks Rally higher-is-better", () => {

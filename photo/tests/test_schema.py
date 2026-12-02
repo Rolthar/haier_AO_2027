@@ -136,7 +136,7 @@ def test_schema_catches_a_wrong_message(checker: SchemaChecker) -> None:
 
 FIXTURE_MODELS: dict[str, type[BaseModel] | object] = {
     "api-error": models.ApiError,
-    "heartbeat-request--photo": models.PhotoHeartbeat,
+    "heartbeat-request": models.PhotoHeartbeat,
     "heartbeat-response": models.HeartbeatResponse,
     "photo-register-request": models.PhotoRegisterRequest,
     "photo-register-response": models.PhotoRegisterResponse,
@@ -167,8 +167,7 @@ def test_every_photo_fixture_is_covered() -> None:
     photo = {
         p.stem
         for p in FIXTURES_DIR.glob("*.json")
-        if p.stem.startswith(("photo-", "api-error", "heartbeat-response"))
-        or p.stem == "heartbeat-request--photo"
+        if p.stem.startswith(("photo-", "api-error", "heartbeat-"))
     }
     assert photo == set(FIXTURE_MODELS)
 
