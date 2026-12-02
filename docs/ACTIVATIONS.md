@@ -26,18 +26,18 @@ How each experience in the Haier Performance Lab (Australian Open 2027) works, f
 | Precision Game | Hits a big button the moment a racing light reaches the target | Its own Raspberry Pi 5 | Ambassador iPad | No |
 | Rally | Runs on the spot on a sensor pad to keep a tennis rally going | Its own mini PC (Unity) | Ambassador iPad | No |
 | Photo moment | Sits on a replica umpire's chair and gets a photo by email | Its own Raspberry Pi 5 with camera | Photo iPad | Yes, to email photos |
-| iPad tennis game | Taps the screen and plays a tennis game. Nothing is asked and nothing is saved | Hosted online, played on three bench iPads | The guest (self-serve) | Yes, to load the game |
+| iPad tennis game | Taps the screen and plays a tennis game. Nothing is asked and nothing is saved | Hosted online, played on three bench iPads | The guest taps to play, with an ambassador at the bench | Yes, to load the game |
 
 The activations are independent. Each has its own computer or hosting, there is no shared server, and there is no guest account or profile across stations. If one stops, the others carry on.
 
-The photo moment is the only activation that sends or stores guest information (email address, consent and photo) in the cloud. The games keep a display name on their own machine and nowhere else. The tennis game collects nothing.
+The photo moment is the only activation that sends or stores guest information in the cloud: the email address, the photo (which may show children), the answers to "Are you 18 or over?" and "Is anyone in the photo under 18?", and a record of the consent. The games keep a display name on their own machine and nowhere else. The tennis game collects nothing.
 
 ## Architecture
 
 The build splits into two groups.
 
 - **Local:** the two games. Each runs its own game and leaderboard server on its own machine at the booth. They need the booth Wi-Fi, but never the internet.
-- **Online:** the photo moment and the iPad tennis game. The photo Pi sends photos and email addresses to the cloud. The bench iPads only load the game and save nothing. Both need the 5G link.
+- **Online:** the photo moment and the iPad tennis game. The photo Pi sends photos, email addresses and consent records to the cloud. The bench iPads only load the game and save nothing. Both need the 5G link.
 
 ```mermaid
 flowchart TB
@@ -175,9 +175,10 @@ The chair is about 2.6 m tall, in a space 2.89 m high.
 
 ### What the guest sees
 
+- The ambassador asks "Are you 18 or over?" and whether anyone in the photo is under 18. A child can be in the photo, but the adult responsible for them must be there, and the photo goes to that adult.
 - They climb onto the umpire's chair in front of a stadium crowd mural.
 - An ambassador triggers the photo from an iPad, and the guest picks the shot or retakes it.
-- The guest (or the adult responsible for a child in the photo) types their email address on the iPad. If the domain looks like a typo, the iPad asks "Did you mean gmail.com?", then reads the address back in large type to confirm.
+- The guest (or the adult responsible for a child in the photo) types their email address on the iPad. If the domain looks like a typo, the iPad asks "Did you mean gmail.com?", then reads the address back in large type to confirm. They tick one box to agree to the photo being emailed. There is no marketing opt-in.
 - The photo arrives by email, attached, with a link to a Haier download page (Download, Share, Delete my photo, Not your photo?).
 
 ### Flow
@@ -200,7 +201,7 @@ sequenceDiagram
 
 - **A Raspberry Pi with a Pi camera** sits on a fixed, covered bracket aimed at the chair.
 - **The camera just takes the picture.** There is no extra processing.
-- **The iPad is only the remote control.** It sends the trigger and the email address to the Pi over the booth Wi-Fi. The Pi checks the address and suggests a fix for a likely typo.
+- **The iPad is only the remote control.** It sends the trigger, the two age answers, the email address and the consent tick to the Pi over the booth Wi-Fi, and keeps nothing itself. The Pi checks the address and suggests a fix for a likely typo.
 - **Focus and exposure are locked in software,** so every guest's photo looks the same.
 - **Photos are saved on the Pi first, then sent.** If the 5G link drops, photos queue and go out when it returns. A dropout delays an email but does not lose a photo.
 - **The cloud stores the photo and emails it,** as an attachment plus a download link, using a private Vercel Blob store and Resend.
@@ -210,6 +211,7 @@ sequenceDiagram
 
 - **An emailed photo cannot be recalled.** Delete my photo and Not your photo? remove the cloud copy and stop the link working, but the attached copy stays in the inbox. A mistyped address sends the photo to a stranger, which is why the address is read back before the photo is sent.
 - Resend has no Australian region, so guest email addresses and photos pass through an overseas processor. Haier's privacy policy must say so.
+- The Pi deletes the photo and the address 24 hours after the cloud confirms it has them. The cloud keeps the photo, the address and the download link until the proposed date of 28 February 2027 (see [PLAN.md](PLAN.md#age-consent-and-data-policy)).
 - Photo quality depends on Taboo's photo lighting on the chair. A Pi camera does not do the automatic clean-up a phone does.
 - The wide or standard camera lens is chosen on site, by the distance from the bracket to the chair.
 
@@ -244,15 +246,15 @@ sequenceDiagram
 - **Neon Badger builds the game in PlayCanvas.** Rootech builds only a thin wrapper that hosts it on the web.
 - **Both are online.** The bench iPads open the wrapper's web address like any website. Nothing for this activation is served from the booth.
 - **The wrapper is a small kiosk page.** It shows the attract screen, loads the game inside the same page, then shows a thank-you.
-- **It collects nothing.** There is no age question, form, email or consent. Nothing is stored on the iPad or sent to the cloud.
+- **It collects nothing.** There is no age question, form, email or consent. The wrapper stores nothing on the iPad and sends nothing to the cloud, and the game gets only an anonymous session number.
 - **It resets itself** after each game with a full reload, so the next guest always starts fresh.
-- **It never shows a Safari error.** Before each reload it checks the internet. If the link is down, it shows "Game back in a moment" and reloads once the link returns.
+- **It keeps Safari's error page off the screen.** Before each reload it checks the internet. If the link is down, it shows "Game back in a moment" and reloads once the link returns.
 
 ### Things to know
 
 - The game loads over the internet, so a 5G dropout stops new games on the bench until the link returns. There is no guest data to lose.
-- The game can tell the wrapper when a game has finished, using a small agreed message. If Neon Badger's build does not send it, the wrapper still works: a time limit and the docent's staff reset end each game.
-- Where the game is hosted is not decided yet (see [Open decisions](#open-decisions)). The wrapper works with the game on another website or served from our own cloud app.
+- The game can tell the wrapper when a game has finished, using a small agreed message. If Neon Badger's build does not send it, the wrapper still works: a time limit and the ambassador's staff reset end each game.
+- Where the game is hosted is not decided yet (see [Open decisions](#open-decisions)). The wrapper is built to work with the game on another website or served from our own cloud app. Neither has been tried with a real PlayCanvas build yet.
 
 ## Leaderboards
 
@@ -284,7 +286,7 @@ Start-up behaviour: both Pis and the mini PC should boot straight into their app
 | Problem | What still works | What to do |
 |---|---|---|
 | 5G drops | Both games, and photos are still taken | Photos queue on the Pi and send later. New tennis games will not load: the bench iPads show "Game back in a moment" and reload when the link returns |
-| A bench iPad is frozen or blank | Everything else | Use the staff reset (five taps in the top-right corner). If that fails, restart that iPad |
+| A bench iPad is frozen or blank | Everything else | Use the staff reset (five quick taps in the top-right corner). If it shows a Safari error page, open the game again from the Home Screen icon. If that fails, restart that iPad |
 | Booth Wi-Fi drops | Nothing can be started from the iPads | Restart the router. Check it is not blocked inside the enclosure |
 | Precision Pi fails | Rally, photos, tennis game | Swap in the spare Pi with the spare SD card |
 | LED strip section dead | Rally, photos, tennis game | Swap the roll for the spare |
@@ -304,7 +306,7 @@ Start-up behaviour: both Pis and the mini PC should boot straight into their app
 ## Open decisions
 
 - **5G signal in the container.** Two activations now depend on it. Test early at bump-in, and ask Taboo whether a venue network line is available as a fallback.
-- **Tennis game hosting.** Confirm how Neon Badger publishes the PlayCanvas build: on another website (which must let our wrapper show it in a frame), or as an exported zip that our cloud app serves. Also confirm whether it tells the wrapper when a game has finished.
+- **Tennis game hosting.** Confirm how Neon Badger publishes the PlayCanvas build: on another website (which must let our wrapper show it in a frame), or as an exported zip that our cloud app serves. Nobody has checked yet whether PlayCanvas's own hosting allows that. Also confirm whether the game tells the wrapper when a game has finished, and how big the build is, which sets how much 5G data the bench uses.
 - **Consent and privacy.** Only the photo moment collects guest information: email addresses and photos, some of children, and no phone numbers. Photos are emailed as attachments, which cannot be recalled. The games keep a display name on their own machine only, and the tennis game collects nothing. Haier's privacy and legal contact to sign off the photo moment, supply its consent wording and decide how long photos and email addresses are kept. See [PLAN.md](PLAN.md#age-consent-and-data-policy).
 - **Email sending domain** and whether replies go to a monitored inbox or no-reply. Haier and Taboo to choose.
 - **Leaderboard names.** Decide between a profanity filter and ambassador approval.

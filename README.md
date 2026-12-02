@@ -2,7 +2,7 @@
 
 Software for the Haier Performance Lab booth: two game stations (Precision and Rally), the photo moment that emails each guest their photo (attached, plus a download link), the bench iPad wrapper that hosts the PlayCanvas tennis game, and the cloud app with admin and data export. Only the photo moment sends or stores guest information in the cloud.
 
-The plan is in [docs/PLAN.md](docs/PLAN.md), with the architecture diagram in [docs/ARCHITECTURE.pdf](docs/ARCHITECTURE.pdf). The guest experience is in [docs/ACTIVATIONS.md](docs/ACTIVATIONS.md) and the hardware in [docs/HARDWARE.md](docs/HARDWARE.md).
+The plan is in [docs/PLAN.md](docs/PLAN.md). The architecture diagrams in [docs/ARCHITECTURE.pdf](docs/ARCHITECTURE.pdf) predate the switch from SMS to email (30 November 2026) and the 2 December 2026 change that left the photo moment as the only activation collecting guest data, so they still show SMS delivery and a tennis lead form with entries; where they differ, PLAN.md is current. The guest experience is in [docs/ACTIVATIONS.md](docs/ACTIVATIONS.md) and the hardware in [docs/HARDWARE.md](docs/HARDWARE.md).
 
 ## Folders
 

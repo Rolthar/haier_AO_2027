@@ -5,7 +5,7 @@ Everything physical in the Haier Performance Lab activation (Australian Open 202
 The build is plug and play. Nothing is soldered. Every part plugs in or screws into a terminal with a small screwdriver.
 
 - How each experience works for a guest: see [ACTIVATIONS.md](ACTIVATIONS.md)
-- Status: design agreed 27 November 2026, parts not yet ordered. Items still to confirm are listed at the end.
+- Status: design agreed 27 November 2026, parts not yet ordered. Items still to confirm are listed at the end. The software plan proposes a few cheap additions (spare router, EDID emulators, RTC batteries, high-endurance SD cards, external antennas) that are not in these lists yet: see [PLAN.md](PLAN.md#changes-to-the-agreed-design).
 
 ## Contents
 
@@ -192,6 +192,7 @@ These are separate from the three iPads on the tennis game bench, which Haier su
 - Both Pis and the mini PC get a **fixed IP address** reserved on the router, so the iPads always find them.
 - The Pi 5 has Wi-Fi built in. The mini PC uses the Ethernet lead, so it needs no Wi-Fi.
 - The 5G link carries the photo uploads and the whole iPad tennis game, so it matters for two activations. The two SIMs are on different carriers so one can cover for the other.
+- The SIM data plans are not sized yet. The bench iPads load the tennis game for every guest, so the size of Neon Badger's PlayCanvas build sets most of the data use. Size the plans once the build size is known, and prefer large or postpaid plans (see [PLAN.md](PLAN.md#actions-this-week)).
 - The router sits inside a steel container. 5G signal needs checking on site early in bump-in.
 
 ## Power
@@ -266,4 +267,5 @@ No soldering iron is needed.
 - **Strip fixing.** Not yet chosen. Tape alone will not hold on the silicone sleeve in the heat. Options are screw-on strip clips, an aluminium channel with a diffuser, or a wall face built by Taboo.
 - **Camera distance.** Measure from the bracket to the chair to choose between the wide and standard camera.
 - **5G signal** inside the container. Two activations depend on it, so ask Taboo whether a venue network line is available as a fallback.
-- **iPads.** Whether Haier or Taboo supplies any of the three.
+- **Handheld iPads.** Whether Haier or Taboo supplies any of the three handheld iPads on this list.
+- **Bench iPad power.** The three bench iPads are not in the power table. They run a WebGL game all day, so Taboo to provide an outlet and chargers at the bench.

@@ -131,6 +131,78 @@ describe("game iframe and messages", () => {
   });
 });
 
+describe("races and failures around ready", () => {
+  it("load and game:activity before a re-render: neither undoes the other", () => {
+    toGame();
+    const frame = iframe();
+    if (!frame) throw new Error("no iframe");
+    const session = sessionOf(frame);
+    act(() => {
+      frame.dispatchEvent(new Event("load"));
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: gameMessage("game:activity", {}, session),
+          origin: GAME_ORIGIN,
+          source: frame.contentWindow,
+        }),
+      );
+    });
+    expect(screen.queryByText("Loading the game…")).toBeNull();
+    // Still ready: the ready timeout does not fire a retry.
+    act(() => vi.advanceTimersByTime(30_000));
+    expect(iframe()).toBe(frame);
+    // And the activity counted: the idle prompt runs.
+    act(() => vi.advanceTimersByTime(30_000));
+    expect(screen.getByText("Still playing?")).toBeTruthy();
+  });
+
+  it("game:error LOAD_FAILED after load (assets failed) retries rather than thanking the guest", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    toGame();
+    const frame = iframe();
+    if (!frame) throw new Error("no iframe");
+    const first = sessionOf(frame);
+    fireEvent.load(frame);
+    post(gameMessage("game:error", { code: "LOAD_FAILED" }));
+    expect(screen.queryByText("Thanks for playing!")).toBeNull();
+    expect(sessionOf(iframe())).not.toBe(first);
+    expect(screen.getByText("Game is warming up…")).toBeTruthy();
+  });
+
+  it("link down at 'Tap to play': 'Game back in a moment', not the frame's error page", async () => {
+    const { reload, probe } = toGame({}, [false, true]);
+    const frame = iframe();
+    if (!frame) throw new Error("no iframe");
+    // A failed frame still fires load.
+    fireEvent.load(frame);
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+    expect(iframe()).toBeNull();
+    expect(screen.getByText("Game back in a moment")).toBeTruthy();
+    await act(async () => vi.advanceTimersByTimeAsync(5_000));
+    expect(probe).toHaveBeenCalledTimes(2);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("a late failed start probe does not touch a game that already ended", async () => {
+    installFakeTimers();
+    let answer: (ok: boolean) => void = () => {};
+    const probe = vi.fn(() => new Promise<boolean>((resolve) => (answer = resolve)));
+    const reload = vi.fn();
+    render(
+      <KioskApp
+        config={baseConfig}
+        createServices={() => ({ probe, reload, newId: newUuid })}
+      />,
+    );
+    start();
+    post(gameMessage("game:ready", {}));
+    post(gameMessage("game:over", { score: 3, durationMs: 1 }));
+    await act(async () => answer(false));
+    expect(screen.getByText("Thanks for playing!")).toBeTruthy();
+    expect(screen.queryByText("Game back in a moment")).toBeNull();
+  });
+});
+
 describe("a same-origin game (/game/index.html)", () => {
   it("resolves the path on this origin and accepts messages from this origin only", () => {
     toGame({ gameUrl: "/game/index.html" });
@@ -163,7 +235,7 @@ describe("a stock PlayCanvas build that posts no messages", () => {
 
 describe("timers", () => {
   it("not ready in 25 s: retries once, then the offline screen; reloads once reachable", async () => {
-    const { reload, probe } = toGame({}, [false, true]);
+    const { reload, probe } = toGame({}, [true, false, true]);
     const first = sessionOf(iframe());
     act(() => vi.advanceTimersByTime(24_999));
     expect(sessionOf(iframe())).toBe(first);
@@ -176,7 +248,7 @@ describe("timers", () => {
     expect(screen.getByText("Game back in a moment")).toBeTruthy();
     expect(reload).not.toHaveBeenCalled();
     await act(async () => vi.advanceTimersByTimeAsync(5_000));
-    expect(probe).toHaveBeenCalledTimes(2);
+    expect(probe).toHaveBeenCalledTimes(3);
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
@@ -273,18 +345,23 @@ describe("staff reset", () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
-  it("works on the offline screen too: a straight reload, no probe", async () => {
-    const { reload, probe } = toGame({}, [false]);
+  it("probes first: with the link down it shows 'Game back in a moment', never a dead reload", async () => {
+    const { reload, probe } = toGame({}, [true, false, false, true]);
     post(gameMessage("game:ready", {}));
-    post(gameMessage("game:over", { score: 5, durationMs: 1 }));
-    fireEvent.click(screen.getByRole("button", { name: "Finish" }));
     await act(async () => vi.advanceTimersByTimeAsync(0));
-    expect(screen.getByText("Game back in a moment")).toBeTruthy();
-    const probes = probe.mock.calls.length;
     const corner = screen.getByTestId("staff-corner");
     for (let i = 0; i < 5; i += 1) fireEvent.pointerDown(corner);
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+    expect(reload).not.toHaveBeenCalled();
+    expect(screen.getByText("Game back in a moment")).toBeTruthy();
+    expect(iframe()).toBeNull();
+    // More staff taps start nothing new; the offline screen keeps probing and reloads.
+    for (let i = 0; i < 5; i += 1) fireEvent.pointerDown(corner);
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+    expect(probe).toHaveBeenCalledTimes(2);
+    await act(async () => vi.advanceTimersByTimeAsync(10_000));
+    expect(probe).toHaveBeenCalledTimes(4);
     expect(reload).toHaveBeenCalledTimes(1);
-    expect(probe.mock.calls.length).toBe(probes);
   });
 
   it("sits in the configured corner (top-right by default)", () => {
@@ -310,7 +387,8 @@ describe("staff reset", () => {
 
 describe("reset after the thank-you screen", () => {
   function toThanks(probeResults: boolean[]) {
-    const ctx = toGame({}, probeResults);
+    // The first probe is the one "Tap to play" makes.
+    const ctx = toGame({}, [true, ...probeResults]);
     post(gameMessage("game:ready", {}));
     post(gameMessage("game:over", { score: 5, durationMs: 1 }));
     return ctx;
@@ -320,7 +398,7 @@ describe("reset after the thank-you screen", () => {
     const { reload, probe } = toThanks([true]);
     fireEvent.click(screen.getByRole("button", { name: "Finish" }));
     await act(async () => vi.advanceTimersByTimeAsync(0));
-    expect(probe).toHaveBeenCalledTimes(1);
+    expect(probe).toHaveBeenCalledTimes(2);
     expect(reload).toHaveBeenCalledTimes(1);
     expect(screen.queryByText("Game back in a moment")).toBeNull();
   });
@@ -335,7 +413,7 @@ describe("reset after the thank-you screen", () => {
     await act(async () => vi.advanceTimersByTimeAsync(5_000));
     expect(reload).not.toHaveBeenCalled();
     await act(async () => vi.advanceTimersByTimeAsync(5_000));
-    expect(probe).toHaveBeenCalledTimes(3);
+    expect(probe).toHaveBeenCalledTimes(4);
     expect(reload).toHaveBeenCalledTimes(1);
   });
 });

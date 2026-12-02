@@ -69,18 +69,32 @@ export function resolveTimers(config: Pick<KioskConfig, "timers">): KioskTimers 
   return { ...DEFAULT_TIMERS, ...config.timers };
 }
 
+/** An absolute http(s) URL with no `user:password@` (browsers refuse to frame those). */
 function isHttpUrl(value: string): boolean {
   try {
     const url = new URL(value);
-    return url.protocol === "https:" || url.protocol === "http:";
+    return (
+      (url.protocol === "https:" || url.protocol === "http:") && !url.username && !url.password
+    );
   } catch {
     return false;
   }
 }
 
-/** `/game/index.html`, not `//other.host/` (protocol-relative) or `/\other.host` (browsers treat `\` as `/`). */
+const PATH_BASE = "https://path.invalid";
+
+/**
+ * `/game/index.html`, not `//other.host/` (protocol-relative), `/\other.host` (browsers treat `\`
+ * as `/`) or `/<tab>/other.host` (the URL parser drops tabs and newlines): the path must still
+ * resolve to the page's own origin.
+ */
 export function isSameOriginPath(value: string): boolean {
-  return /^\/(?![/\\])/.test(value);
+  if (!/^\/(?![/\\])/.test(value)) return false;
+  try {
+    return new URL(value, PATH_BASE).origin === PATH_BASE;
+  } catch {
+    return false;
+  }
 }
 
 export interface GameTarget {

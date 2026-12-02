@@ -77,7 +77,7 @@ These change HARDWARE.md and ACTIVATIONS.md. Send them to the hardware owner and
 | Spare RUTX50 router with a cloned config | The router is the biggest single point of failure. If it dies, every activation stops | about A$700 |
 | External 5G antennas through the container wall | The RUTX50 has SMA ports. A steel container blocks signal | A$150 to 300 |
 | Power for the 3 bench iPads (Taboo) | Not in the power plan. WebGL all day drains them | outlet + chargers |
-| Larger SIM data plans | Nobody has sized the data. Three iPads reload the tennis game for every guest | see [Actions](#actions-this-week) |
+| Larger SIM data plans | Nobody has sized the data. The three bench iPads load the tennis game for every guest, and how much of it Safari can cache depends on how the build is hosted | see [Actions](#actions-this-week) |
 
 Optional, only if Taboo can fit it: a 13 to 16 inch monitor under the camera lens showing the countdown, so the guest knows when to smile (about A$200). The plan works without it.
 
@@ -131,7 +131,7 @@ What runs where:
 - `play.<domain>`: the tennis wrapper
 - `admin.<domain>`: the admin
 
-The tennis game is either on another origin (a build published by PlayCanvas or hosted by Neon Badger) or a PlayCanvas zip export served by the app itself under `play.<domain>`. Which one is still to be agreed with Neon Badger ([details](#4-ipad-tennis-wrapper)). Photo emails come from a sending domain verified in Resend (see [Email](#cloud-app)).
+The tennis game is either on another origin (a build published by PlayCanvas or hosted by Neon Badger) or a PlayCanvas zip export served by the app itself under `play.<domain>`. Which one is still to be agreed with Neon Badger, and nobody has yet checked that PlayCanvas's own hosting lets our page frame the game ([details](#4-ipad-tennis-wrapper)). Photo emails come from a sending domain verified in Resend (see [Email](#cloud-app)).
 
 ## Shared foundations
 
@@ -188,10 +188,12 @@ One API, one scheme: `Authorization: Bearer <device token>`, one token per devic
 |---|---|
 | `POST /api/v1/device/heartbeat` | Precision, Rally and the Photo Pi |
 | `POST /api/v1/device/photos` (register, get a signed upload URL) | Photo Pi |
+| `PUT /api/v1/device/photos/{id}/upload` (the signed upload URL, which carries its own signature instead of the device token) | Photo Pi |
 | `POST /api/v1/device/photos/{id}/complete` | Photo Pi |
 | `POST /api/v1/device/photos/{id}/commands` (fix email, resend) | Photo Pi |
 | `GET /api/v1/device/photos/status?ids=` | Photo Pi |
 | `GET /p/{token}`, `GET /p/{token}/image`, `POST /p/{token}/remove` | Public |
+| `GET /api/v1/health` | Public, no auth and no detail: the tennis wrapper's connectivity check before each reload |
 | `POST /api/webhooks/resend` | Resend delivery, bounce and complaint events (Svix-signed) |
 | `GET /api/cron/*` | Vercel Cron (with `CRON_SECRET`) |
 
@@ -203,11 +205,14 @@ No database or storage key is ever stored on a booth device. Device tokens are s
 |---|---|
 | `devices` | id, slug, kind (`station` or `photo`), token_hash, scopes, revoked_at, last_seen_at, last_status (jsonb) |
 | `consent_texts` | id, activation (photo only), purpose (delivery), version, sha256, body |
-| `photos` | id (from the Pi), device_id, captured_at, email, adult_confirmed, minor_in_photo, consent_text_id, storage_path, sha256, status, delete_after, deleted_at |
+| `photos` | id (from the Pi), device_id, captured_at, email, adult_confirmed, minor_in_photo, consent_version, consent_text_id, storage_path, sha256, status, delete_after, flagged_at, deleted_at |
 | `download_links` | id, photo_id, token_hash (unique), expires_at, revoked_at, open_count |
-| `messages` (email outbox) | id, idempotency_key (unique), photo_id, to_address, body, status, attempts, next_attempt_at, locked_until, provider_message_id, sent_at, delivered_at, last_error |
-| `play_stats` | device_id, day, plays, top scores without names (from heartbeats) |
-| `admin_users`, `audit_log` (insert-only) | |
+| `messages` (email outbox) | id, idempotency_key (unique), photo_id, to_address, body, status, attempts, next_attempt_at, locked_until, provider_message_id, sent_at, delivered_at, bounced_at, last_error |
+| `photo_commands` | idempotency_key, photo_id, type (`fix_email` or `resend`), actor: Fix email and Resend, from the Pi or admin |
+| `play_stats` | device_id, day, station, plays, top scores without names (from heartbeats) |
+| `export_links` | One-time CSV export links, dataset `counts` or `delivery` |
+| `ops_alerts` | The ops alerts shown in admin and emailed to `OPS_ALERT_EMAIL` |
+| `admin_users`, `audit_log` (insert-only), and Better Auth's `auth_*` tables | |
 
 Deletion clears the personal fields and sets `deleted_at`, but keeps the row id. A device re-sending an old record can then never bring it back.
 
@@ -297,7 +302,7 @@ The firmware animates the run from its own clock. The Pi records the launch time
 
 **Guest flow on the photo iPad:**
 
-1. "Are you 18 or over?" If a child is in the photo, the adult responsible for them must be present, and it is that adult's details that are used.
+1. "Are you 18 or over?", then "Is anyone in the photo under 18?" If a child is in the photo, the adult responsible for them must be present, and it is that adult's details that are used. Both answers are stored with the photo.
 2. **Live preview** (MJPEG from the Pi, about 3 Mbit/s), then **Take photo**. The Pi runs a 3-2-1 countdown on its own clock, with beeps from the iPad and the ambassador counting aloud.
 3. **Retake** or **Use this one**.
 4. **Get your photo:**
@@ -315,7 +320,7 @@ An email address is required: no address, no photo. The read-back matters: a mis
 - The Pi makes the photo's UUID and the download token at capture time, and the cloud registers the same token when the photo arrives.
 - Three steps, each safe to repeat: register, upload with the signed URL, complete.
 - One upload at a time. Back off up to 5 minutes. Never give up on network errors.
-- Email address and photo are deleted from the Pi 24 hours after the cloud confirms.
+- Email address and photo are deleted from the Pi 24 hours after the cloud confirms, or 72 hours after capture if the cloud never confirms, so an address is never kept indefinitely.
 
 **Status on the iPad.** A simple list of the last hour's photos with masked addresses (`k•••@gmail.com`): "Saved on booth", "Sent", "Email delivered", "Email bounced", with a banner such as "5G offline, 14 photos waiting, they will send automatically". **Fix email** and **Resend** go from the Pi to the cloud, which is the only place that changes a message. Fixing an email revokes the old link; a copy already emailed to the wrong address stays in that inbox.
 
@@ -334,14 +339,19 @@ An email address is required: no address, no photo. The read-back matters: a mis
 
 **Staffing:** a docent is at the bench. Guests just tap and play. The docent helps and uses the staff reset, and the idle timers are only a safety net.
 
-**Stack:** the `/play` route in the Next.js app, opened on each bench iPad as a Home Screen web app (iPadOS 26 opens these full screen) at `https://play.<domain>/`, and locked with Guided Access. The URL carries no device name or token: the bench iPads have no device token, send no heartbeat and call no device API. The page never reads the database. Its only settings are environment variables: `TENNIS_GAME_URL`, and optionally an attract video URL.
+**Stack:** the `/play` route in the Next.js app, opened on each bench iPad as a Home Screen web app (iPadOS 26 opens these full screen) at `https://play.<domain>/`, and locked with Guided Access. The URL carries no device name or token: the bench iPads have no device token, send no heartbeat and call no device API. The page never reads the database. Its only settings are environment variables: `TENNIS_GAME_URL`, and optionally `TENNIS_ATTRACT_VIDEO_URL` for the attract video. `PLAY_BASE_URL` makes `/` on the play hostname serve `/play`.
 
 **Where the game is hosted.** `TENNIS_GAME_URL` can be either:
 
 - an absolute URL on another origin, for a build published by PlayCanvas or hosted by Neon Badger; or
 - a same-origin path such as `/game/index.html`, for a PlayCanvas build exported as a zip and self-hosted under `cloud/public/game/`.
 
-Both work: the page's `frame-src` policy, the `postMessage` origin check and the connectivity check all follow the game's origin. Which one is used is still to be agreed with Neon Badger ([actions](#actions-this-week)).
+Both work: the page's `frame-src` policy, the `postMessage` origin check and the connectivity check all follow the game's origin. Which one is used is still to be agreed with Neon Badger ([actions](#actions-this-week)). Two things are not verified yet:
+
+- Whether PlayCanvas's own hosting can be framed by our page at all, and whether it wraps the build in a page of its own (the game's messages would then not reach us). Try the published URL in the wrapper's test harness before relying on it.
+- Whether a PlayCanvas zip export runs from the `/game/` sub-folder unchanged.
+
+See [tennis-wrapper/README.md](../tennis-wrapper/README.md) for both.
 
 **Flow:**
 
@@ -351,12 +361,12 @@ Both work: the page's `frame-src` policy, the `postMessage` origin check and the
 4. A thank-you screen.
 5. A connectivity check, then a full page reload, ready for the next guest.
 
-**Game embedding.** The game loads in an iframe with `sandbox="allow-scripts allow-same-origin"`. There is no top-navigation, popup or alert permission, so the game cannot take a guest out of the kiosk. When the game is on another origin, its host must allow our domain in `frame-ancestors`.
+**Game embedding.** The game loads in an iframe with `sandbox="allow-scripts allow-same-origin"`. There is no top-navigation, popup or alert permission. When the game is on another origin, that keeps it out of the wrapper page, so it cannot take a guest out of the kiosk, and its host must allow our domain in `frame-ancestors` and send no `X-Frame-Options`. When the game is a zip export on our own origin, the sandbox gives no isolation: the build can reach the wrapper page. That is accepted because the build is a static upload we review and the page holds no secrets and no guest data.
 
 **`postMessage` contract v1** (Neon Badger to implement if they can; we supply a mock game page this week):
 
 ```json
-{ "proto": "haier-ao", "v": 1, "type": "game:over", "sessionId": "…", "payload": { "score": 1200, "appliance": "fridge", "durationMs": 95000 } }
+{ "proto": "haier-ao", "v": 1, "type": "game:over", "sessionId": "…", "payload": { "score": 1200, "appliance": "fridge", "durationMs": 95000, "outcome": "finished" } }
 ```
 
 | Type | From | When |
@@ -372,11 +382,11 @@ The wrapper also works with a stock PlayCanvas build that sends no messages. The
 
 Timers cover everything else:
 
-- no `ready` (or `load`) after 25 s: retry, then "Game back in a moment"
-- no `game:activity` for 60 s, once the game has sent one: "Still playing?", then reset. Touches inside the iframe never reach the wrapper, so this check needs the game's help
-- a hard cap on game length
+- no `ready` (or `load`) after 25 s: retry once, then "Game back in a moment"
+- no `game:activity` for 60 s, once the game has sent one: "Still playing?" with a 10 s countdown, then the thank-you screen. Touches inside the iframe never reach the wrapper, so this check needs the game's help
+- a hard cap on game length (6 minutes, counted from ready)
 
-Staff reset is five taps in the top-right corner.
+Staff reset is five taps within 3 s in the top-right corner. It reloads straight away without the connectivity check, so if the internet is down Safari may show its error page; relaunch the wrapper from the Home Screen icon.
 
 **Resilience.**
 
@@ -392,6 +402,8 @@ Staff reset is five taps in the top-right corner.
 - Automatic iPadOS updates off.
 - Do Not Disturb on.
 - Kept out of direct sun, on power.
+
+The full checklist, with the settings the wrapper needs (rotation lock, Guided Access options, a test of the staff reset), is in [tennis-wrapper/README.md](../tennis-wrapper/README.md).
 
 **Acceptance test with Neon Badger:** 100 games in a row on a real bench iPad with no crash, by 5 January.
 
@@ -443,16 +455,16 @@ The email is factual only and identifies Haier as the sender. It has no marketin
 
   | Role | Who | Sees |
   |---|---|---|
-  | `client` | Haier | Counts only: photos and emails, and game plays from the stations' heartbeats. Live charts, and export of the counts |
-  | `ops` | Rootech on site | Above, plus the photo queue with masked addresses (`k•••@gmail.com`), email status, resend and fix email, device health, the email delivery export |
-  | `admin` | Rootech lead | Above, plus users, device tokens, deletion requests |
+  | `client` | Haier | Counts only: photos taken and uploaded, emails sent and delivered, and game plays from the stations' heartbeats. Live count tiles, and export of the counts |
+  | `ops` | Rootech on site | Above, plus bounced, failed and queued emails and "Not your photo?" flags, the photo queue with masked addresses (`k•••@gmail.com`), search by a guest's full email address (results masked, and audited), email status, resend and fix email, device health, ops alerts, the email delivery export |
+  | `admin` | Rootech lead | Above, plus deleting a photo, users, device tokens, and the audit log |
 
   No guest contact details are ever shown to `client`: no photos and no email addresses.
 - **Screens** (refresh every 15 s):
-  - Overview: today's photos, emails sent, delivered and bounced, game plays, outbox health.
-  - Photos and email.
-  - Devices: the two game stations and the Photo Pi, green, amber or red from heartbeats, plus queue depth.
-  - Audit log.
+  - Overview, for every role: today's counts. `ops` also sees outbox health, ops alerts and the "5G link down" banner.
+  - Photos and email (`ops`).
+  - Devices (`ops`): the two game stations and the Photo Pi, green, amber or red from heartbeats, plus queue depth.
+  - Users and Audit log (`admin`).
 - **Export:** CSV (opens in Excel).
   - Datasets: counts by day and activation (`client`); email delivery summary (`ops`).
   - Every field is escaped so a spreadsheet can't run a formula.
@@ -463,20 +475,21 @@ The email is factual only and identifies Haier as the sender. It has no marketin
 
 One policy for all four activations. Haier's legal team signs it off; this is not legal advice.
 
-1. **Only the photo moment collects contact details**, so it is the only place that asks for consent and asks the age question: **"Are you 18 or over?"** Only the answer is stored.
+1. **Only the photo moment collects contact details**, so it is the only place that asks for consent and asks the age question: **"Are you 18 or over?"**, then whether anyone in the photo is under 18. Only the two yes or no answers are stored, never a date of birth.
 2. **Nobody under 18 gives contact details.** Nothing in the booth offers marketing.
 3. **Photo:** if anyone in the photo is under 18, the adult responsible for them must be present. It is that adult's email address that is used and that adult who ticks the consent box.
 4. **Leaderboards:** a chosen first name or nickname of up to 12 characters, passed by the profanity filter and read aloud by the ambassador. Never a surname. It stays on the station's own machine and is never sent to the cloud.
 5. **Tennis:** anyone can play, and nothing is asked or stored. No age question, form, email, consent or marketing opt-in.
 6. **Photos are never used for Haier marketing.**
-7. Every photo consent records the text version, time, device and age answer.
+7. Every photo consent records the text version, time, device, the age answer and whether a child is in the photo.
 8. **No phone numbers are collected anywhere in the booth.** The photo station takes an email address, the games a display name kept on the station, and the tennis bench nothing.
 
 **Retention (proposed):**
 
 | Data | Deleted |
 |---|---|
-| Photo and email address on the Photo Pi | 24 h after the cloud confirms |
+| The 12 MP original on the Photo Pi | At close of day |
+| Framed photo and email address on the Photo Pi | 24 h after the cloud confirms, or 72 h after capture if the cloud never confirms |
 | Download links, cloud photos and photo email addresses | 28 Feb 2027 |
 | Photos already emailed | Stay in the guest's inbox; cannot be recalled |
 | Leaderboards and their backups | At teardown |
@@ -493,7 +506,7 @@ One policy for all four activations. Haier's legal team signs it off; this is no
 | Photo email addresses, photo consents, email outbox, audit log | Neon Postgres | AWS Sydney (`aws-ap-southeast-2`); backups stay in region |
 | Photos | Vercel Blob, private store | Sydney (`syd1`) |
 | App code handling the data | Vercel Functions | Sydney (`syd1`) |
-| Photos and email addresses before upload | Photo Pi at the booth | Deleted 24 h after the cloud confirms |
+| Photos and email addresses before upload | Photo Pi at the booth | Deleted 24 h after the cloud confirms (72 h after capture if it never does); 12 MP originals at close of day |
 
 The app refuses to run in production if its database is not in `ap-southeast-2`. The Neon project region and the Blob store region and private setting are fixed at creation, so they must be chosen correctly.
 
@@ -503,7 +516,7 @@ The app refuses to run in production if its database is not in `ap-southeast-2`.
 - **The guest's mail provider** holds the delivered email and its attachment, outside our control.
 - **Vercel's edge network and logs.** Requests pass through Vercel's global edge (encrypted in transit). Runtime logs may be stored outside Sydney, so personal data is kept out of logs.
 - **CSV exports** sit on the downloader's computer. The final handover goes to one named Haier person.
-- **The tennis game** only receives an anonymous session id, wherever it is hosted. The bench iPads send no guest data anywhere.
+- **The tennis game** receives no guest data from the wrapper, only an anonymous session id. Whoever hosts it (PlayCanvas, Neon Badger or our own app) still sees ordinary web request data: the booth router's IP address, the browser's user agent and our wrapper's origin. What PlayCanvas's hosting logs or measures has not been checked; ask before choosing it.
 - **The game stations' heartbeats** carry health, play counts and top scores, never names.
 
 **Pre-event security checklist:**
@@ -592,7 +605,7 @@ There is no slack, so the feature freeze is firm.
    - Send the `postMessage` contract and the mock game.
    - Send the Unity protocol and the plan for committing into their repo.
    - Ask for the mini PC model, its Windows edition (Pro needed) and an arrival date (by 7 Dec).
-   - Ask how the PlayCanvas tennis game will be published: on another origin (PlayCanvas or Neon Badger hosting, which must allow our domain in `frame-ancestors`), or as a zip export we serve from the cloud app. Also its URL, build size and memory budget, and whether it will send the `postMessage` messages.
+   - Ask how the PlayCanvas tennis game will be published: on another origin (PlayCanvas or Neon Badger hosting, which must allow our domain in `frame-ancestors`), or as a zip export we serve from the cloud app. Also its URL, build size, cache headers and memory budget, and whether it will send the `postMessage` messages. If PlayCanvas hosts it, check that the published URL can be framed by our page and does not wrap the game in a page of its own.
    - Agree art dates (18 Dec, 6 Jan), a deploy freeze during the event, and who approves hot fixes.
 5. **Taboo:**
    - Bench iPad power.
@@ -602,7 +615,7 @@ There is no slack, so the feature freeze is firm.
    - Antenna route through the container wall.
    - Whether a venue network line exists.
    - Ask Tennis Australia, in writing, for their rules on data capture, photographing children and using AO marks.
-6. **SIM data:** size it from Neon Badger's build size × about 1,000 tennis games, plus photos, and buy large plans or postpaid.
+6. **SIM data:** size it from Neon Badger's build size × about 1,000 tennis games, plus photos, and buy large plans or postpaid. That is the worst case, with nothing cached between guests; how much Safari can cache depends on the game host's cache headers, which nobody has checked yet.
 
 ## Decisions needed from the client
 
@@ -636,7 +649,7 @@ There is no slack, so the feature freeze is firm.
 |---|---|---|
 | Security on the station pages | Security reviewer: separate networks, pairing, staff PIN | **Client decision:** the password-protected Wi-Fi is enough. Kept: email sending limits, phone login off |
 | Admin MFA | Delivery: none, to avoid support calls. Security and privacy: required | **Required** for every admin, at every sign-in ("trust this device" is refused on the server). It is built into Better Auth and the admin holds children's photo data. Users are set up before 8 Jan |
-| What Haier sees in admin | Cloud research: everything. Privacy: counts only. Security: counts plus opted-in leads | Counts only. First settled as counts plus opted-in adult leads; since 2 Dec the tennis bench collects nothing, so there are no leads. Never photos or email addresses |
+| What Haier sees in admin | Cloud research: everything. Privacy: counts only. Security: counts plus opted-in leads | Counts only. No activation collects leads (see [change 6](#changes-to-the-agreed-design)). Never photos or email addresses |
 | Cloud sync of leaderboards | Cloud research: sync everything. Delivery: cut it. Privacy: no names | Counts and top scores without names, carried in the heartbeat. No extra pipeline |
 | Plasma firmware | Precision research: C. Delivery: MicroPython. Reliability: arduino-pico | MicroPython with the same commands, time-boxed to 11 Dec, then C if it looks steppy |
 | Read-only root filesystem | Delivery: skip it. Reliability: mandatory | Turned on at code freeze (8 Jan), so it doesn't slow development |

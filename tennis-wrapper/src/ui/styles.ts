@@ -61,7 +61,6 @@ html, body {
   color: var(--hk-paper);
 }
 .hk-btn:active { background: var(--hk-blue-dark); }
-.hk-btn:disabled { opacity: .6; cursor: default; }
 .hk-btn-light { background: var(--hk-paper); color: var(--hk-blue); }
 
 .hk-attract { cursor: pointer; overflow: hidden; }

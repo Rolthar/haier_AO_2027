@@ -51,9 +51,16 @@ function parentOrigin() {
   return candidates.find((origin) => allowed.includes(origin)) || null;
 }
 
-/** A non-negative integer, or the fallback. */
+// What the wrapper accepts. A `game:over` that breaks any of these is dropped whole, and the game
+// would then run on to the wrapper's hard cap, so a bad optional field is left out instead.
+const APPLIANCE = /^[a-z0-9_-]{1,32}$/;
+const OUTCOMES = ["finished", "quit", "timeout"];
+
+/** A non-negative safe integer, or the fallback. */
 function count(value, fallback) {
-  return Number.isFinite(value) && value >= 0 ? Math.round(value) : fallback;
+  return Number.isFinite(value) && value >= 0
+    ? Math.min(Math.round(value), Number.MAX_SAFE_INTEGER)
+    : fallback;
 }
 
 export class HaierBridge extends Script {
@@ -105,8 +112,10 @@ export class HaierBridge extends Script {
       score: count(result.score, 0),
       durationMs: count(result.durationMs, count(performance.now() - this.readyAt, 0)),
     };
-    if (typeof result.appliance === "string") payload.appliance = result.appliance;
-    if (typeof result.outcome === "string") payload.outcome = result.outcome;
+    if (typeof result.appliance === "string" && APPLIANCE.test(result.appliance)) {
+      payload.appliance = result.appliance;
+    }
+    if (OUTCOMES.includes(result.outcome)) payload.outcome = result.outcome;
     this.post("game:over", payload);
   }
 
