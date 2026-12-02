@@ -5,8 +5,8 @@
  * An ESM script (the scripting system the PlayCanvas manual recommends for new projects). Add this
  * file to the project and the `haierBridge` script to one entity in the first scene that loads.
  * It:
- *   - posts `game:ready` from `initialize()`, which runs once the app has started and the scene's
- *     preloaded assets are in;
+ *   - posts `game:ready` from `initialize()`, which the PlayCanvas manual says runs once per script
+ *     instance, after the application has loaded and the entity hierarchy is built;
  *   - posts `game:activity` on any pointer, touch or key input, at most once every 10 s;
  *   - posts `game:over` once, when the game fires the app event `haier:over`:
  *       this.app.fire('haier:over', { score: 1200, appliance: 'fridge', outcome: 'finished' });

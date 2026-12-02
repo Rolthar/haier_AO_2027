@@ -9,7 +9,8 @@ A React 19 client component, `<TennisKiosk config={...} />`, mounted by the clou
 
 Flow: attract ("Tap to play", optional muted looping video) → game in a sandboxed iframe → on
 `game:over`, the "Still playing?" timeout or the hard cap, a short thank-you → probe the internet →
-`location.reload()` (or "Game back in a moment" until the link returns). The full reload is the
+`location.reload()` (or "Game back in a moment" until the link returns). Nothing navigates without
+a passing probe, so the screen never shows the browser's own error page for a dead link. The full reload is the
 reset: it drops the game's WebGL context and memory, which iPad Safari does not reliably free for
 an iframe removed from a page that stays open.
 
@@ -65,7 +66,8 @@ its own origin and the origins in its `ALLOWED_PARENT_ORIGINS` (`localhost:5173`
     use to find its parent) and nothing more.
 - `GET /api/v1/health` (no auth, 200, `no-store`) must answer for the reload probe.
 - `next.config.ts` sends `X-Frame-Options: SAMEORIGIN` and `frame-ancestors 'self'` for
-  `/game/*` instead of the site-wide `DENY`, for a self-hosted build.
+  `/game/*` instead of the site-wide `DENY`, for a self-hosted build. `src/proxy.ts` answers 404
+  for `/game/*` on the admin host (`APP_BASE_URL`) when the play host is a separate one.
 
 No CSS import is needed: the component renders its own `<style>` (classes start with `hk-`) and
 sets the kiosk `html, body` rules.
@@ -91,12 +93,16 @@ static host refuses, storage throws, and messages arrive with origin `null`.
 or Neon Badger-hosted). The sandbox keeps the game on its own origin, so it cannot touch the
 wrapper page. The host must send `Content-Security-Policy: frame-ancestors https://play.<domain>
 <staging origins>` and no `X-Frame-Options`. The reload probe sends a `no-cors` `HEAD`; any answer
-counts.
+counts. Use the final URL: the CSP allows the game's origin only, so a URL that redirects to
+another origin is blocked both in the frame and in the probe, and every iPad would sit on "Game
+back in a moment".
 
-PlayCanvas's own hosting (`playcanv.as`) has not been checked for this. If the published URL wraps
-the build in a page of its own (for example its own iframe), the game's `window.parent` is not our
-page and its messages are dropped; and we do not know which `frame-ancestors` or `X-Frame-Options`
-it sends. Open the URL, check the canvas is in the top document, and try it in the harness
+PlayCanvas's own hosting (`playcanv.as`) is not documented for this. A public `playcanv.as/p/<id>/`
+page we fetched in December 2026 was a PlayCanvas page with the build in its own iframe
+(`https://playcanv.as/apps/<id>/index.html`). Framed by us, that game's `window.parent` would be
+PlayCanvas's page, so its messages would never reach the wrapper. If you use PlayCanvas hosting,
+point `TENNIS_GAME_URL` at the inner build URL, check the canvas is in that document and which
+`frame-ancestors` or `X-Frame-Options` it sends, and try it in the harness
 (`VITE_GAME_URL=<url> pnpm --filter @haier/tennis-wrapper dev`) before relying on it.
 
 **On our origin** (`TENNIS_GAME_URL=/game/index.html`, a PlayCanvas export zip unpacked into
@@ -104,7 +110,9 @@ it sends. Open the URL, check the canvas is in the top document, and try it in t
 The trade-off: with `allow-scripts allow-same-origin` on a same-origin document the sandbox
 contains nothing. The game can reach `window.parent.document`, remove its own sandbox and call our
 `/api` routes as this page. We accept that because the build is a static upload we review, the
-page holds no secrets and no guest data, and the bench iPads have no admin session. If that ever
+page holds no secrets and no guest data, and the bench iPads have no admin session. The same files
+would run on any host the cloud answers, so `/game/*` is a 404 on the admin host (the admin
+session cookie is host-only, so the play host never sees it). If that ever
 stops being true, host the export on a separate origin (its own subdomain or Vercel project) and
 use its absolute URL. Check that the export runs from a sub-folder (`/game/`): we have not
 verified how every PlayCanvas export version writes its asset paths.
@@ -115,10 +123,11 @@ verified how every PlayCanvas export version writes its asset paths.
   window, and it parses as a v1 message for the current session. `game:over` is handled once.
 - **Ready:** `game:ready` or the iframe's `load` event, whichever comes first. So a stock
   PlayCanvas build that posts nothing still lifts the loading cover. Neither within 25 s → a new
-  iframe and session ("Game is warming up…"), then the offline screen. Note that `load` also
-  fires for an error page the frame shows, so with a stock build a broken game is caught by the
-  reset probe and the hard cap, not by the retry.
-- **Ending a game:** `game:over` (with the score, if any), `game:error` after ready, "Still
+  iframe and session ("Game is warming up…"), then the offline screen. `load` usually comes
+  before PlayCanvas has loaded its assets, and also fires for an error page the frame shows, so:
+  "Tap to play" also runs the reset probe, and a failing one goes straight to "Game back in a
+  moment"; and `game:error` `LOAD_FAILED` is retried the same way even after ready.
+- **Ending a game:** `game:over` (with the score, if any), any other `game:error` after ready, "Still
   playing?" running out, or the hard cap (`maxGameMs` from ready) → thank-you screen for 5 s (or
   **Finish**) → reset.
 - **"Still playing?"** Touches inside the game never reach the wrapper (a cross-origin frame keeps
@@ -127,8 +136,8 @@ verified how every PlayCanvas export version writes its asset paths.
   10 s countdown. A game that never sends `game:activity` gets no idle prompt; the hard cap and the
   game's own `game:over` (`outcome: "timeout"`) cover it.
 - **Staff reset:** five taps within 3 s in an 80 × 80 px zone above the iframe (`staffCorner`,
-  top-right by default). It always calls `location.reload()` straight away, with no probe, so it
-  also gets staff out of the offline screen.
+  top-right by default). It is a reset like any other: probe, then reload, or "Game back in a
+  moment". On that screen it does nothing more, because the screen is already probing every 5 s.
 - **Reset:** probe `GET {healthPath}` (must be 2xx) and the game URL (cache-busted; a same-origin
   game must answer 2xx, another origin any answer to a `no-cors` `HEAD`), 4 s timeout. Both pass →
   `location.reload()`. Otherwise the iframe is removed, "Game back in a moment" shows, and it
@@ -180,8 +189,8 @@ You never receive personal data, and we collect none. Put the same id in every m
 |---|---|---|
 | `game:ready` | The app has started and the title screen is interactive | Optional (the iframe's `load` also counts), but send it |
 | `game:activity` | While the guest is touching the screen | At most once every 10 s, payload `{}`. Once we have seen one, 60 s without another shows "Still playing?" over your game. If you never send it we never show that prompt, so end an abandoned match yourself with `game:over` and `outcome: "timeout"` |
-| `game:over` | Match finished, guest quit, or your own idle timeout | Exactly once. `score` and `durationMs` non-negative integers; `appliance` `[a-z0-9_-]{1,32}`; `outcome` `finished`, `quit` or `timeout`. Without it the game runs until our 6-minute cap |
-| `game:error` | Fatal error (load failed, WebGL context lost, out of memory) | Post it and do not reload yourself; codes `LOAD_FAILED`, `WEBGL_CONTEXT_LOST`, `OOM`, `OTHER` |
+| `game:over` | Match finished, guest quit, or your own idle timeout | Exactly once. `score` and `durationMs` non-negative integers; `appliance` `[a-z0-9_-]{1,32}`; `outcome` `finished`, `quit` or `timeout`. A message that breaks any rule is dropped whole, and the game then runs until our 6-minute cap |
+| `game:error` | Fatal error (load failed, WebGL context lost, out of memory) | Post it and do not reload yourself; codes `LOAD_FAILED`, `WEBGL_CONTEXT_LOST`, `OOM`, `OTHER`. `LOAD_FAILED` gets one retry in a new frame (new session); the others end the game |
 
 The schemas are in `shared/src/tennis-contract.ts`, with JSON Schema in `shared/json-schema/` and
 samples in `shared/fixtures/tennis-contract/`.
@@ -193,11 +202,13 @@ scripting system the PlayCanvas manual recommends for new projects; a project on
 `ALLOWED_PARENT_ORIGINS` (it also accepts its own origin, for the self-hosted case), add the file
 to the project and the `haierBridge` script to an entity in the first scene. It uses only:
 
-- `initialize()` to post `game:ready` (PlayCanvas runs it once the app has started and the
-  scene's preloaded assets are loaded), and the script's `destroy` event to remove its listeners;
+- `initialize()` to post `game:ready` (the PlayCanvas manual: called once per script instance,
+  after the application has loaded and the entity hierarchy is built, before the first frame),
+  and the script's `destroy` event to remove its listeners;
 - the app event `haier:over`, which your game code fires once at the end:
   `this.app.fire('haier:over', { score, appliance, outcome, durationMs })` (`durationMs` optional;
-  the bridge falls back to the time since ready);
+  the bridge falls back to the time since ready, and leaves out an `appliance` or `outcome` that
+  breaks the rules above so the `game:over` still counts);
 - DOM listeners: `pointerdown`, `touchstart` and `keydown` on `window` (capture phase) for
   `game:activity`, and `webglcontextlost` on `this.app.graphicsDevice.canvas` for `game:error`.
   We used DOM events rather than the engine's input devices and device-lost events so the script
@@ -215,8 +226,9 @@ tell you if we move it) sits above your game and takes taps for the staff reset.
 - No links, no `alert()`, no per-guest persistence, no runtime third-party requests.
 - We reload the whole page after every game, so cope with being unloaded at any moment.
 - Keep the render resolution modest on the iPad (a device pixel ratio of about 1.5 at most). The
-  PlayCanvas project settings have a device pixel ratio option; check the current engine docs for
-  the exact setting or API rather than taking a name from us.
+  engine API reference lists `GraphicsDevice.maxPixelRatio` (for example
+  `this.app.graphicsDevice.maxPixelRatio = 1.5`); we have not checked how it interacts with the
+  project's own device pixel ratio setting.
 
 **Mock.** `mock-game/index.html` runs `haier-bridge.mjs` on `mock-game/fake-playcanvas.mjs`, a
 tiny stand-in for the engine (not PlayCanvas; never ship it). Its **Stock build** toggle stops the
@@ -227,7 +239,8 @@ bridge, to see how the wrapper behaves with a build that posts nothing.
 - **In-game idle depends on the game.** Without `game:activity` there is no "Still playing?"
   during play; an abandoned game ends at the game's own timeout or our 6-minute cap.
 - **A stock build is only as good as `load`.** Without `game:ready` the wrapper cannot tell a
-  game that loaded from a frame that shows an error page.
-- **The staff reset reloads without a probe.** If the internet is down, Safari may show its error
-  page; staff relaunch from the Home Screen icon.
+  game that loaded from a frame that shows an error page; the probe at "Tap to play" catches a
+  dead link, not a broken build.
+- **A probe can pass and the reload still fail** (the link drops in between). Safari then shows
+  its error page; staff leave Guided Access and relaunch from the Home Screen icon.
 - **A same-origin build is not isolated** from the wrapper page (see "Hosting the game").

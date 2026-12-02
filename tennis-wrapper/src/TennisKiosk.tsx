@@ -5,7 +5,8 @@
  *
  * attract → game iframe → thank you (on `game:over`, the "Still playing?" timeout or the hard cap)
  * → reset. Reset probes the internet, then `location.reload()`s; if the internet is down it shows
- * "Game back in a moment" with the iframe removed and reloads once it is back.
+ * "Game back in a moment" with the iframe removed and reloads once it is back. "Tap to play" and
+ * the staff reset probe too, so the screen never shows the browser's own error page.
  *
  * A stock PlayCanvas build that posts no messages still works: the iframe's `load` event counts as
  * ready, and the hard cap and the staff reset end the game.
@@ -140,7 +141,16 @@ function KioskRunner(props: { config: KioskConfig; createServices: CreateService
       ready: false,
       activity: false,
     });
-  }, []);
+    // The attract screen can sit for hours, so check the link now. A frame that fails to load
+    // still fires `load`, which counts as ready, so without this the browser's error page would
+    // stay up until the hard cap.
+    void services
+      .probe()
+      .catch(() => false)
+      .then((ok) => {
+        if (!ok && screenRef.current.name === "game") recover("offline", true);
+      });
+  }, [recover]);
 
   /** Not ready in time (or an error while loading): retry once, then the offline screen. */
   const retryOrOffline = useCallback(() => {
@@ -160,11 +170,12 @@ function KioskRunner(props: { config: KioskConfig; createServices: CreateService
     }
   }, [recover]);
 
+  // Updaters, not `screenRef`: `load` and a message can both arrive before React re-renders, and
+  // a copy of the stale screen would undo the other's change.
   const markReady = useCallback((sessionId: string) => {
-    const current = screenRef.current;
-    if (current.name === "game" && current.sessionId === sessionId && !current.ready) {
-      setScreen({ ...current, ready: true });
-    }
+    setScreen((s) =>
+      s.name === "game" && s.sessionId === sessionId && !s.ready ? { ...s, ready: true } : s,
+    );
   }, []);
 
   const endGame = useCallback((score: number | null) => {
@@ -188,7 +199,11 @@ function KioskRunner(props: { config: KioskConfig; createServices: CreateService
           markReady(gameSession);
           return;
         case "game:activity":
-          if (!current.activity) setScreen({ ...current, activity: true });
+          setScreen((s) =>
+            s.name === "game" && s.sessionId === gameSession && !s.activity
+              ? { ...s, activity: true }
+              : s,
+          );
           idleRef.current?.poke();
           setIdleWarning(null);
           return;
@@ -197,8 +212,10 @@ function KioskRunner(props: { config: KioskConfig; createServices: CreateService
           return;
         case "game:error":
           console.warn(`[kiosk] game error ${message.payload.code}`);
-          if (current.ready) endGame(null);
-          else retryOrOffline();
+          // `load` usually marks the game ready before its assets load, so a load failure is
+          // retried even after ready: the guest has not played yet.
+          if (!current.ready || message.payload.code === "LOAD_FAILED") retryOrOffline();
+          else endGame(null);
           return;
       }
     };
@@ -255,8 +272,10 @@ function KioskRunner(props: { config: KioskConfig; createServices: CreateService
     return () => clearTimeout(t);
   }, [onThanks, timers.thankYouMs, reset]);
 
-  // Staff reset: five taps within 3 s in the staff corner. Always a straight reload, so it also
-  // gets staff out of the offline screen.
+  // Staff reset: five taps within 3 s in the staff corner. It probes first like every reset, so a
+  // dead link shows "Game back in a moment" rather than Safari's error page (which, in a Home
+  // Screen web app under Guided Access, has no way forward). On the offline screen it does nothing
+  // more: that screen is already probing and reloads once the link is back.
   const staffTaps = useMemo(
     () => createTapCounter({ taps: STAFF_TAPS, windowMs: STAFF_WINDOW_MS }),
     [],
@@ -305,7 +324,7 @@ function KioskRunner(props: { config: KioskConfig; createServices: CreateService
         aria-hidden="true"
         data-testid="staff-corner"
         onPointerDown={() => {
-          if (staffTaps.tap()) servicesRef.current?.reload();
+          if (staffTaps.tap()) reset("completed");
         }}
       />
     </div>

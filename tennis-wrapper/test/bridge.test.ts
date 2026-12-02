@@ -97,6 +97,16 @@ describe("haier-bridge.mjs", () => {
     ]);
   });
 
+  it("leaves out an appliance or outcome the wrapper would reject, so game:over still counts", async () => {
+    const { app } = await startBridge();
+    app.fire("haier:over", { score: 1e300, appliance: "Big Fridge", outcome: "won" });
+    expect(posted().at(-1)).toEqual({
+      type: "game:over",
+      payload: { score: Number.MAX_SAFE_INTEGER, durationMs: expect.any(Number) },
+      origin: WRAPPER,
+    });
+  });
+
   it("posts game:error WEBGL_CONTEXT_LOST when the canvas loses its context", async () => {
     const { canvas } = await startBridge();
     canvas.dispatchEvent(new Event("webglcontextlost"));

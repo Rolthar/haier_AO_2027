@@ -189,10 +189,7 @@ describe("races and failures around ready", () => {
     const probe = vi.fn(() => new Promise<boolean>((resolve) => (answer = resolve)));
     const reload = vi.fn();
     render(
-      <KioskApp
-        config={baseConfig}
-        createServices={() => ({ probe, reload, newId: newUuid })}
-      />,
+      <KioskApp config={baseConfig} createServices={() => ({ probe, reload, newId: newUuid })} />,
     );
     start();
     post(gameMessage("game:ready", {}));

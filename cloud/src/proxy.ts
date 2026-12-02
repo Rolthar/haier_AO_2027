@@ -9,6 +9,7 @@
  * - On `/play` (either way), the kiosk headers: a CSP that lets only the game be framed
  *   (TENNIS_GAME_URL), no-store and noindex. Read at request time, so changing TENNIS_GAME_URL
  *   needs no rebuild.
+ * - `/game/*` (a self-hosted PlayCanvas export) is a 404 on the admin host: see `gameServedOn`.
  */
 import { type NextRequest, NextResponse } from "next/server";
 
@@ -32,6 +33,7 @@ function origin(url: string | undefined): string | null {
 }
 
 const PASS_THROUGH = /^\/(_next|api|p|opengraph-image[\w-]*|favicon\.ico)(\/|$)/;
+const PATH_BASE = "https://path.invalid";
 
 /**
  * The CSP source for the game: its origin for an absolute URL on another site, `'self'` for a path
@@ -40,7 +42,11 @@ const PASS_THROUGH = /^\/(_next|api|p|opengraph-image[\w-]*|favicon\.ico)(\/|$)/
 export function gameCspSource(raw: string | undefined): string | null {
   const gameUrl = raw?.trim();
   if (!gameUrl) return null;
-  if (/^\/(?![/\\])/.test(gameUrl)) return "'self'";
+  if (/^\/(?![/\\])/.test(gameUrl)) {
+    // Must still resolve to this origin: the URL parser drops tabs and newlines, so `/<tab>/x`
+    // is `//x`. The same rule as the kiosk's own check (tennis-wrapper/src/config.ts).
+    return origin(new URL(gameUrl, PATH_BASE).toString()) === PATH_BASE ? "'self'" : null;
+  }
   const game = origin(gameUrl);
   return game && /^https?:/.test(game) ? game : null;
 }
@@ -64,6 +70,24 @@ export function playHeaders(gameUrl: string | undefined): Record<string, string>
   };
 }
 
+function isGamePath(pathname: string): boolean {
+  return pathname === "/game" || pathname.startsWith("/game/");
+}
+
+/**
+ * A self-hosted PlayCanvas export (`public/game/`) is someone else's script running on whichever
+ * origin serves it. It is not served on the admin host, where it would run next to the admin
+ * session, when the play host is a separate one. (Without PLAY_BASE_URL, or when both are one
+ * host, as in local development, it is served everywhere.)
+ */
+export function gameServedOn(
+  host: string | null,
+  playHost: string | null,
+  adminHost: string | null,
+): boolean {
+  return !(playHost && adminHost && adminHost !== playHost && host === adminHost);
+}
+
 function withHeaders(response: NextResponse, headers: Record<string, string>): NextResponse {
   for (const [name, value] of Object.entries(headers)) response.headers.set(name, value);
   return response;
@@ -85,6 +109,9 @@ export function proxy(request: NextRequest) {
   }
 
   const playHost = bareHost(process.env.PLAY_BASE_URL);
+  if (isGamePath(pathname) && !gameServedOn(host, playHost, bareHost(process.env.APP_BASE_URL))) {
+    return new NextResponse(null, { status: 404 });
+  }
   if (playHost && host === playHost && pathname === "/") {
     const url = request.nextUrl.clone();
     url.pathname = "/play";

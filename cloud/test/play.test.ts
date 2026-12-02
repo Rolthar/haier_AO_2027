@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { NextRequest } from "next/server";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { tennisKioskConfig } from "../src/lib/tennis.ts";
-import { gameCspSource, playHeaders } from "../src/proxy.ts";
+import { gameCspSource, gameServedOn, playHeaders, proxy } from "../src/proxy.ts";
 
 describe("/play headers", () => {
   it("frames and probes only a game on another origin", () => {
@@ -25,6 +26,7 @@ describe("/play headers", () => {
       "  ",
       "//evil.example.com/",
       "/\\evil.example.com/",
+      "/\t/evil.example.com/",
       "nope",
     ]) {
       expect(playHeaders(bad)["Content-Security-Policy"]).toBe(
@@ -32,6 +34,29 @@ describe("/play headers", () => {
       );
     }
     expect(gameCspSource("javascript:alert(1)")).toBeNull();
+  });
+});
+
+describe("/game/* (a self-hosted export)", () => {
+  it("is not served on a separate admin host", () => {
+    expect(gameServedOn("admin.example.com", "play.example.com", "admin.example.com")).toBe(false);
+    expect(gameServedOn("play.example.com", "play.example.com", "admin.example.com")).toBe(true);
+  });
+
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("the proxy answers 404 for it on the admin host only", () => {
+    vi.stubEnv("APP_BASE_URL", "https://admin.example.com");
+    vi.stubEnv("PLAY_BASE_URL", "https://play.example.com");
+    const get = (host: string) =>
+      proxy(new NextRequest(`https://${host}/game/index.html`, { headers: { host } })).status;
+    expect(get("admin.example.com")).toBe(404);
+    expect(get("play.example.com")).toBe(200);
+  });
+
+  it("is served everywhere without a separate play host (local development)", () => {
+    expect(gameServedOn("localhost:3000", null, "localhost:3000")).toBe(true);
+    expect(gameServedOn("localhost:3000", "localhost:3000", "localhost:3000")).toBe(true);
   });
 });
 
