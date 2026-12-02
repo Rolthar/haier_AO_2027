@@ -46,15 +46,11 @@ interface PhotoRow {
   delete_requested_at: Date | null;
 }
 
-export async function consentTextId(
-  db: Db,
-  activation: "photo",
-  purpose: "delivery",
-  version: string,
-): Promise<string | null> {
+/** The photo delivery consent text on file under the Pi's version, if any. */
+async function photoConsentTextId(db: Db, version: string): Promise<string | null> {
   const [row] = await db<{ id: string }[]>`
     select id from consent_texts
-    where activation = ${activation} and purpose = ${purpose} and version = ${version}
+    where activation = 'photo' and purpose = 'delivery' and version = ${version}
   `;
   return row?.id ?? null;
 }
@@ -166,7 +162,7 @@ export async function registerPhoto(
   // The consent the guest ticked must be on record: an unknown version is a misconfigured Pi
   // (its CONSENT_VERSION and CONSENT_TEXT must match a consent_texts row). The Pi shows a 4xx as
   // needing attention, so this is refused rather than stored without its wording.
-  const consentId = await consentTextId(ctx.sql, "photo", "delivery", req.consentVersion);
+  const consentId = await photoConsentTextId(ctx.sql, req.consentVersion);
   if (!consentId) {
     throw new AppError(
       "bad_request",

@@ -124,7 +124,7 @@ describe("email delivery migration", () => {
 });
 
 describe("no tennis data migration", () => {
-  it("deletes tennis entries, tennis consent, bench devices and lead exports", async () => {
+  it("deletes tennis entries, tennis consent, bench devices and lead exports, and keeps photos", async () => {
     // Runs on the database the email test left, with every earlier migration applied.
     const [bench] = await sql<{ id: string }[]>`
       insert into devices (slug, kind, token_hash, scopes)
@@ -144,9 +144,28 @@ describe("no tennis data migration", () => {
       values ('tennis', 'marketing', 'tennis-marketing-2027-01', ${"b".repeat(64)}, 'Yes')
       returning id
     `;
-    await sql`
+    const [photoConsent] = await sql<{ id: string }[]>`
       insert into consent_texts (activation, purpose, version, sha256, body)
       values ('photo', 'delivery', 'photo-delivery-v2', ${"c".repeat(64)}, 'I agree')
+      returning id
+    `;
+    // A photo taken under the photo consent, with its address and a queued email: the photo
+    // moment keeps all of it.
+    const [photoDevice] = await sql<
+      { id: string }[]
+    >`select id from devices where slug = 'photo-1'`;
+    const photoId = "44444444-4444-4444-8444-444444444444";
+    await sql`
+      insert into photos (id, device_id, captured_at, email, adult_confirmed, minor_in_photo,
+        consent_version, consent_text_id, frame_version, storage_path, sha256, bytes, status,
+        link_token_hash, delete_after)
+      values (${photoId}, ${photoDevice?.id ?? ""}, now(), 'guest@example.com', true, false,
+        'photo-delivery-v2', ${photoConsent?.id ?? null}, 'f', 'photos/y.jpg', ${"e".repeat(64)},
+        10, 'uploaded', 'hash-2', now() + interval '30 days')
+    `;
+    await sql`
+      insert into messages (idempotency_key, photo_id, to_address, body, give_up_at, created_by)
+      values ('guest', ${photoId}, 'guest@example.com', 'https://p.example/x', now(), 's')
     `;
     await sql`
       insert into entries (id, device_id, first_name, email, adult_confirmed, consent_marketing,
@@ -178,6 +197,17 @@ describe("no tennis data migration", () => {
       { slug: "photo-1", kind: "photo", scopes: ["photos"] },
       { slug: "rally-1", kind: "station", scopes: ["heartbeat"] },
     ]);
+    const [photo] = await sql`
+      select email, consent_text_id, status from photos where id = ${photoId}
+    `;
+    expect({ ...photo }).toEqual({
+      email: "guest@example.com",
+      consent_text_id: photoConsent?.id,
+      status: "uploaded",
+    });
+    const [queued] =
+      await sql`select status, to_address from messages where idempotency_key = 'guest'`;
+    expect({ ...queued }).toEqual({ status: "queued", to_address: "guest@example.com" });
     const stats = await sql`select device_id, plays from play_stats`;
     expect(stats.map((r) => ({ ...r }))).toEqual([{ device_id: station?.id, plays: 7 }]);
     const datasets = await sql`select dataset from export_links order by dataset`;

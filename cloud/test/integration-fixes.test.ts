@@ -97,10 +97,15 @@ describe("CSV export from the admin form", () => {
     await expect(consumeExportLink(ctx, session, token)).rejects.toThrow(/already used/);
   });
 
-  it("rejects an unknown dataset without making a link", async () => {
-    const form = new FormData();
-    form.set("dataset", "everything");
-    const state = await createExportAction({ ok: false, message: null, downloadUrl: null }, form);
-    expect(state).toMatchObject({ ok: false, downloadUrl: null });
+  it("rejects an unknown or retired dataset without making a link", async () => {
+    const [before] = await db.sql`select count(*)::int as n from export_links`;
+    for (const dataset of ["everything", "leads", "prize_draw"]) {
+      const form = new FormData();
+      form.set("dataset", dataset);
+      const state = await createExportAction({ ok: false, message: null, downloadUrl: null }, form);
+      expect(state, dataset).toMatchObject({ ok: false, downloadUrl: null });
+    }
+    const [after] = await db.sql`select count(*)::int as n from export_links`;
+    expect(after?.n).toBe(before?.n);
   });
 });

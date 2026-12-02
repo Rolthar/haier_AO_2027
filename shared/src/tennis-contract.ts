@@ -1,6 +1,7 @@
 /**
- * `postMessage` contract v1 between the tennis wrapper (`/play`) and Neon Badger's game in a
- * cross-origin iframe (docs/PLAN.md, "iPad tennis wrapper").
+ * `postMessage` contract v1 between the tennis wrapper (`/play`) and Neon Badger's PlayCanvas game
+ * in a sandboxed iframe, on another origin or self-hosted on the wrapper's own (docs/PLAN.md,
+ * "iPad tennis wrapper"). The contract is optional: a build that posts nothing still works.
  *
  * - The wrapper makes a session id per guest and passes it in the iframe URL as `?session=<uuid>`.
  * - The game posts to `window.parent` with `targetOrigin` set to the wrapper's exact origin.
