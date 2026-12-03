@@ -32,15 +32,6 @@
   -->
   <env name="DATA_DIR" value="C:\ProgramData\HaierStation\rally" />
   <env name="LOG_LEVEL" value="info" />
-  <!--
-    The cloud heartbeat is off without CLOUD_URL. Set CLOUD_URL and DEVICE_TOKEN as machine
-    environment variables (System Properties > Environment Variables), not here, so the token is
-    never in the package:
-      [Environment]::SetEnvironmentVariable("CLOUD_URL", "https://...", "Machine")
-      [Environment]::SetEnvironmentVariable("DEVICE_TOKEN", "...", "Machine")
-    A service gets machine variables from the Service Control Manager, which reads them only at
-    boot: reboot the PC after setting them. Restarting the service is not enough.
-  -->
 
   <startmode>Automatic</startmode>
   <delayedAutoStart>false</delayedAutoStart>

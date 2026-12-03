@@ -239,7 +239,6 @@ export const StationSnapshotMessageSchema = message("station.snapshot", {
     button: z.boolean().nullable(),
     /** The LED controller, as the game last reported it (Precision only); null when unknown. */
     plasma: z.boolean().nullable(),
-    cloudReachable: z.boolean(),
   }),
 });
 

@@ -5,7 +5,7 @@ Everything physical in the Haier Performance Lab activation (Australian Open 202
 The build is plug and play. Nothing is soldered. Every part plugs in or screws into a terminal with a small screwdriver.
 
 - How each experience works for a guest: see [ACTIVATIONS.md](ACTIVATIONS.md)
-- Status: design agreed 27 November 2026, parts not yet ordered. Items still to confirm are listed at the end.
+- Status: design agreed 27 November 2026, parts not yet ordered. Items still to confirm are listed at the end. The software plan proposes a few cheap additions (spare router, EDID emulators, RTC batteries, high-endurance SD cards, external antennas) that are not in these lists yet: see [PLAN.md](PLAN.md#changes-to-the-agreed-design).
 
 ## Contents
 
@@ -54,7 +54,8 @@ flowchart LR
     end
 
     Router["5G router (booth Wi-Fi)"]
-    Cloud["Cloud: photo email, tennis wrapper and game, entries"]
+    Cloud["Cloud: photo storage and email, tennis wrapper and game"]
+    PC -- Ethernet --- Router
     Router -.- Precision
     Router -.- Rally
     Router -.- Photo
@@ -67,8 +68,8 @@ Solid lines are cables. Dotted lines are Wi-Fi. The double line is the 5G link t
 Key points:
 
 - **The two games run locally, each on its own machine.** The Precision Pi and the Rally mini PC each run their own game and leaderboard server, so both games work with no internet, and one failing does not stop the other. There is no shared server.
-- **Two activations need the internet:** the photo moment, to upload and email photos, and the iPad tennis game, which is hosted online and saves guest entries to the cloud.
-- **Every device joins the 5G router's Wi-Fi.** There are no network cables.
+- **Two activations need the internet:** the photo moment, to upload photos for the cloud to email, and the iPad tennis game, which is hosted online. The tennis game loads over the internet but saves nothing.
+- **Every device joins the 5G router's Wi-Fi, except the Rally mini PC.** It shares the enclosure with the router and connects by a short Ethernet lead, the only network cable.
 
 ## Who supplies what
 
@@ -153,6 +154,7 @@ The player runs on the spot on a dance pad to keep a rally going on screen.
 | 1 | L-TEK EX Pro dance pad (already ordered) | The sensor pad. It has its own USB controller, so it shows up on the PC as a game controller with no extra electronics |
 | 1 | [USB 3.0 active extension cable, 5 m](https://www.altronics.com.au/product/d2336a-usb-30-active-extension-cable-5m) | Pad to the mini PC, run under the platform |
 | 1 | HDMI cable, 3 m | Mini PC to TV 2 |
+| 1 | Short Ethernet lead | Mini PC to the router, which shares the enclosure |
 | 1 | 4-outlet surge-protected power board | Mini PC, router and an iPad charger, inside the enclosure |
 
 The mini PC and the 5G router both live in the enclosure behind the perforated grille next to TV 2.
@@ -175,10 +177,10 @@ The camera needs a fixed, covered bracket built by Taboo, with a shelf for the P
 
 | Qty | Part | Use |
 |---|---|---|
-| 3 | iPad 11 inch (A16), Wi-Fi, 128GB | One per game to enter the player's details and start the game. One to trigger the photo camera |
+| 3 | iPad 11 inch (A16), Wi-Fi, 128GB | One per game to enter the player's display name and start the game. One to trigger the photo camera |
 | 3 | Rugged case with strap | All three iPads are handheld |
 
-These are separate from the three iPads on the tennis game bench, which Haier supplies. Those run Neon Badger's tennis game inside a small data collection web page, and join the same booth Wi-Fi. See [ACTIVATIONS.md](ACTIVATIONS.md#4-ipad-tennis-game).
+These are separate from the three iPads on the tennis game bench, which Haier supplies. Those run Neon Badger's PlayCanvas tennis game inside a small kiosk web page that collects no data, and join the same booth Wi-Fi. See [ACTIVATIONS.md](ACTIVATIONS.md#4-ipad-tennis-game).
 
 ## Network
 
@@ -188,8 +190,9 @@ These are separate from the three iPads on the tennis game bench, which Haier su
 | 2 | Prepaid SIMs, one Telstra and one Optus | Two carriers, so one can cover for the other |
 
 - Both Pis and the mini PC get a **fixed IP address** reserved on the router, so the iPads always find them.
-- The Pi 5 has Wi-Fi built in. The mini PC needs a USB Wi-Fi adapter only if it has no Wi-Fi of its own.
+- The Pi 5 has Wi-Fi built in. The mini PC uses the Ethernet lead, so it needs no Wi-Fi.
 - The 5G link carries the photo uploads and the whole iPad tennis game, so it matters for two activations. The two SIMs are on different carriers so one can cover for the other.
+- The SIM data plans are not sized yet. The bench iPads load the tennis game for every guest, so the size of Neon Badger's PlayCanvas build sets most of the data use. Size the plans once the build size is known, and prefer large or postpaid plans (see [PLAN.md](PLAN.md#actions-this-week)).
 - The router sits inside a steel container. 5G signal needs checking on site early in bump-in.
 
 ## Power
@@ -235,7 +238,7 @@ The LED strip and the Plasma 2350 are online-only parts, so their spares matter 
 9. **Power:** Pi power supply and 12V plug pack into the plinth power board.
 10. **Rally:** pad to mini PC through the USB extension, mini PC to TV 2 by HDMI.
 11. **Photo:** camera onto the mount plate and bracket, ribbon cable to the Pi, Pi power supply into P5.
-12. **Network:** SIMs into the router, join every device to its Wi-Fi, reserve the fixed addresses.
+12. **Network:** SIMs into the router, Ethernet lead from the mini PC to the router, join every other device to its Wi-Fi, reserve the fixed addresses.
 
 ## Rules that keep it working
 
@@ -243,7 +246,7 @@ The LED strip and the Plasma 2350 are online-only parts, so their spares matter 
 - **Label the two plug packs.** 12V into the LED strip destroys every LED.
 - **Leave the Plasma's 5V terminal empty.** Only ground, data and clock go from the controller to the strip.
 - **Keep the brightness cap.** Full-strip white would dim and discolour the far end and overheat the small barrel plug.
-- **The Pi keeps the game clock.** It tells the controller where the light is and judges the hit itself, so timing cannot drift.
+- **The Pi keeps the game clock.** It sends the controller one `LAUNCH` command per run, the controller moves the light on its own clock, and the Pi judges the hit against its own copy of the motion.
 - **Keep the Pi within 20 cm of the button,** so the pre-made leads reach.
 - **Keep the controller within 2 m of cable from the Pi,** in a small box so nothing touches the bare board.
 - **Bench test** the full strip, the button and the camera before bump-in.
@@ -264,5 +267,5 @@ No soldering iron is needed.
 - **Strip fixing.** Not yet chosen. Tape alone will not hold on the silicone sleeve in the heat. Options are screw-on strip clips, an aluminium channel with a diffuser, or a wall face built by Taboo.
 - **Camera distance.** Measure from the bracket to the chair to choose between the wide and standard camera.
 - **5G signal** inside the container. Two activations depend on it, so ask Taboo whether a venue network line is available as a fallback.
-- **Mini PC Wi-Fi.**
-- **iPads.** Whether Haier or Taboo supplies any of the three.
+- **Handheld iPads.** Whether Haier or Taboo supplies any of the three handheld iPads on this list.
+- **Bench iPad power.** The three bench iPads are not in the power table. They run a WebGL game all day, so Taboo to provide an outlet and chargers at the bench.

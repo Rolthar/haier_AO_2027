@@ -61,7 +61,9 @@ export function RemoveButtons({ token }: { token: string }) {
       <form
         method="post"
         action={`${token}/remove`}
-        onSubmit={confirmFirst("Delete your photo? This can't be undone.")}
+        onSubmit={confirmFirst(
+          "Delete your photo and this link? This can't be undone. The copy in your email stays.",
+        )}
       >
         <input type="hidden" name="reason" value="guest_delete" />
         <button type="submit" className="quiet">

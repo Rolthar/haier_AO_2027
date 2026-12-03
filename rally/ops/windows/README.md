@@ -63,8 +63,6 @@ All in an elevated PowerShell unless it says otherwise.
    Invoke-RestMethod http://127.0.0.1:8080/health
    ```
 
-   For the cloud heartbeat, set `CLOUD_URL` and `DEVICE_TOKEN` as machine environment variables
-   (never in the XML), then **reboot**: a service only sees machine variables set before boot.
 7. **Watchdog and first Unity build.**
 
    ```powershell

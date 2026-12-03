@@ -7,8 +7,8 @@ import { PhotoTable } from "./photo-table.tsx";
 const initial: PhotoSearchState = { ok: false, message: null, rows: null };
 
 /**
- * Find a guest's photos by their full number (exact match) or its last 3 digits. Sent as a
- * server action, so the number never goes into a URL or the browser history.
+ * Find a guest's photos by their full email address (exact match). Sent as a server action, so
+ * the address never goes into a URL or the browser history.
  */
 export function PhotoSearchForm({ admin }: { admin: boolean }) {
   const [state, action, pending] = useActionState(searchPhotosAction, initial);
@@ -17,10 +17,11 @@ export function PhotoSearchForm({ admin }: { admin: boolean }) {
       <form action={action} className="inline-form">
         <input
           name="q"
-          placeholder="Full mobile number, or last 3 digits"
+          type="email"
+          placeholder="Guest's full email address"
           autoComplete="off"
           required
-          aria-label="Search by number"
+          aria-label="Search by email address"
         />
         <button type="submit" className="small" disabled={pending}>
           Search
@@ -30,7 +31,7 @@ export function PhotoSearchForm({ admin }: { admin: boolean }) {
       {state.rows && (
         <>
           <h2>Search results</h2>
-          <PhotoTable rows={state.rows} admin={admin} empty="No photos for that number." />
+          <PhotoTable rows={state.rows} admin={admin} empty="No photos for that address." />
         </>
       )}
     </>

@@ -47,7 +47,6 @@ function HealthChips({ health }: { health: Snapshot["health"] }) {
     ["Game", health.gameConnected],
     ["Button", health.button],
     ["LED controller", health.plasma],
-    ["Cloud", health.cloudReachable],
   ];
   return (
     <ul className="hpl-chips">

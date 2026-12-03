@@ -1,5 +1,5 @@
 /**
- * The download page's view of a token. The SMS goes out only after the upload, so a guest
+ * The download page's view of a token. The email goes out only after the upload, so a guest
  * normally lands on a ready photo. A token the cloud has never seen is "not found"; one that is
  * registered but not uploaded yet is "pending" (the page refreshes itself for 10 minutes).
  */

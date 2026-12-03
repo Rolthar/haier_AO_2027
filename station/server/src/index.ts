@@ -11,7 +11,6 @@ export {
 } from "./core.ts";
 export { DEFAULT_SETTINGS, PRECISION_DEFAULTS, RALLY_DEFAULTS } from "./defaults.ts";
 export { isLoopback, registerGameRoutes } from "./game-routes.ts";
-export { CloudHeartbeat, HEARTBEAT_INTERVAL_MS } from "./heartbeat.ts";
 export { serverMessage } from "./messages.ts";
 export {
   clockSynced,

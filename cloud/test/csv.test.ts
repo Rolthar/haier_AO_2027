@@ -2,14 +2,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { consumeExportLink, createExportLink } from "../src/lib/admin/exports.ts";
 import type { AdminSession } from "../src/lib/admin/roles.ts";
 import { escapeCsvCell, toCsv } from "../src/lib/csv.ts";
-import { recordEntries } from "../src/lib/entries.ts";
 import {
   createTestContext,
   createTestDb,
   makeDevice,
   type TestContext,
   type TestDb,
-  uuid,
+  uploadPhoto,
 } from "./helpers.ts";
 
 describe("CSV escaping", () => {
@@ -51,32 +50,19 @@ describe("export links", () => {
   beforeAll(async () => {
     db = await createTestDb();
     ctx = await createTestContext(db.sql);
-    const bench = await makeDevice(db.sql, "bench");
-    await recordEntries(ctx, bench, {
-      entries: [
-        {
-          id: uuid(),
-          createdAt: "2027-01-20T01:00:00.000Z",
-          adultConfirmed: true,
-          firstName: "=cmd|' /C calc'!A0",
-          email: "lead@example.com",
-          consentMarketing: true,
-          consentVersion: "tennis-marketing-2027-01",
-        },
-      ],
-    });
+    const photo = await makeDevice(db.sql, "photo");
+    await uploadPhoto(ctx, photo, { email: "counted@example.com" });
   });
   afterAll(async () => {
     await ctx.cleanup();
     await db.close();
   });
 
-  it("exports escaped leads once, and audits create and download", async () => {
-    const token = await createExportLink(ctx, client, "leads");
+  it("exports counts once, without addresses, and audits create and download", async () => {
+    const token = await createExportLink(ctx, client, "counts");
     const file = await consumeExportLink(ctx, client, token);
-    expect(file.rows).toBe(1);
-    expect(file.csv).toContain("'=cmd|' /C calc'!A0");
-    expect(file.csv).toContain("lead@example.com");
+    expect(file.csv).toContain("2027-01-20,photo,photos_taken,1");
+    expect(file.csv).not.toContain("counted@example.com");
     await expect(consumeExportLink(ctx, client, token)).rejects.toThrow(
       /expired or was already used/,
     );
@@ -93,9 +79,9 @@ describe("export links", () => {
     await expect(consumeExportLink(ctx, ops, token)).rejects.toThrow();
   });
 
-  it("keeps the SMS summary from the client role", async () => {
-    await expect(createExportLink(ctx, client, "sms")).rejects.toThrow(/role/);
-    const token = await createExportLink(ctx, ops, "sms");
+  it("keeps the email delivery summary from the client role", async () => {
+    await expect(createExportLink(ctx, client, "delivery")).rejects.toThrow(/role/);
+    const token = await createExportLink(ctx, ops, "delivery");
     expect((await consumeExportLink(ctx, ops, token)).csv).toContain("day,status,last_error");
   });
 });

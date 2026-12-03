@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import os
 import sqlite3
@@ -60,29 +61,64 @@ def test_durable_write_order(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     assert events == ["fsync-file", "replace", "fsync-dir"]
 
 
-def test_crash_before_rename_leaves_no_file_and_no_row(
+def test_failed_rename_leaves_no_file_and_no_row(
     client: TestClient, station: Station, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Power cut after writing the .tmp but before the rename: no row may point at the photo."""
+    """A write error after the .tmp but before the rename: no row may point at the photo, and
+    nothing half-written stays behind. (After a real power cut, reconcile removes the folder:
+    see test_reconcile_after_crash.)"""
 
     def crash(src: str, dst: str) -> None:
-        raise OSError("power cut")
+        raise OSError(errno.EIO, "I/O error")
 
     session = client.post("/api/sessions", json={}).json()["session"]
     client.post(f"/api/sessions/{session['id']}/shoot")
     wait_for(lambda: client.get("/api/state").json()["session"]["phase"] == "review")
     photo_id = client.get("/api/state").json()["session"]["take"]["photoId"]
     monkeypatch.setattr(storage.os, "replace", crash)
-    with pytest.raises(OSError):
-        client.post(f"/api/sessions/{session['id']}/use")
+    r = client.post(f"/api/sessions/{session['id']}/use")
+    assert r.status_code == 500 and "Tell the tech team" in r.json()["error"]
     assert station.db.get(photo_id) is None
-    assert not station.files.web(photo_id).exists()
-    assert (station.files.dir(photo_id) / "web.jpg.tmp").exists()
-
-    # Restart: reconcile removes the half-written folder, which never got a row.
-    report = station.db.reconcile(station.files)
-    assert report.orphan_dirs == [photo_id]
     assert not station.files.dir(photo_id).exists()
+    assert client.get("/api/state").json()["session"]["phase"] == "review"
+
+
+def test_disk_full_is_reported_and_cleaned_up(
+    client: TestClient, station: Station, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = client.post("/api/sessions", json={}).json()["session"]
+    client.post(f"/api/sessions/{session['id']}/shoot")
+    wait_for(lambda: client.get("/api/state").json()["session"]["phase"] == "review")
+    photo_id = client.get("/api/state").json()["session"]["take"]["photoId"]
+    real_fsync = storage.os.fsync
+    tmp_seen: list[bool] = []
+
+    def full(fd: int) -> None:
+        """The card fills up while the photo is being written."""
+        if not (station.files.dir(photo_id) / "web.jpg.tmp").exists():
+            return real_fsync(fd)
+        tmp_seen.append(True)
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(storage.os, "fsync", full)
+    r = client.post(f"/api/sessions/{session['id']}/use")
+    monkeypatch.setattr(storage.os, "fsync", real_fsync)
+    assert r.status_code == 507
+    assert r.json() == {"error": "The booth's disk is full — tell the tech team."}
+    assert tmp_seen == [True]  # the temp file existed, and is gone now
+    assert not station.files.dir(photo_id).exists()
+    assert station.db.get(photo_id) is None
+    # The guest's take is still on screen: once space is freed, Use this one works.
+    assert client.get("/api/state").json()["session"]["phase"] == "review"
+    assert client.post(f"/api/sessions/{session['id']}/use").status_code == 200
+
+
+def test_status_page_shows_zero_free_space(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("photo_station.app.disk_free_mb", lambda path: 0.0)
+    text = client.get("/status").text
+    assert "0 MB free" in text and "?" not in text.split("Photo disk")[1].split("</li>")[0]
 
 
 def test_use_writes_file_before_row(client: TestClient, station: Station) -> None:
@@ -103,13 +139,13 @@ def test_reconcile_after_crash(tmp_path: Path) -> None:
     interrupted = new_photo()
     files.write_web(interrupted.id, b"jpeg")
     db.insert_held(interrupted)
-    db.release(interrupted.id, "+61412345678", "v1")
+    db.release(interrupted.id, "kim@gmail.com", "v1")
     db.mark_uploading(interrupted.id)
 
     lost = new_photo()
     files.write_web(lost.id, b"jpeg")
     db.insert_held(lost)
-    db.release(lost.id, "+61412345678", "v1")
+    db.release(lost.id, "kim@gmail.com", "v1")
     files.delete_all(lost.id)  # the card lost the file
 
     held = new_photo()

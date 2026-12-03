@@ -1,27 +1,24 @@
-/** Read models for the admin screens. Phone numbers only ever leave here masked. */
-import { maskPhone, parsePhone } from "@haier/shared";
+/** Read models for the admin screens. Guests' email addresses only ever leave here masked. */
+import { maskEmail, parseEmail } from "@haier/shared";
 import { audit } from "../audit.ts";
 import type { AppContext } from "../context.ts";
+import { EVENT_TIME_ZONE, sentToday } from "../email/outbox.ts";
 import { AppError } from "../errors.ts";
-import { SMS_TIME_ZONE, sentToday } from "../sms/outbox.ts";
 import { type AdminRole, type AdminSession, actorOf, isAdminRole } from "./roles.ts";
 
-const tz = SMS_TIME_ZONE;
+const tz = EVENT_TIME_ZONE;
 
 export interface Overview {
   photosToday: number;
   photosUploadedToday: number;
-  smsSentToday: number;
-  smsDeliveredToday: number;
-  smsFailedToday: number;
-  smsQueued: number;
+  emailsSentToday: number;
+  emailsDeliveredToday: number;
+  emailsBouncedToday: number;
+  emailsFailedToday: number;
+  emailsQueued: number;
   oldestQueuedAgeS: number | null;
-  smsPaused: boolean;
-  smsDailyCap: number;
-  entriesToday: number;
-  leadsToday: number;
-  leadsTotal: number;
-  playsToday: { station: string; plays: number }[];
+  emailPaused: boolean;
+  emailDailyCap: number;
   flaggedPhotos: number;
 }
 
@@ -40,48 +37,40 @@ export async function getOverview(ctx: AppContext): Promise<Overview> {
       count(*) filter (where flagged_at is not null and deleted_at is null)::int as flagged
     from photos
   `;
-  const [sms] = await ctx.sql<
-    { sent: number; delivered: number; failed: number; queued: number; oldest: Date | null }[]
+  const [mail] = await ctx.sql<
+    {
+      sent: number;
+      delivered: number;
+      bounced: number;
+      failed: number;
+      queued: number;
+      oldest: Date | null;
+    }[]
   >`
     select
       count(*) filter (where sent_at >= ${start})::int as sent,
       count(*) filter (where delivered_at >= ${start})::int as delivered,
+      count(*) filter (where bounced_at >= ${start})::int as bounced,
       count(*) filter (where failed_at >= ${start})::int as failed,
       count(*) filter (where status = 'queued')::int as queued,
       min(created_at) filter (where status = 'queued') as oldest
     from messages
-  `;
-  const [entries] = await ctx.sql<{ today: number; leads_today: number; leads_total: number }[]>`
-    select
-      count(*) filter (where received_at >= ${start})::int as today,
-      count(*) filter (where received_at >= ${start} and consent_marketing
-                       and deleted_at is null)::int as leads_today,
-      count(*) filter (where consent_marketing and deleted_at is null)::int as leads_total
-    from entries
-  `;
-  const plays = await ctx.sql<{ station: string; plays: number }[]>`
-    select station, sum(plays)::int as plays from play_stats
-    where day = (${now}::timestamptz at time zone ${tz})::date
-    group by station order by station
   `;
   const sent = await sentToday(ctx);
   return {
     photosToday: photos?.total ?? 0,
     photosUploadedToday: photos?.uploaded ?? 0,
     flaggedPhotos: photos?.flagged ?? 0,
-    smsSentToday: sms?.sent ?? 0,
-    smsDeliveredToday: sms?.delivered ?? 0,
-    smsFailedToday: sms?.failed ?? 0,
-    smsQueued: sms?.queued ?? 0,
-    oldestQueuedAgeS: sms?.oldest
-      ? Math.max(0, Math.round((now.getTime() - sms.oldest.getTime()) / 1000))
+    emailsSentToday: mail?.sent ?? 0,
+    emailsDeliveredToday: mail?.delivered ?? 0,
+    emailsBouncedToday: mail?.bounced ?? 0,
+    emailsFailedToday: mail?.failed ?? 0,
+    emailsQueued: mail?.queued ?? 0,
+    oldestQueuedAgeS: mail?.oldest
+      ? Math.max(0, Math.round((now.getTime() - mail.oldest.getTime()) / 1000))
       : null,
-    smsPaused: sent >= ctx.config.smsDailyCap,
-    smsDailyCap: ctx.config.smsDailyCap,
-    entriesToday: entries?.today ?? 0,
-    leadsToday: entries?.leads_today ?? 0,
-    leadsTotal: entries?.leads_total ?? 0,
-    playsToday: [...plays],
+    emailPaused: sent >= ctx.config.emailDailyCap,
+    emailDailyCap: ctx.config.emailDailyCap,
   };
 }
 
@@ -90,33 +79,28 @@ export interface PhotoQueueRow {
   device: string;
   capturedAt: Date;
   photoStatus: string;
-  phoneMasked: string | null;
-  smsStatus: string | null;
-  smsAttempts: number;
-  smsLastError: string | null;
-  smsNextAttemptAt: Date | null;
+  emailMasked: string | null;
+  /** The latest message's status: queued, sent, delivered, bounced or failed. */
+  deliveryStatus: string | null;
+  deliveryAttempts: number;
+  deliveryLastError: string | null;
+  deliveryNextAttemptAt: Date | null;
   linkActive: boolean;
   flagged: boolean;
   deleteRequested: boolean;
   minorInPhoto: boolean;
 }
 
-/** The photo queue for ops: newest first, with the latest message's state. */
-/** A photo search: the full number (exact E.164 match) or its last 3 digits. */
-export type PhotoSearch = { phoneE164: string } | { last3: string };
+/** A photo search: the guest's full email address (exact match, normalised). */
+export type PhotoSearch = { email: string };
 
-/**
- * Parses what ops typed: three digits search the last 3; anything else must parse as a mobile
- * number. Returns null when it is neither.
- */
+/** Parses what ops typed. Returns null when it is not an email address. */
 export function parsePhotoSearch(input: string): PhotoSearch | null {
-  const trimmed = input.trim();
-  if (/^\d{3}$/.test(trimmed)) return { last3: trimmed };
-  const parsed = parsePhone(trimmed);
-  return parsed.ok ? { phoneE164: parsed.e164 } : null;
+  const parsed = parseEmail(input);
+  return parsed.ok ? { email: parsed.email } : null;
 }
 
-/** Searches photos by number. Results are masked; the search is audited (without the number). */
+/** Searches photos by address. Results are masked; the search is audited (without the address). */
 export async function searchPhotoQueue(
   ctx: AppContext,
   session: AdminSession,
@@ -126,30 +110,27 @@ export async function searchPhotoQueue(
   await audit(ctx.sql, {
     actor: actorOf(session),
     action: "photo.search",
-    detail: { by: "phoneE164" in search ? "full_number" : "last_3_digits", results: rows.length },
+    detail: { by: "full_email", results: rows.length },
   });
   return rows;
 }
 
+/** The photo queue for ops: newest first, with the latest message's state. */
 export async function listPhotoQueue(
   ctx: AppContext,
   limit = 200,
   search?: PhotoSearch,
 ): Promise<PhotoQueueRow[]> {
   const now = ctx.now();
-  const where = !search
-    ? ctx.sql``
-    : "phoneE164" in search
-      ? ctx.sql`where p.phone_e164 = ${search.phoneE164}`
-      : ctx.sql`where right(p.phone_e164, 3) = ${search.last3}`;
+  const where = search ? ctx.sql`where p.email = ${search.email}` : ctx.sql``;
   const rows = await ctx.sql<
     {
       id: string;
       slug: string;
       captured_at: Date;
       status: string;
-      phone_e164: string | null;
-      sms_status: string | null;
+      email: string | null;
+      message_status: string | null;
       attempts: number | null;
       last_error: string | null;
       next_attempt_at: Date | null;
@@ -159,9 +140,9 @@ export async function listPhotoQueue(
       minor_in_photo: boolean;
     }[]
   >`
-    select p.id, d.slug, p.captured_at, p.status, p.phone_e164, p.flagged_at,
+    select p.id, d.slug, p.captured_at, p.status, p.email, p.flagged_at,
       p.delete_requested_at, p.minor_in_photo,
-      m.status as sms_status, m.attempts, m.last_error, m.next_attempt_at,
+      m.status as message_status, m.attempts, m.last_error, m.next_attempt_at,
       exists (select 1 from download_links l where l.photo_id = p.id and l.revoked_at is null
               and l.expires_at > ${now}) as link_active
     from photos p
@@ -180,101 +161,16 @@ export async function listPhotoQueue(
     device: r.slug,
     capturedAt: r.captured_at,
     photoStatus: r.status,
-    phoneMasked: r.phone_e164 ? maskPhone(r.phone_e164) : null,
-    smsStatus: r.sms_status,
-    smsAttempts: r.attempts ?? 0,
-    smsLastError: r.last_error,
-    smsNextAttemptAt: r.sms_status === "queued" ? r.next_attempt_at : null,
+    emailMasked: r.email ? maskEmail(r.email) : null,
+    deliveryStatus: r.message_status,
+    deliveryAttempts: r.attempts ?? 0,
+    deliveryLastError: r.last_error,
+    deliveryNextAttemptAt: r.message_status === "queued" ? r.next_attempt_at : null,
     linkActive: r.link_active,
     flagged: r.flagged_at !== null,
     deleteRequested: r.delete_requested_at !== null,
     minorInPhoto: r.minor_in_photo,
   }));
-}
-
-export interface LeadRow {
-  id: string;
-  createdAt: Date;
-  firstName: string;
-  email: string;
-  postcode: string | null;
-  appliance: string | null;
-  consentVersion: string;
-  marketing: boolean;
-  prizeDraw: boolean;
-  device: string;
-}
-
-/** Adult leads: marketing opt-ins and prize-draw entries. */
-export type LeadList = "marketing" | "prize_draw";
-
-/**
- * `marketing`: adults who opted in to marketing (client and up). `prize_draw`: prize-draw
- * entries, whether or not they opted in (admin only).
- */
-export async function listLeads(
-  ctx: AppContext,
-  list: LeadList = "marketing",
-  limit = 500,
-): Promise<LeadRow[]> {
-  const filter = list === "marketing" ? ctx.sql`e.consent_marketing` : ctx.sql`e.prize_draw_entry`;
-  const rows = await ctx.sql<
-    {
-      id: string;
-      created_at_device: Date;
-      first_name: string;
-      email: string;
-      postcode: string | null;
-      appliance: string | null;
-      consent_version: string;
-      consent_marketing: boolean;
-      prize_draw_entry: boolean;
-      slug: string;
-    }[]
-  >`
-    select e.id, e.created_at_device, e.first_name, e.email, e.postcode, e.appliance,
-      e.consent_version, e.consent_marketing, e.prize_draw_entry, d.slug
-    from entries e join devices d on d.id = e.device_id
-    where ${filter} and e.adult_confirmed and e.deleted_at is null
-    order by e.created_at_device desc
-    limit ${limit}
-  `;
-  return rows.map((r) => ({
-    id: r.id,
-    createdAt: r.created_at_device,
-    firstName: r.first_name,
-    email: r.email,
-    postcode: r.postcode,
-    appliance: r.appliance,
-    consentVersion: r.consent_version,
-    marketing: r.consent_marketing,
-    prizeDraw: r.prize_draw_entry,
-    device: r.slug,
-  }));
-}
-
-/**
- * Deletes a tennis entry on request: clears the personal fields and keeps a tombstone, so the
- * iPad's outbox can never bring it back. Audited.
- */
-export async function deleteEntry(
-  ctx: AppContext,
-  session: AdminSession,
-  entryId: string,
-): Promise<void> {
-  const rows = await ctx.sql`
-    update entries set first_name = null, email = null, postcode = null, appliance = null,
-      deleted_at = coalesce(deleted_at, ${ctx.now()})
-    where id = ${entryId}
-    returning id
-  `;
-  if (rows.length === 0) throw new AppError("not_found", "No such entry");
-  await audit(ctx.sql, {
-    actor: actorOf(session),
-    action: "entry.delete",
-    targetType: "entry",
-    targetId: entryId,
-  });
 }
 
 export type Health = "green" | "amber" | "red";
@@ -288,10 +184,10 @@ export function deviceHealth(lastSeenAt: Date | null, now: Date): Health {
   return "red";
 }
 
+/** A Photo Pi: since 2 Dec 2026 the only kind of device. */
 export interface DeviceRow {
   id: string;
   slug: string;
-  kind: string;
   label: string | null;
   scopes: string[];
   revoked: boolean;
@@ -307,20 +203,9 @@ function statusSummary(status: Record<string, unknown> | null): string {
     if (value !== undefined && value !== null) parts.push(`${label} ${String(value)}`);
   };
   add("v", status.appVersion);
-  if (status.kind === "photo") {
-    add("queue", status.queueDepth);
-    add("oldest s", status.oldestPendingAgeS);
-    add("camera", status.cameraOk === false ? "FAULT" : "ok");
-  }
-  if (status.kind === "bench") {
-    add("state", status.state);
-    add("outbox", status.outboxDepth);
-    add("game", status.gameReachable === false ? "UNREACHABLE" : "ok");
-  }
-  if (status.kind === "station") {
-    const stats = status.stats as { plays?: number } | undefined;
-    add("plays", stats?.plays);
-  }
+  add("queue", status.queueDepth);
+  add("oldest s", status.oldestPendingAgeS);
+  add("camera", status.cameraOk === false ? "FAULT" : "ok");
   add("disk MB", status.diskFreeMb);
   add("temp C", status.cpuTempC);
   if (typeof status.lastError === "string") parts.push(`error: ${status.lastError}`);
@@ -333,7 +218,6 @@ export async function listDevices(ctx: AppContext): Promise<DeviceRow[]> {
     {
       id: string;
       slug: string;
-      kind: string;
       label: string | null;
       scopes: string[];
       revoked_at: Date | null;
@@ -341,13 +225,12 @@ export async function listDevices(ctx: AppContext): Promise<DeviceRow[]> {
       last_status: Record<string, unknown> | null;
     }[]
   >`
-    select id, slug, kind, label, scopes, revoked_at, last_seen_at, last_status
-    from devices order by kind, slug
+    select id, slug, label, scopes, revoked_at, last_seen_at, last_status
+    from devices order by slug
   `;
   return rows.map((r) => ({
     id: r.id,
     slug: r.slug,
-    kind: r.kind,
     label: r.label,
     scopes: r.scopes,
     revoked: r.revoked_at !== null,
@@ -357,7 +240,11 @@ export async function listDevices(ctx: AppContext): Promise<DeviceRow[]> {
   }));
 }
 
-/** True when every live device that has ever reported is stale: probably the booth's 5G. */
+/**
+ * True when every live device that has ever reported is stale. The Photo Pi is the only device
+ * (the game stations never call the cloud), so this cannot tell the booth's 5G link going down
+ * from the Pi itself being off: the banner names both.
+ */
 export function allDevicesStale(devices: DeviceRow[]): boolean {
   const live = devices.filter((d) => !d.revoked && d.lastSeenAt !== null);
   return live.length > 0 && live.every((d) => d.health === "red");

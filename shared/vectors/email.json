@@ -1,0 +1,376 @@
+[
+  {
+    "input": "kim@gmail.com",
+    "result": {
+      "ok": true,
+      "email": "kim@gmail.com",
+      "suggestion": null
+    },
+    "masked": "k•••@gmail.com"
+  },
+  {
+    "input": "  Kim.Nguyen@Gmail.COM ",
+    "result": {
+      "ok": true,
+      "email": "kim.nguyen@gmail.com",
+      "suggestion": null
+    },
+    "masked": "k•••@gmail.com"
+  },
+  {
+    "input": "kim+photos@outlook.com",
+    "result": {
+      "ok": true,
+      "email": "kim+photos@outlook.com",
+      "suggestion": null
+    },
+    "masked": "k•••@outlook.com"
+  },
+  {
+    "input": "o'brien@bigpond.com",
+    "result": {
+      "ok": true,
+      "email": "o'brien@bigpond.com",
+      "suggestion": null
+    },
+    "masked": "o•••@bigpond.com"
+  },
+  {
+    "input": "kim@gmail.con",
+    "result": {
+      "ok": true,
+      "email": "kim@gmail.con",
+      "suggestion": "kim@gmail.com"
+    },
+    "masked": "k•••@gmail.con"
+  },
+  {
+    "input": "kim@gmial.com",
+    "result": {
+      "ok": true,
+      "email": "kim@gmial.com",
+      "suggestion": "kim@gmail.com"
+    },
+    "masked": "k•••@gmial.com"
+  },
+  {
+    "input": "kim@gmai.com",
+    "result": {
+      "ok": true,
+      "email": "kim@gmai.com",
+      "suggestion": "kim@gmail.com"
+    },
+    "masked": "k•••@gmai.com"
+  },
+  {
+    "input": "kim@hotmial.com",
+    "result": {
+      "ok": true,
+      "email": "kim@hotmial.com",
+      "suggestion": "kim@hotmail.com"
+    },
+    "masked": "k•••@hotmial.com"
+  },
+  {
+    "input": "kim@hotmail.co",
+    "result": {
+      "ok": true,
+      "email": "kim@hotmail.co",
+      "suggestion": "kim@hotmail.com"
+    },
+    "masked": "k•••@hotmail.co"
+  },
+  {
+    "input": "kim@outlok.com",
+    "result": {
+      "ok": true,
+      "email": "kim@outlok.com",
+      "suggestion": "kim@outlook.com"
+    },
+    "masked": "k•••@outlok.com"
+  },
+  {
+    "input": "kim@yahoo.com.ua",
+    "result": {
+      "ok": true,
+      "email": "kim@yahoo.com.ua",
+      "suggestion": "kim@yahoo.com.au"
+    },
+    "masked": "k•••@yahoo.com.ua"
+  },
+  {
+    "input": "kim@bigpond.net",
+    "result": {
+      "ok": true,
+      "email": "kim@bigpond.net",
+      "suggestion": null
+    },
+    "masked": "k•••@bigpond.net"
+  },
+  {
+    "input": "kim@optusnet.com",
+    "result": {
+      "ok": true,
+      "email": "kim@optusnet.com",
+      "suggestion": null
+    },
+    "masked": "k•••@optusnet.com"
+  },
+  {
+    "input": "kim@icloud.co",
+    "result": {
+      "ok": true,
+      "email": "kim@icloud.co",
+      "suggestion": "kim@icloud.com"
+    },
+    "masked": "k•••@icloud.co"
+  },
+  {
+    "input": "kim@me.co",
+    "result": {
+      "ok": true,
+      "email": "kim@me.co",
+      "suggestion": null
+    },
+    "masked": "k•••@me.co"
+  },
+  {
+    "input": "kim@haier.com.au",
+    "result": {
+      "ok": true,
+      "email": "kim@haier.com.au",
+      "suggestion": null
+    },
+    "masked": "k•••@haier.com.au"
+  },
+  {
+    "input": "kim@uni.edu.au",
+    "result": {
+      "ok": true,
+      "email": "kim@uni.edu.au",
+      "suggestion": null
+    },
+    "masked": "k•••@uni.edu.au"
+  },
+  {
+    "input": "kim@gmx.com",
+    "result": {
+      "ok": true,
+      "email": "kim@gmx.com",
+      "suggestion": null
+    },
+    "masked": "k•••@gmx.com"
+  },
+  {
+    "input": "kim@mi.com",
+    "result": {
+      "ok": true,
+      "email": "kim@mi.com",
+      "suggestion": null
+    },
+    "masked": "k•••@mi.com"
+  },
+  {
+    "input": "kim@sub.example.co.nz",
+    "result": {
+      "ok": true,
+      "email": "kim@sub.example.co.nz",
+      "suggestion": null
+    },
+    "masked": "k•••@sub.example.co.nz"
+  },
+  {
+    "input": "",
+    "result": {
+      "ok": false,
+      "reason": "empty"
+    }
+  },
+  {
+    "input": "   ",
+    "result": {
+      "ok": false,
+      "reason": "empty"
+    }
+  },
+  {
+    "input": "kim",
+    "result": {
+      "ok": false,
+      "reason": "invalid"
+    }
+  },
+  {
+    "input": "kim@",
+    "result": {
+      "ok": false,
+      "reason": "invalid"
+    }
+  },
+  {
+    "input": "@gmail.com",
+    "result": {
+      "ok": false,
+      "reason": "invalid"
+    }
+  },
+  {
+    "input": "kim@gmail",
+    "result": {
+      "ok": false,
+      "reason": "invalid"
+    }
+  },
+  {
+    "input": "kim@@gmail.com",
+    "result": {
+      "ok": false,
+      "reason": "invalid"
+    }
+  },
+  {
+    "input": "kim gee@gmail.com",
+    "result": {
+      "ok": false,
+      "reason": "invalid"
+    }
+  },
+  {
+    "input": "Kim <kim@gmail.com>",
+    "result": {
+      "ok": false,
+      "reason": "invalid"
+    }
+  },
+  {
+    "input": ".kim@gmail.com",
+    "result": {
+      "ok": false,
+      "reason": "invalid"
+    }
+  },
+  {
+    "input": "kim.@gmail.com",
+    "result": {
+      "ok": false,
+      "reason": "invalid"
+    }
+  },
+  {
+    "input": "ki..m@gmail.com",
+    "result": {
+      "ok": false,
+      "reason": "invalid"
+    }
+  },
+  {
+    "input": "kim@-gmail.com",
+    "result": {
+      "ok": false,
+      "reason": "invalid"
+    }
+  },
+  {
+    "input": "kim@gmail..com",
+    "result": {
+      "ok": false,
+      "reason": "invalid"
+    }
+  },
+  {
+    "input": "kim@gmail.c",
+    "result": {
+      "ok": false,
+      "reason": "invalid"
+    }
+  },
+  {
+    "input": "kim@gmail.com.",
+    "result": {
+      "ok": false,
+      "reason": "invalid"
+    }
+  },
+  {
+    "input": "kïm@gmail.com",
+    "result": {
+      "ok": false,
+      "reason": "invalid"
+    }
+  },
+  {
+    "input": "kim@gmaïl.com",
+    "result": {
+      "ok": false,
+      "reason": "invalid"
+    }
+  },
+  {
+    "input": "kim@gmail.com\n",
+    "result": {
+      "ok": true,
+      "email": "kim@gmail.com",
+      "suggestion": null
+    },
+    "masked": "k•••@gmail.com"
+  },
+  {
+    "input": "kim@gmail.com",
+    "result": {
+      "ok": true,
+      "email": "kim@gmail.com",
+      "suggestion": null
+    },
+    "masked": "k•••@gmail.com"
+  },
+  {
+    "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@gmail.com",
+    "result": {
+      "ok": false,
+      "reason": "invalid"
+    }
+  },
+  {
+    "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@gmail.com",
+    "result": {
+      "ok": true,
+      "email": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@gmail.com",
+      "suggestion": null
+    },
+    "masked": "a•••@gmail.com"
+  },
+  {
+    "input": "k@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.com",
+    "result": {
+      "ok": false,
+      "reason": "too_long"
+    }
+  },
+  {
+    "input": "kim@123.com",
+    "result": {
+      "ok": true,
+      "email": "kim@123.com",
+      "suggestion": null
+    },
+    "masked": "k•••@123.com"
+  },
+  {
+    "input": "kim@xn--bcher-kva.com",
+    "result": {
+      "ok": true,
+      "email": "kim@xn--bcher-kva.com",
+      "suggestion": null
+    },
+    "masked": "k•••@xn--bcher-kva.com"
+  },
+  {
+    "input": "kim_lee-2@my-domain.com.au",
+    "result": {
+      "ok": true,
+      "email": "kim_lee-2@my-domain.com.au",
+      "suggestion": null
+    },
+    "masked": "k•••@my-domain.com.au"
+  }
+]

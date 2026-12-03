@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { E164Schema, IsoDateTimeSchema, newUuid, UuidSchema } from "../src/common.ts";
+import { IsoDateTimeSchema, newUuid, UuidSchema } from "../src/common.ts";
 import {
-  EntriesBatchEnvelopeSchema,
-  EntriesBatchRequestSchema,
-  EntriesBatchResponseSchema,
   HeartbeatRequestSchema,
   LinkTokenSchema,
   PhotoCommandRequestSchema,
@@ -50,12 +47,6 @@ describe("common rules", () => {
     expect(UuidSchema.safeParse("not-a-uuid").success).toBe(false);
   });
 
-  it("requires E.164 phone numbers", () => {
-    expect(E164Schema.safeParse("+61412345678").success).toBe(true);
-    expect(E164Schema.safeParse("0412345678").success).toBe(false);
-    expect(E164Schema.safeParse("+61 412 345 678").success).toBe(false);
-  });
-
   it("requires ISO timestamps with an offset", () => {
     expect(IsoDateTimeSchema.safeParse("2027-01-20T03:15:00Z").success).toBe(true);
     expect(IsoDateTimeSchema.safeParse("2027-01-20T14:15:00.1234567+11:00").success).toBe(true);
@@ -65,15 +56,11 @@ describe("common rules", () => {
 });
 
 describe("heartbeat", () => {
-  it("rejects an unknown kind", () => {
-    const body = { ...fixture("heartbeat-request--bench"), kind: "toaster" };
-    expect(HeartbeatRequestSchema.safeParse(body).success).toBe(false);
-  });
-
-  it("caps top scores at 10", () => {
-    const body = fixture("heartbeat-request--station");
-    const stats = { day: "2027-01-20", plays: 1, topScores: Array(11).fill(1) };
-    expect(HeartbeatRequestSchema.safeParse({ ...body, stats }).success).toBe(false);
+  it("rejects an unknown kind, including the retired bench iPad and game stations", () => {
+    for (const kind of ["toaster", "bench", "station"]) {
+      const body = { ...fixture("heartbeat-request"), kind };
+      expect(HeartbeatRequestSchema.safeParse(body).success, kind).toBe(false);
+    }
   });
 });
 
@@ -86,12 +73,24 @@ describe("photo register", () => {
     expect(LinkTokenSchema.safeParse("Ab3dE9xQk2Lm7Np_").success).toBe(false);
   });
 
-  it("requires a phone number (SMS is the only delivery)", () => {
-    const { phoneE164: _, ...noPhone } = valid;
-    expect(PhotoRegisterRequestSchema.safeParse(noPhone).success).toBe(false);
+  it("requires an email address (email is the only delivery)", () => {
+    const { email: _, ...noEmail } = valid;
+    expect(PhotoRegisterRequestSchema.safeParse(noEmail).success).toBe(false);
   });
 
-  it("refuses a phone number without the adult confirmation", () => {
+  it("requires a normalised address", () => {
+    for (const email of [
+      "Kim@gmail.com",
+      " kim@gmail.com",
+      "kim@gmail",
+      "kim",
+      "kim@gmail.com\n",
+    ]) {
+      expect(PhotoRegisterRequestSchema.safeParse({ ...valid, email }).success, email).toBe(false);
+    }
+  });
+
+  it("refuses an address without the adult confirmation", () => {
     const result = PhotoRegisterRequestSchema.safeParse({ ...valid, adultConfirmed: false });
     expect(result.success).toBe(false);
   });
@@ -116,8 +115,8 @@ describe("photo commands", () => {
     expect(PhotoCommandRequestSchema.safeParse(body).success).toBe(false);
   });
 
-  it("requires the adult confirmation for fix_number", () => {
-    const body = fixture("photo-command-request--fix-number");
+  it("requires the adult confirmation for fix_email", () => {
+    const body = fixture("photo-command-request--fix-email");
     expect(PhotoCommandRequestSchema.safeParse({ ...body, adultConfirmed: false }).success).toBe(
       false,
     );
@@ -125,8 +124,8 @@ describe("photo commands", () => {
     expect(PhotoCommandRequestSchema.safeParse(missing).success).toBe(false);
   });
 
-  it("requires a number for fix_number", () => {
-    const { phoneE164: _, ...body } = fixture("photo-command-request--fix-number");
+  it("requires an address for fix_email", () => {
+    const { email: _, ...body } = fixture("photo-command-request--fix-email");
     expect(PhotoCommandRequestSchema.safeParse(body).success).toBe(false);
   });
 });
@@ -144,54 +143,5 @@ describe("photo status ids", () => {
     expect(parsePhotoStatusIds("abc").success).toBe(false);
     const many = Array.from({ length: 101 }, () => newUuid()).join(",");
     expect(parsePhotoStatusIds(many).success).toBe(false);
-  });
-});
-
-describe("tennis entries", () => {
-  const body = fixture("entries-batch-request") as { entries: Record<string, unknown>[] };
-  const entry = body.entries[0];
-
-  it("only accepts adults", () => {
-    const result = EntriesBatchRequestSchema.safeParse({
-      entries: [{ ...entry, adultConfirmed: false }],
-    });
-    expect(result.success).toBe(false);
-  });
-
-  it("needs a marketing opt-in or a prize-draw entry", () => {
-    const parse = (fields: Record<string, unknown>) =>
-      EntriesBatchRequestSchema.safeParse({ entries: [{ ...entry, ...fields }] }).success;
-    expect(parse({ consentMarketing: true })).toBe(true);
-    expect(parse({ consentMarketing: false, prizeDrawEntry: true })).toBe(true);
-    expect(parse({ consentMarketing: true, prizeDrawEntry: false })).toBe(true);
-    expect(parse({ consentMarketing: false })).toBe(false);
-    expect(parse({ consentMarketing: false, prizeDrawEntry: false })).toBe(false);
-  });
-
-  it("lets the cloud read ids from a batch with a bad entry", () => {
-    const badId = newUuid();
-    const bad = { ...entry, id: badId, email: "nope" };
-    expect(EntriesBatchRequestSchema.safeParse({ entries: [entry, bad] }).success).toBe(false);
-    const envelope = EntriesBatchEnvelopeSchema.parse({ entries: [entry, bad] });
-    expect(envelope.entries.map((e) => e.id)).toEqual([entry?.id, badId]);
-  });
-
-  it("reports rejected entries with a code", () => {
-    const id = newUuid();
-    expect(
-      EntriesBatchResponseSchema.safeParse({ stored: [], rejected: [{ id, code: "invalid" }] })
-        .success,
-    ).toBe(true);
-    expect(
-      EntriesBatchResponseSchema.safeParse({ stored: [], rejected: [{ id, code: "nope" }] })
-        .success,
-    ).toBe(false);
-  });
-
-  it("rejects an empty batch and a bad email", () => {
-    expect(EntriesBatchRequestSchema.safeParse({ entries: [] }).success).toBe(false);
-    expect(
-      EntriesBatchRequestSchema.safeParse({ entries: [{ ...entry, email: "sam@" }] }).success,
-    ).toBe(false);
   });
 });

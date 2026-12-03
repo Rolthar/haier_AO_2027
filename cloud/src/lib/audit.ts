@@ -6,7 +6,7 @@ export interface AuditEvent {
   action: string;
   targetType?: string;
   targetId?: string;
-  /** Never put phone numbers, emails or tokens here. */
+  /** Never put guests' email addresses or tokens here. */
   detail?: Record<string, unknown>;
 }
 

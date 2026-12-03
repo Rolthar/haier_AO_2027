@@ -4,7 +4,7 @@
  */
 
 export type StorageDriver = "local" | "vercel-blob";
-export type SmsProviderName = "fake" | "clicksend";
+export type EmailProviderName = "fake" | "resend";
 
 export interface AppConfig {
   nodeEnv: string;
@@ -12,7 +12,7 @@ export interface AppConfig {
   dbPoolMax: number;
   /** Public origin of this app, e.g. `https://admin.example.com.au` or `http://localhost:3000`. */
   appBaseUrl: string;
-  /** Prefix of download links in the SMS, without a trailing slash, e.g. `https://p.example.com.au`. */
+  /** Prefix of download links in the email, without a trailing slash, e.g. `https://p.example.com.au`. */
   downloadBaseUrl: string;
   privacyPolicyUrl: string;
   /** When download links and cloud photos are deleted. */
@@ -30,28 +30,27 @@ export interface AppConfig {
   /** The key the Pi's photo upload URLs are signed with (HMAC). */
   uploadSigningSecret: string | undefined;
 
-  smsProvider: SmsProviderName;
-  clicksendUsername: string | undefined;
-  clicksendApiKey: string | undefined;
-  clicksendFrom: string | undefined;
-  clicksendWebhookSecret: string | undefined;
-  smsDailyCap: number;
-  smsPerNumberDaily: number;
-  smsAllowedCountries: string[];
-  /** Backlog sends (retries, paused) only go out between these hours, recipient's local time. */
-  smsWindowStartHour: number;
-  smsWindowEndHour: number;
-  /** Ops phone for alerts (daily cap reached, ClickSend auth failure). At most one an hour. */
-  opsAlertPhone: string | undefined;
+  emailProvider: EmailProviderName;
+  resendApiKey: string | undefined;
+  /** Svix signing secret of the Resend webhook, `whsec_<base64>`. */
+  resendWebhookSecret: string | undefined;
+  /** `Haier Performance Lab <photos@example.com.au>`, on the verified sending domain. */
+  emailFrom: string | undefined;
+  emailReplyTo: string | undefined;
+  emailDailyCap: number;
+  emailPerAddressDaily: number;
+  /** Ops address for alerts (daily cap reached, Resend auth failure). At most one an hour. */
+  opsAlertEmail: string | undefined;
 
   cronSecret: string | undefined;
 
+  /**
+   * The PlayCanvas tennis game /play frames: an absolute URL on another origin, or a same-origin
+   * path such as `/game/index.html`.
+   */
   tennisGameUrl: string | undefined;
-  tennisConsentVersion: string;
-  tennisConsentNotice: string | undefined;
-  tennisConsentFullText: string | undefined;
-  tennisPrizeDraw: boolean;
-  tennisPrizeDrawLabel: string | undefined;
+  /** Optional video looped on the /play attract screen. */
+  tennisAttractVideoUrl: string | undefined;
 
   adminDevBypass: boolean;
   adminDevEmail: string;
@@ -87,9 +86,9 @@ export function loadConfig(env: Env = process.env): AppConfig {
   if (storageDriver !== "local" && storageDriver !== "vercel-blob") {
     throw new Error("STORAGE_DRIVER must be local or vercel-blob");
   }
-  const smsProvider = (env.SMS_PROVIDER ?? "fake") as SmsProviderName;
-  if (smsProvider !== "fake" && smsProvider !== "clicksend") {
-    throw new Error("SMS_PROVIDER must be fake or clicksend");
+  const emailProvider = (env.EMAIL_PROVIDER ?? "fake") as EmailProviderName;
+  if (emailProvider !== "fake" && emailProvider !== "resend") {
+    throw new Error("EMAIL_PROVIDER must be fake or resend");
   }
 
   return {
@@ -109,31 +108,19 @@ export function loadConfig(env: Env = process.env): AppConfig {
     betterAuthSecret: blankToUndefined(env.BETTER_AUTH_SECRET),
     uploadSigningSecret: blankToUndefined(env.UPLOAD_SIGNING_SECRET),
 
-    smsProvider,
-    clicksendUsername: blankToUndefined(env.CLICKSEND_USERNAME),
-    clicksendApiKey: blankToUndefined(env.CLICKSEND_API_KEY),
-    clicksendFrom: blankToUndefined(env.CLICKSEND_FROM),
-    clicksendWebhookSecret: blankToUndefined(env.CLICKSEND_WEBHOOK_SECRET),
-    smsDailyCap: intVar(env, "SMS_DAILY_CAP", 1500),
-    smsPerNumberDaily: intVar(env, "SMS_PER_NUMBER_DAILY", 3),
-    smsAllowedCountries: (env.SMS_ALLOWED_COUNTRIES ?? "AU,NZ")
-      .split(",")
-      .map((c) => c.trim().toUpperCase())
-      .filter((c) => c.length > 0),
-
-    smsWindowStartHour: intVar(env, "SMS_SEND_WINDOW_START_HOUR", 8),
-    smsWindowEndHour: intVar(env, "SMS_SEND_WINDOW_END_HOUR", 21),
-    opsAlertPhone: blankToUndefined(env.OPS_ALERT_PHONE),
+    emailProvider,
+    resendApiKey: blankToUndefined(env.RESEND_API_KEY),
+    resendWebhookSecret: blankToUndefined(env.RESEND_WEBHOOK_SECRET),
+    emailFrom: blankToUndefined(env.EMAIL_FROM),
+    emailReplyTo: blankToUndefined(env.EMAIL_REPLY_TO),
+    emailDailyCap: intVar(env, "EMAIL_DAILY_CAP", 1500),
+    emailPerAddressDaily: intVar(env, "EMAIL_PER_ADDRESS_DAILY", 3),
+    opsAlertEmail: blankToUndefined(env.OPS_ALERT_EMAIL)?.toLowerCase(),
 
     cronSecret: blankToUndefined(env.CRON_SECRET),
 
     tennisGameUrl: blankToUndefined(env.TENNIS_GAME_URL),
-    tennisConsentVersion: env.TENNIS_CONSENT_VERSION ?? "tennis-marketing-2027-01",
-    tennisConsentNotice: blankToUndefined(env.TENNIS_CONSENT_NOTICE),
-    // A literal "\n" in the env value is a line break (env files can't hold real ones unquoted).
-    tennisConsentFullText: blankToUndefined(env.TENNIS_CONSENT_FULL_TEXT)?.replace(/\\n/g, "\n"),
-    tennisPrizeDraw: env.TENNIS_PRIZE_DRAW === "1",
-    tennisPrizeDrawLabel: blankToUndefined(env.TENNIS_PRIZE_DRAW_LABEL),
+    tennisAttractVideoUrl: blankToUndefined(env.TENNIS_ATTRACT_VIDEO_URL),
 
     adminDevBypass: env.ADMIN_DEV_BYPASS === "1",
     adminDevEmail: (env.ADMIN_DEV_EMAIL ?? "dev-admin@localhost").toLowerCase(),
@@ -193,7 +180,7 @@ export function databaseRegionProblem(databaseUrl: string | undefined): string |
 
 /**
  * What is wrong with a production config, or an empty list. Production must keep its data in
- * Sydney, send real SMS through ClickSend and keep photos in Vercel Blob: the fakes would
+ * Sydney, send real email through Resend and keep photos in Vercel Blob: the fakes would
  * silently drop guests' photos and messages. Not applied in development or tests.
  */
 export function productionConfigProblems(config: AppConfig): string[] {
@@ -201,9 +188,12 @@ export function productionConfigProblems(config: AppConfig): string[] {
   const problems: string[] = [];
   const region = databaseRegionProblem(config.databaseUrl);
   if (region) problems.push(region);
-  if (config.smsProvider !== "clicksend") problems.push("SMS_PROVIDER must be clicksend");
-  if (!config.clicksendUsername || !config.clicksendApiKey || !config.clicksendFrom) {
-    problems.push("CLICKSEND_USERNAME, CLICKSEND_API_KEY and CLICKSEND_FROM are required");
+  if (config.emailProvider !== "resend") problems.push("EMAIL_PROVIDER must be resend");
+  if (!config.resendApiKey || !config.emailFrom) {
+    problems.push("RESEND_API_KEY and EMAIL_FROM are required");
+  }
+  if (!config.resendWebhookSecret?.startsWith("whsec_")) {
+    problems.push("RESEND_WEBHOOK_SECRET (whsec_…) is required");
   }
   if (config.storageDriver !== "vercel-blob") problems.push("STORAGE_DRIVER must be vercel-blob");
   if (!config.blobReadWriteToken) problems.push("BLOB_READ_WRITE_TOKEN is required");

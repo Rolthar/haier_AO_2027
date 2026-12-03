@@ -1,46 +1,28 @@
 /// <reference types="vite/client" />
 /**
- * Standalone dev entry. Open `http://localhost:5173/?device=bench-dev&k=dev-token-123456`
- * (`pnpm dev` prints it). The consent wording below is development text only; production wording
- * comes from Haier through the cloud page's config.
+ * Standalone dev entry. `http://localhost:5173/` hosts the mock game from its own origin
+ * (`VITE_GAME_URL`, the harness sets http://localhost:5174/); `?game=same-origin` hosts it from
+ * this origin at `/game/index.html`, as a PlayCanvas export under `cloud/public/game/` would be.
+ * The query parameter is a dev-harness switch only; the cloud's `/play` reads no parameters.
  */
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import {
-  type KioskBaseConfig,
-  KioskSetupNeeded,
-  readKioskConfigFromLocation,
-  TennisKiosk,
-} from "../src/index.ts";
+import { type KioskConfig, TennisKiosk } from "../src/index.ts";
 
-const gameUrl = import.meta.env.VITE_GAME_URL ?? "http://localhost:5174/";
+const sameOrigin = new URLSearchParams(window.location.search).get("game") === "same-origin";
 
-const base: KioskBaseConfig = {
-  apiBaseUrl: "",
-  gameUrl,
-  allowedGameOrigins: [new URL(gameUrl).origin],
-  prizeDraw: import.meta.env.VITE_PRIZE_DRAW === "1",
-  appVersion: "tennis-wrapper/dev",
-  consent: {
-    version: "tennis-dev-0",
-    notice:
-      "Haier Australia collects your name and email to send you news and offers if you opt in. " +
-      "Rootech and Neon Badger help run this activation. You can play without giving details.",
-    marketingLabel: "Yes, Haier Australia can email me news and offers. Unsubscribe anytime.",
-    prizeDrawLabel: "Enter me in the prize draw. I accept the entry terms.",
-    fullText:
-      "Development text. Haier Australia is collecting your details at the Haier Performance Lab.\n\n" +
-      "We use your first name and email only to send you news and offers if you tick the box, " +
-      "and keep them only in that case.\n\n" +
-      "Our privacy policy explains how to access or correct your details, and how to complain.",
-    privacyPolicyUrl: "https://example.com/privacy",
-  },
+const config: KioskConfig = {
+  gameUrl: sameOrigin
+    ? "/game/index.html"
+    : (import.meta.env.VITE_GAME_URL ?? "http://localhost:5174/"),
+  attractVideoUrl: import.meta.env.VITE_ATTRACT_VIDEO_URL || undefined,
 };
 
-const config = readKioskConfigFromLocation(base);
 const root = document.getElementById("root");
 if (!root) throw new Error("No #root element");
 
 createRoot(root).render(
-  <StrictMode>{config ? <TennisKiosk config={config} /> : <KioskSetupNeeded />}</StrictMode>,
+  <StrictMode>
+    <TennisKiosk config={config} />
+  </StrictMode>,
 );

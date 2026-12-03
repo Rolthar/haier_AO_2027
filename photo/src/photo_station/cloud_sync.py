@@ -1,4 +1,4 @@
-"""Heartbeat every 60 s, and the SMS status of the last hour's photos, on one thread."""
+"""Heartbeat every 60 s, and the email status of the last hour's photos, on one thread."""
 
 from __future__ import annotations
 

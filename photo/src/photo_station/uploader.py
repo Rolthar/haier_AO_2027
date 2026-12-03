@@ -112,7 +112,7 @@ class Uploader:
             return Outcome.IDLE
         photo_id: str = row["id"]
         self.db.mark_uploading(photo_id)
-        row = self.db.get(photo_id)  # re-read: a fix number may have landed in between
+        row = self.db.get(photo_id)  # re-read: a fix email may have landed in between
         assert row is not None
         step: str = row["step"]
         try:
@@ -132,24 +132,31 @@ class Uploader:
             ):
                 step = "register"
             if step == "register":
-                if not row["phone_e164"] or not row["link_token"]:
-                    self.db.mark_attention(photo_id, "No mobile number on the booth for this photo")
+                if not row["email"] or not row["link_token"]:
+                    self.db.mark_attention(photo_id, "No email address on the booth for this photo")
                     return Outcome.ATTENTION
                 request = PhotoRegisterRequest(
                     photo_id=photo_id,
                     link_token=row["link_token"],
                     captured_at=datetime.fromisoformat(row["captured_at"]),
-                    phone_e164=row["phone_e164"],
+                    email=row["email"],
                     minor_in_photo=bool(row["minor_in_photo"]),
                     consent_version=row["consent_version"],
                     sha256=row["sha256"],
                     bytes=row["bytes"],
                     frame_version=row["frame_version"],
                 )
-                # Committed before the request leaves, so from now on a number change must go
-                # through the cloud: it may already have the old one.
-                self.db.mark_register_attempted(photo_id)
-                response = self.cloud.register(request)
+                # Committed before the request leaves, so from now on an address change must go
+                # through the cloud: it may already have the old one. Undone only when the
+                # request certainly never reached the cloud, so a docent can still fix the
+                # address on the booth while 5G is down.
+                first_attempt = self.db.mark_register_attempted(photo_id)
+                try:
+                    response = self.cloud.register(request)
+                except CloudError as exc:
+                    if first_attempt and exc.not_sent:
+                        self.db.clear_register_attempted(photo_id)
+                    raise
                 self.db.set_cloud_status(response.status)
                 if response.upload is None:
                     step = "complete"
@@ -164,7 +171,8 @@ class Uploader:
                     self.cloud.upload(url, data)
                 except CloudError as exc:
                     if exc.status is not None:
-                        # Storage refused the URL: get a fresh one next time.
+                        # The cloud refused the upload (expired URL, size or hash mismatch):
+                        # register again for a fresh URL and the current hash.
                         self.db.set_step(photo_id, "register")
                     raise
                 step = "complete"
@@ -186,11 +194,15 @@ class Uploader:
     def _failed(self, photo_id: str, step: str, exc: CloudError) -> Outcome:
         now = time.time()
         # A 404 at register is retried too: during a cloud deploy or misrouting the route can
-        # briefly 404, and parking the photo for good would lose a guest's SMS.
+        # briefly 404, and parking the photo for good would lose a guest's email.
         retryable = exc.retryable or (step == "register" and exc.status == 404)
-        if step == "complete" and exc.status == 404:
-            # The cloud has lost the registration or the file: start the three steps again.
-            log.warning("Photo %s unknown at complete, registering again", photo_id)
+        if step == "complete" and exc.status in (404, 409):
+            # 404: the cloud has lost the registration. 409: it has no file yet, or the stored
+            # file or registered hash differs. Either way, start the three steps again: a
+            # repeat register takes the current hash and gives a fresh upload URL.
+            log.warning(
+                "Photo %s not complete in the cloud (%s), registering again", photo_id, exc.status
+            )
             self.db.set_step(photo_id, "register")
         elif not retryable:
             log.error("Photo %s rejected by the cloud: %s", photo_id, exc)

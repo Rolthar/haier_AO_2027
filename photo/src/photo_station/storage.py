@@ -20,11 +20,16 @@ def durable_write(path: Path, data: bytes) -> None:
     """After this returns, `path` holds exactly `data`, even across a power cut. A crash part way
     leaves either the old file or none, plus perhaps a stray `.tmp` that reconcile removes."""
     tmp = path.with_name(path.name + ".tmp")
-    with open(tmp, "wb") as f:
-        f.write(data)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, path)
+    try:
+        with open(tmp, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        # Disk full part way: don't leave a partial .tmp taking up the last of the space.
+        tmp.unlink(missing_ok=True)
+        raise
     fsync_dir(path.parent)
 
 

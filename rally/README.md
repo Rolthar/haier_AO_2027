@@ -67,8 +67,8 @@ WinSW v2.12.0 as `rally-station.exe`
 ([WinSW-x64.exe](https://github.com/winsw/winsw/releases/tag/v2.12.0)); neither is committed.
 Install it as in [`ops/windows/README.md`](ops/windows/README.md).
 
-The server reads `PORT`, `HOST`, `DATA_DIR`, `CLOUD_URL`, `DEVICE_TOKEN`, `LOG_LEVEL` and
-`RALLY_UI_DIR` from the environment.
+The server reads `PORT`, `HOST`, `DATA_DIR`, `LOG_LEVEL` and `RALLY_UI_DIR` from the
+environment.
 
 ## Tests
 

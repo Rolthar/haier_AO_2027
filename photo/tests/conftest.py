@@ -62,6 +62,7 @@ def settings(tmp_path: Path) -> Settings:
         cloud_base_url="http://testserver",
         device_token="test-token",
         countdown_step_s=0.01,
+        dev_mode=True,
         lan_checks="Nowhere=http://127.0.0.1:9/",
         lan_check_timeout_s=0.5,
         backoff_base_s=2.0,
@@ -118,10 +119,10 @@ def shoot_and_use(client: TestClient, minor: bool = False) -> dict[str, Any]:
     return used.json()["session"]
 
 
-def finish(client: TestClient, photo_id: str, phone: str = "0412 345 678") -> None:
-    """Send: the number, its read-back confirmed, and the consent tick."""
+def finish(client: TestClient, photo_id: str, email: str = "Kim@Gmail.com") -> None:
+    """Send: the address, its read-back confirmed, and the consent tick."""
     r = client.post(
         f"/api/photos/{photo_id}/finish",
-        json={"phone": phone, "numberConfirmed": True, "consent": True},
+        json={"email": email, "emailConfirmed": True, "consent": True},
     )
     assert r.status_code == 200, r.text

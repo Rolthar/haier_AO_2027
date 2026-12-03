@@ -22,39 +22,42 @@ export interface BoothState {
 export interface Config {
   consentText: string;
   consentVersion: string;
-  defaultCountry: string;
-  countries: { code: string; dial: string }[];
   countdownFrom: number;
   streamMaxS: number;
   version: string;
 }
 
-export interface PhoneCheck {
-  e164: string;
-  formatted: string;
-  country: string | null;
+/** The Pi's check of a typed address (photo_station/email_address.py). */
+export interface EmailCheck {
+  /** Normalised: trimmed, lower case. */
+  email: string;
+  masked: string;
+  /** A likely intended address when the domain looks like a typo, e.g. gmial.com. */
+  suggestion: string | null;
 }
 
 export type PhotoState =
   | "saved"
   | "uploading"
-  | "sent"
-  | "sms_sent"
+  | "uploaded"
+  | "queued"
+  | "email_sent"
   | "delivered"
-  | "sms_failed"
+  | "bounced"
+  | "email_failed"
   | "deleted"
   | "attention";
 
 export interface RecentPhoto {
   photoId: string;
   capturedAt: string;
-  phoneMasked: string | null;
+  emailMasked: string | null;
   state: PhotoState;
   label: string;
   linkActive: boolean | null;
   error: string | null;
   canResend: boolean;
-  canFixNumber: boolean;
+  canFixEmail: boolean;
   canRetry: boolean;
 }
 
@@ -106,29 +109,21 @@ export const api = {
   retake: (id: string) => call<BoothState>("POST", `/api/sessions/${id}/retake`),
   use: (id: string) => call<BoothState>("POST", `/api/sessions/${id}/use`),
   discard: (id: string) => call<BoothState>("POST", `/api/sessions/${id}/discard`),
-  checkPhone: (number: string, country: string) =>
-    call<PhoneCheck>("POST", "/api/phone/check", { number, country }),
-  finish: (
-    photoId: string,
-    phone: string,
-    country: string,
-    numberConfirmed: boolean,
-    consent: boolean,
-  ) =>
+  checkEmail: (email: string) => call<EmailCheck>("POST", "/api/email/check", { email }),
+  finish: (photoId: string, email: string, emailConfirmed: boolean, consent: boolean) =>
     call<{ photoId: string }>("POST", `/api/photos/${photoId}/finish`, {
-      phone,
-      country,
-      numberConfirmed,
+      email,
+      emailConfirmed,
       consent,
     }),
   recent: () => call<Recent>("GET", "/api/photos/recent"),
-  fixNumber: (photoId: string, number: string, country: string) =>
-    call<{ result: string; phoneMasked: string | null }>(
+  fixEmail: (photoId: string, email: string) =>
+    call<{ result: string; emailMasked: string | null }>(
       "POST",
-      `/api/photos/${photoId}/fix-number`,
-      { number, country },
+      `/api/photos/${photoId}/fix-email`,
+      { email },
     ),
   retry: (photoId: string) => call<{ photoId: string }>("POST", `/api/photos/${photoId}/retry`),
   resend: (photoId: string) =>
-    call<{ result: string; sms: string }>("POST", `/api/photos/${photoId}/resend`),
+    call<{ result: string; delivery: string }>("POST", `/api/photos/${photoId}/resend`),
 };

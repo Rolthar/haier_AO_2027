@@ -1,60 +1,67 @@
 /**
- * Alerts for the on-site ops team: an SMS to OPS_ALERT_PHONE through the same provider (outside
- * the outbox and its limits), at most one an hour across all kinds, plus a banner in admin.
- * Every alert is recorded, sent or not, so the banner still shows when the SMS is rate limited.
+ * Alerts for the on-site ops team: an email to OPS_ALERT_EMAIL through the same provider
+ * (outside the outbox and its limits), at most one an hour across all kinds, plus a banner in
+ * admin. Every alert is recorded, sent or not, so the banner still shows when the email is rate
+ * limited (or when Resend itself is refusing us).
  */
 import type { AppContext } from "./context.ts";
+import { buildOpsEmail } from "./email/message.ts";
 import { logError } from "./log.ts";
 
-export type OpsAlertKind = "sms_paused" | "sms_auth_failed";
+export type OpsAlertKind = "email_paused" | "email_auth_failed";
 
 export const OPS_ALERT_INTERVAL_S = 60 * 60;
 
 const TEXT: Record<OpsAlertKind, (ctx: AppContext) => string> = {
-  sms_paused: (ctx) =>
-    `Haier Lab ops: photo SMS paused, daily cap of ${ctx.config.smsDailyCap} reached. Messages stay queued. Check admin.`,
-  sms_auth_failed: () =>
-    "Haier Lab ops: ClickSend refused our credentials (401). Photo SMS are not being sent. Check admin.",
+  email_paused: (ctx) =>
+    `Haier Lab ops: photo emails paused, daily cap of ${ctx.config.emailDailyCap} reached. Messages stay queued. Check admin.`,
+  email_auth_failed: () =>
+    "Haier Lab ops: Resend refused our API key (401/403). Photo emails are not being sent. Check admin.",
 };
 
 export interface OpsAlertResult {
   /** False when the same kind was already recorded in the last hour. */
   recorded: boolean;
-  /** False when an alert SMS already went out in the last hour, or no phone is set. */
-  smsSent: boolean;
+  /** False when an alert email already went out in the last hour, or no address is set. */
+  emailSent: boolean;
 }
 
 export async function alertOps(ctx: AppContext, kind: OpsAlertKind): Promise<OpsAlertResult> {
   const now = ctx.now();
   const message = TEXT[kind](ctx);
   const since = new Date(now.getTime() - OPS_ALERT_INTERVAL_S * 1000);
-  const [recent] = await ctx.sql<{ same: number; texted: number }[]>`
+  const [recent] = await ctx.sql<{ same: number; emailed: number }[]>`
     select count(*) filter (where kind = ${kind})::int as same,
-      count(*) filter (where sms_attempted)::int as texted
+      count(*) filter (where email_attempted)::int as emailed
     from ops_alerts where created_at > ${since}
   `;
   // The same condition is re-detected every minute by the sweeper: record it once an hour.
-  if ((recent?.same ?? 0) > 0) return { recorded: false, smsSent: false };
+  if ((recent?.same ?? 0) > 0) return { recorded: false, emailSent: false };
   console.warn(`[ops-alert] ${kind}`);
-  const phone = ctx.config.opsAlertPhone;
-  const attempt = Boolean(phone) && (recent?.texted ?? 0) === 0;
+  const to = ctx.config.opsAlertEmail;
+  const attempt = Boolean(to) && (recent?.emailed ?? 0) === 0;
   const [row] = await ctx.sql<{ id: string }[]>`
-    insert into ops_alerts (kind, message, created_at, sms_attempted)
+    insert into ops_alerts (kind, message, created_at, email_attempted)
     values (${kind}, ${message}, ${now}, ${attempt})
     returning id
   `;
-  if (!attempt || !phone || !row) return { recorded: true, smsSent: false };
+  if (!attempt || !to || !row) return { recorded: true, emailSent: false };
   try {
-    const result = await ctx.sms.send({ to: phone, body: message, reference: `ops.${row.id}` });
+    const result = await ctx.email.send({
+      to,
+      ...buildOpsEmail(message),
+      idempotencyKey: `ops-alert/${row.id}`,
+      tags: [{ name: "kind", value: "ops_alert" }],
+    });
     await ctx.sql`
       update ops_alerts set sent_at = ${result.ok ? ctx.now() : null},
         error = ${result.ok ? null : result.error}
       where id = ${row.id}
     `;
-    return { recorded: true, smsSent: result.ok };
+    return { recorded: true, emailSent: result.ok };
   } catch (error) {
-    logError("Ops alert SMS failed", error);
-    return { recorded: true, smsSent: false };
+    logError("Ops alert email failed", error);
+    return { recorded: true, emailSent: false };
   }
 }
 

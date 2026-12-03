@@ -1,29 +1,29 @@
 # @haier/cloud
 
 The cloud app (docs/PLAN.md, "Cloud app" and "Admin and data export"). Everything runs on
-services set up through Vercel, all in Sydney, with no other vendor account:
+services set up through Vercel, all in Sydney, plus Resend for the photo emails:
 
 | Part | Service |
 |---|---|
 | App, API, crons | Next.js 16 on Vercel, functions in `syd1` (`vercel.json`) |
 | Database | Neon Postgres from the Vercel Marketplace, AWS Sydney (`aws-ap-southeast-2`), `postgres` driver on the pooled `DATABASE_URL` |
 | Photos | Vercel Blob, a **private** store in Sydney (`syd1`) |
-| Admin login | Better Auth, self-hosted in this app, tables in Neon: email and password plus TOTP two-factor. No email provider |
-| SMS | ClickSend (the existing account and number) |
+| Admin login | Better Auth, self-hosted in this app, tables in Neon: email and password plus TOTP two-factor. It sends no email (an admin resets passwords) |
+| Photo email | Resend (REST API with plain `fetch`), from a verified Haier sending domain. Resend has no Australian region: see "Data location" |
 
 | Path | What |
 |---|---|
-| `/api/v1/device/*` | Device API (heartbeat, photos register/complete/commands/status, tennis entries). Bearer token per device |
-| `/api/v1/health` | `200 {ok:true}`, no auth, no detail. The tennis kiosk's reload probe |
+| `/api/v1/device/*` | Device API for the Photo Pi (heartbeat, photos register/complete/commands/status). Bearer token per device |
+| `/api/v1/health` | `200 {ok:true}`, no auth, no detail. The tennis kiosk's connectivity check before it reloads |
 | `PUT /api/v1/device/photos/<id>/upload` | Where the Pi uploads the photo: the signed URL register returns (HMAC, 2 hours) |
 | `/p/<token>` | Photo download page. On the download host (`DOWNLOAD_BASE_URL` with no path) it is served at `/<token>` |
 | `/p/<token>/image` | The photo itself, streamed from the private Blob store while the link is live (`private, no-store`, no referrer). Download and Share use it too |
-| `/play` | The bench iPad tennis kiosk (`@haier/tennis-wrapper`). On the play host (`PLAY_BASE_URL`) it is served at `/` |
-| `/admin` | Admin: Overview, Photos & SMS, Leads, Devices, Users, Audit log, CSV export |
+| `/play` | The bench iPad tennis kiosk (`@haier/tennis-wrapper`), a wrapper around the PlayCanvas game. It collects no guest data and reads no database. On the play host (`PLAY_BASE_URL`) it is served at `/` |
+| `/admin` | Admin: Overview, Photos & email, Devices, Users, Audit log, CSV export |
 | `/api/auth/*` | Better Auth (sign-in, two-factor, sign-out). Sign-up is off |
-| `/api/cron/sms-sweep`, `/api/cron/cleanup` | Vercel Cron (`vercel.json`), `Authorization: Bearer $CRON_SECRET` |
-| `/api/webhooks/clicksend/<secret>` | ClickSend delivery receipts |
-| `/api/dev/sms` | Development only: the messages the fake SMS provider accepted |
+| `/api/cron/email-sweep`, `/api/cron/cleanup` | Vercel Cron (`vercel.json`), `Authorization: Bearer $CRON_SECRET` |
+| `/api/webhooks/resend` | Resend webhooks (delivered, bounced, complained), Svix-signed |
+| `/api/dev/email` | Development only: the emails the fake provider accepted (`?html=<n>` shows one) |
 
 `src/app/(site)/` holds the admin and download pages with their stylesheet; `src/app/play/` has
 its own root layout, because the kiosk renders its own styles.
@@ -40,9 +40,9 @@ Then, from the repo root:
 
 ```sh
 pnpm install
-cp cloud/.env.example cloud/.env.local      # fake storage, fake SMS, admin dev bypass
+cp cloud/.env.example cloud/.env.local      # fake storage, fake email, admin dev bypass
 pnpm --filter @haier/cloud db:migrate
-pnpm --filter @haier/cloud db:seed          # dev admin users, consent texts, dev device tokens
+pnpm --filter @haier/cloud db:seed          # dev admin users, photo consent text, dev device tokens
 pnpm --filter @haier/cloud dev              # http://localhost:3000/admin
 ```
 
@@ -57,23 +57,23 @@ build output don't make it recompile. That is also why `cloud/tsconfig.json` is 
 copy of the base options rather than extending `../tsconfig.base.json`. Import another workspace
 package from cloud? Add its folder to `turbopackAdditionalRoots` too.
 
-The seed prints fixed dev device tokens (`dev-token-photo-1`, `dev-token-bench-1`,
-`dev-token-precision-1`, …) for pointing the Photo Pi, stations and wrapper at a local cloud.
-Nothing is ever sent to ClickSend outside production. The fake SMS provider logs only the
-message reference (never the number, the text or the link token); open
-http://localhost:3000/api/dev/sms to read what it would have sent, links included.
+The seed prints a fixed dev device token (`dev-token-photo-1`) for pointing the Photo Pi at a
+local cloud. The Photo Pi is the only device. The game stations (Precision, Rally) never call the
+cloud, and the bench iPads have no token and call no device API.
+Nothing is ever sent to Resend outside production. The fake email provider logs only the
+idempotency key (never the address, the content or the link token); open
+http://localhost:3000/api/dev/email to read what it would have sent, links included, and
+http://localhost:3000/api/dev/email?html=0 to see the newest one as a mail app would.
 
-The kiosk: set `TENNIS_GAME_URL`, `TENNIS_CONSENT_NOTICE` and `TENNIS_CONSENT_FULL_TEXT` in
-`.env.local`, then open http://localhost:3000/play?device=bench-1&k=dev-token-bench-1. The
-wrapper's mock game (`pnpm --filter @haier/tennis-wrapper dev`, http://localhost:5174/) only posts
-to the origins in its `ALLOWED_PARENT_ORIGINS`, so add `http://localhost:3000` there to play it
-end to end against this app. The bench heartbeat's `appVersion` is `APP_VERSION`, else the
-deployed commit (`VERCEL_GIT_COMMIT_SHA`), else `cloud-<package version>`.
+The kiosk: set `TENNIS_GAME_URL` (and optionally `TENNIS_ATTRACT_VIDEO_URL`) in `.env.local`,
+then open http://localhost:3000/play. The game URL is either an absolute URL on another origin
+or a same-origin path such as `/game/index.html` for a PlayCanvas build unzipped into
+`cloud/public/game/`. See `tennis-wrapper/README.md` for its mock game.
 
 Run the cron jobs by hand:
 
 ```sh
-curl -H "Authorization: Bearer dev-cron-secret" http://localhost:3000/api/cron/sms-sweep
+curl -H "Authorization: Bearer dev-cron-secret" http://localhost:3000/api/cron/email-sweep
 curl -H "Authorization: Bearer dev-cron-secret" http://localhost:3000/api/cron/cleanup
 ```
 
@@ -87,41 +87,59 @@ pnpm --filter @haier/cloud build
 
 ## Consent texts
 
-Every consent a device records must be on file in `consent_texts`, with the exact wording shown:
+Every consent the Photo Pi records must be on file in `consent_texts`, with the exact wording shown:
 
 - **Photo:** the Photo Pi's `CONSENT_VERSION` and `CONSENT_TEXT` (defaults in
   `photo/src/photo_station/config.py`) must match a row with activation `photo`, purpose
   `delivery`. Register refuses an unknown version with a 400, which the Pi shows as needing
-  attention. `db:seed` creates the Pi's default, `photo-delivery-v1`, and a test checks the
+  attention. `db:seed` creates the Pi's default, `photo-delivery-v2`, and a test checks the
   wording still matches the Pi's.
-- **Tennis:** `TENNIS_CONSENT_VERSION` must match a row with activation `tennis`, purpose
-  `marketing`; its body is the opt-in label on the iPad. `/play` shows "setup needed" without it.
+- The Photo moment is the only activation that records consent (or any guest data). The tennis
+  kiosk collects nothing, and Precision and Rally keep display names on the station only.
 - New wording means a new version (a new row): existing versions are never edited.
 
-## How the SMS outbox behaves
+## How the email outbox behaves
 
-- Sent straight after upload; swept every minute. Retries back off from 30 s to 2 h for up to
-  24 h, then the message is `failed` in admin (Resend, Edit number).
-- Limits: allowed countries, 3 per number per Melbourne day, and a daily cap that pauses sending.
-  A paused message stays queued until it is sent or its 24 h run out; ops get one alert SMS an
-  hour (`OPS_ALERT_PHONE`) and a banner on the Overview.
-- Retries and paused messages only go out from 08:00 to 21:00 in the recipient's time zone
-  (Australia: Melbourne time in v1). The first, immediate send is never held.
-- Lost responses (timeout, abort, ClickSend 5xx) are "unknown": the next attempt looks the
-  attempt's `custom_string` up in ClickSend's SMS history and only resends if it is not there.
-  Each attempt has its own `custom_string` (`<message id>.<attempt>`).
-- A ClickSend 401 stops the sweep, keeps the messages queued with backoff, and alerts ops.
-- `DUPLICATE_MESSAGE` is treated as "already sent". A deliberate Resend can't trip it: Resend (like
-  Fix number) makes a new link, so the text differs. The old link stops working.
-- Message text holds the link token, so it is cleared once a message is sent, failed or
-  cancelled; only the token's hash (the download link) is kept.
-- A message cancelled by Fix number while it was being sent stays `cancelled` (its `sent_at` is
+- The email has the framed photo attached (`haier-performance-lab.jpg`, read from storage at
+  send time, about 500 KB) and a link to the download page, with "available until <date>", the
+  privacy policy and a note about "Not your photo?". It is factual only (no offers, no opt-ins),
+  so it stays outside the Spam Act's commercial-message rules. `src/lib/email/message.ts`.
+- Sent straight after upload; swept every minute (`FOR UPDATE SKIP LOCKED`). Retries back off
+  from 30 s to 2 h for up to 24 h, then the message is `failed` in admin (the Resend button, Fix email).
+  Emails go out at any hour.
+- Limits: 3 per address per Melbourne day, and a daily cap (`EMAIL_DAILY_CAP`) that pauses
+  sending. A paused message stays queued until it is sent or its 24 h run out; ops get one alert
+  email an hour (`OPS_ALERT_EMAIL`) and a banner on the Overview.
+- Every attempt of a message carries the same `Idempotency-Key` (`photo-email/<message id>`).
+  Resend keeps keys for 24 hours, as long as the outbox retries, and answers a repeat with the
+  first result. So a lost response (timeout, abort, 5xx, 429) is simply retried, and the guest
+  never gets two copies. A 409 `concurrent_idempotent_requests` is retried; a 409
+  `invalid_idempotent_request` (same key, different body) is a bug and fails the message.
+- 400/422 (validation) fail the message. A 401/403 stops the sweep, keeps the messages queued
+  with backoff, and alerts ops.
+- Webhooks: `email.delivered` → delivered; `email.bounced` and `email.complained` → bounced
+  ("Email bounced" on the iPad and in admin, with Fix email); `email.delivery_delayed` is only
+  logged. Matched on Resend's email id.
+- The Resend button and Fix email make a new link and revoke the old one. A copy already emailed (to a
+  wrong address, say) can't be recalled: only its link stops working. The download page says
+  so: deleting there removes the online copy and the link, not the emailed copy.
+- The message row holds the link (with its token), so it is cleared once a message is sent,
+  failed or cancelled; only the token's hash (the download link) is kept.
+- A message cancelled by Fix email while it was being sent stays `cancelled` (its `sent_at` is
   still recorded, so it counts towards the limits).
+
+## Data location
+
+The database and photos stay in Sydney. Resend has no Australian region: each photo email (the
+address, the photo attached and the link) is processed and kept for a while by Resend outside
+Australia (choose the region closest to Australia when creating the account, and set the
+shortest data retention Resend offers). Haier's privacy policy and the consent wording must
+cover sending the photo by email through an overseas provider.
 
 ## Setup on Vercel
 
 Do these in order. Everything is in the Vercel dashboard except steps 5 and 6, which run from a
-laptop with this repo checked out (`pnpm install` done).
+laptop with this repo checked out (`pnpm install` done), and step 9, in Resend.
 
 1. **Project.** Add New > Project > import the repo. Root Directory: `cloud`. Framework: Next.js.
    Functions run in Sydney (`regions: ["syd1"]` in `vercel.json`).
@@ -141,36 +159,47 @@ laptop with this repo checked out (`pnpm install` done).
    - `NEXT_TELEMETRY_DISABLED=1`
    - `APP_BASE_URL=https://admin.<domain>`, `DOWNLOAD_BASE_URL=https://p.<domain>`,
      `PLAY_BASE_URL=https://play.<domain>`, `PRIVACY_POLICY_URL`, `PHOTO_EXPIRES_AT`
-   - `SMS_PROVIDER=clicksend`, `CLICKSEND_USERNAME`, `CLICKSEND_API_KEY`, `CLICKSEND_FROM`,
-     `CLICKSEND_WEBHOOK_SECRET` (random), `OPS_ALERT_PHONE`
+   - `EMAIL_PROVIDER=resend`, `RESEND_API_KEY`, `EMAIL_FROM`
+     (`Haier Performance Lab <photos@<sending domain>>`), `EMAIL_REPLY_TO` (optional),
+     `RESEND_WEBHOOK_SECRET` (from step 9; redeploy after setting it), `OPS_ALERT_EMAIL`
    - `CRON_SECRET` (random; Vercel Cron sends it)
-   - `TENNIS_GAME_URL`, `TENNIS_CONSENT_VERSION`, `TENNIS_CONSENT_NOTICE`,
-     `TENNIS_CONSENT_FULL_TEXT`, and `TENNIS_PRIZE_DRAW`/`TENNIS_PRIZE_DRAW_LABEL` if there is a draw
+   - `TENNIS_GAME_URL`, and `TENNIS_ATTRACT_VIDEO_URL` if there is an attract video
    - Leave `ADMIN_DEV_BYPASS` unset.
    Then Settings > Domains: add `admin.<domain>`, `p.<domain>` and `play.<domain>`, and deploy.
 5. **Migrate.** Copy the database URL from the Neon dashboard and pass it inline, from the repo
    root. Never write production secrets into `.env.local` or any file on the laptop:
    `DATABASE_URL='postgres://…ap-southeast-2.aws.neon.tech/…' pnpm --filter @haier/cloud db:migrate`.
    `scripts/migrate.ts` is the one way to migrate; it records what ran in `_migrations`.
-6. **Consent texts and the first admin**, with the same inline `DATABASE_URL='…'` in front of each:
-   - `pnpm --filter @haier/cloud consent:add -- --activation photo --purpose delivery --version <Pi CONSENT_VERSION> --text '<Pi CONSENT_TEXT, exactly>'`
-   - `pnpm --filter @haier/cloud consent:add -- --activation tennis --purpose marketing --version <TENNIS_CONSENT_VERSION> --text '<opt-in label>'`
+6. **The photo consent text and the first admin**, with the same inline `DATABASE_URL='…'` in front of each:
+   - `pnpm --filter @haier/cloud consent:add -- --version <Pi CONSENT_VERSION> --text '<Pi CONSENT_TEXT, exactly>'`
    - `BETTER_AUTH_SECRET='<same as Vercel>' APP_BASE_URL=https://admin.<domain> pnpm --filter @haier/cloud admin:create -- --email <you> --role admin`
      prints a starting password once (or set `ADMIN_PASSWORD` inline too).
 7. **Sign in** at `https://admin.<domain>/admin/login`, and scan the QR code into an
    authenticator app (two-step sign in is required for every admin). Then Users: add the other
    admins with a starting password each (give it to them in person or by phone). Have everyone
    **sign in and set up two-step early**, well before the event (the plan says by 8 January).
-8. **Devices:** Admin > Devices > Add a device, for each Pi, station and bench iPad. The token is
-   shown once.
-9. **ClickSend:** set the delivery-receipt URL to
-   `https://admin.<domain>/api/webhooks/clicksend/<CLICKSEND_WEBHOOK_SECRET>`.
-   **Check against ClickSend's Create Test SMS Receipt before go-live:** the receipt mapping
-   (`status`, then `status_code` 201 = delivered and 300+ = failed, then `status_text`) and the
-   test samples in `test/review-fixes.test.ts` follow ClickSend's documented fields, but were not
-   checked against a live account. Also confirm the SMS history search
-   (`GET /v3/sms/history?q=custom_string:<ref>`) and what `DUPLICATE_MESSAGE` means.
-10. **Neon Badger's host** must send `frame-ancestors https://play.<domain>` for the tennis game.
+8. **Devices:** Admin > Devices > Add a device, for the Photo Pi. The token is shown once. The
+   game stations need no device: they never call the cloud. Nor do the bench iPads: their Home
+   Screen URL is just `https://play.<domain>/`.
+9. **Resend** (resend.com, an account for Haier or Rootech):
+   - **Domain.** Domains > Add domain: a subdomain Haier controls, e.g. `photos.haier.com.au`
+     or `mail.<domain>`. Add the DNS records Resend shows: the **SPF** (`TXT` on the `send`
+     subdomain, and its `MX` for bounces) and **DKIM** (`TXT` `resend._domainkey`) records, and a
+     **DMARC** record on the domain (`TXT` `_dmarc`, at least `v=DMARC1; p=none;
+     rua=mailto:<a monitored mailbox>`, tightening to `quarantine` once reports are clean). Wait
+     until Resend shows the domain as Verified. `EMAIL_FROM` must use this domain.
+   - **API key.** API Keys > Create: permission **Sending access**, restricted to that domain.
+     Put it in `RESEND_API_KEY`.
+   - **Webhook.** Webhooks > Add endpoint: `https://admin.<domain>/api/webhooks/resend`, events
+     `email.delivered`, `email.bounced`, `email.complained` and `email.delivery_delayed`. Copy
+     its signing secret (`whsec_…`) into `RESEND_WEBHOOK_SECRET` and redeploy.
+   - **Before go-live:** send a test photo to a Gmail, an Outlook and an iCloud address; check it
+     arrives in the inbox (not spam) with the photo attached, that "show original" says SPF,
+     DKIM and DMARC pass, and that admin shows it as delivered. Send one to
+     `bounced@resend.dev` and check admin shows "Email bounced".
+10. **The tennis game.** If `TENNIS_GAME_URL` is on another origin, that host must allow
+    framing by `https://play.<domain>` (`frame-ancestors`). A build self-hosted under
+    `cloud/public/game/` needs nothing more.
 11. **Go-live check: the Blob store.** The app cannot see the store's settings. In the Vercel
     dashboard (Project > Storage > the Blob store), confirm it shows **Private** and **Sydney
     (syd1)**. If either is wrong, create a new store and connect that one instead.
@@ -178,8 +207,8 @@ laptop with this repo checked out (`pnpm install` done).
 **Fail-safe config:** with `NODE_ENV=production`, every route that touches the database or
 providers answers 500 "Server misconfigured: …" (`/api/v1/health` still answers 200) unless
 `DATABASE_URL` is a single Neon host in Sydney, `APP_BASE_URL` starts with `https://`,
-`STORAGE_DRIVER=vercel-blob` with `BLOB_READ_WRITE_TOKEN`, `SMS_PROVIDER=clicksend` with its
-credentials, `BETTER_AUTH_SECRET` and `UPLOAD_SIGNING_SECRET` (32+ characters each) and
+`STORAGE_DRIVER=vercel-blob` with `BLOB_READ_WRITE_TOKEN`, `EMAIL_PROVIDER=resend` with
+`RESEND_API_KEY`, `EMAIL_FROM` and a `whsec_` `RESEND_WEBHOOK_SECRET`, `BETTER_AUTH_SECRET` and `UPLOAD_SIGNING_SECRET` (32+ characters each) and
 `CRON_SECRET` are set.
 
 **Rotating `BETTER_AUTH_SECRET`** signs everyone out and also breaks every stored two-factor
@@ -231,9 +260,11 @@ the secret and then reset two-step for every admin (Users screen) so they enrol 
 ## Logs and privacy
 
 - Errors are logged as code and message only, never whole error objects (postgres errors carry
-  parameters and rows). The fake SMS provider logs references only.
-- The webhook secret is part of the URL path, so it appears in Vercel's request logs. Keep log
-  access to the Rootech team and rotate `CLICKSEND_WEBHOOK_SECRET` if logs are shared.
-- If Sentry is added: scrub phone numbers, emails, link tokens (16 base62 characters after
-  `/p/` or on the download host), the `k=` device token on `/play`, and the
-  `/api/webhooks/clicksend/<secret>` path in `beforeSend` and breadcrumbs.
+  parameters and rows). Guests' email addresses are never logged in full (admin shows them
+  masked, `k•••@gmail.com`; the audit log never holds them). The fake email provider logs
+  idempotency keys only. Resend's error messages and bounce texts can quote the address, so only
+  the status, error name and bounce type are kept.
+- The Resend webhook is authenticated by its Svix signature, not a secret in the URL, so nothing
+  secret appears in request logs.
+- If Sentry is added: scrub email addresses and link tokens (16 base62 characters after `/p/` or
+  on the download host) in `beforeSend` and breadcrumbs.

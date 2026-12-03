@@ -20,18 +20,20 @@ export default async function DevicesPage() {
       <h1>Devices</h1>
       {allDevicesStale(devices) && (
         <div className="banner alert">
-          5G link down? Every device has been silent for over 10 minutes.
+          No heartbeat from the Photo Pi for over 10 minutes: the booth's 5G link is down, or the Pi
+          is off.
         </div>
       )}
       <p className="muted">
-        Green: heartbeat in the last 3 minutes. Amber: 3 to 10. Red: older, or never.
+        The Photo Pi is the only device: the game stations never call the cloud. Green: heartbeat in
+        the last 3 minutes. Amber: 3 to 10. Red: older, or never.
       </p>
       <div className="table-wrap">
         <table>
           <thead>
             <tr>
               <th>Device</th>
-              <th>Kind</th>
+              <th>Scopes</th>
               <th>Last seen</th>
               <th>Status</th>
               {admin && <th>Token</th>}
@@ -45,10 +47,7 @@ export default async function DevicesPage() {
                   <strong>{d.slug}</strong>
                   {d.label && <div className="muted">{d.label}</div>}
                 </td>
-                <td>
-                  {d.kind}
-                  <div className="muted">{d.scopes.join(", ")}</div>
-                </td>
+                <td>{d.scopes.join(", ")}</td>
                 <td>
                   {d.revoked ? (
                     <span className="pill failed">revoked</span>

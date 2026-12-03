@@ -1,28 +1,29 @@
 <!doctype html>
 <!--
-  Mock tennis game for the Haier Performance Lab wrapper. postMessage contract v1.
+  Mock tennis game for the Haier Performance Lab wrapper: a stand-in for Neon Badger's PlayCanvas
+  build. postMessage contract v1.
 
-  A static, dependency-free page that Neon Badger can copy. It does what the real game must do:
-    1. Read the session id from ?session=<uuid>. It is the only thing the wrapper sends.
-    2. Post every message to window.parent with targetOrigin set to the wrapper's exact origin,
-       taken from ALLOWED_PARENT_ORIGINS below. Never "*".
-    3. Post game:ready once loaded and interactive, game:over exactly once when the match ends,
-       and game:error on a fatal error.
-  Envelope: { proto: "haier-ao", v: 1, type, sessionId, ts, payload }.
-  The schemas live in shared/src/tennis-contract.ts (JSON Schema in shared/json-schema/).
+  It runs the real bridge script, haier-bridge.mjs (the file Neon Badger adds to the PlayCanvas
+  project), on top of fake-playcanvas.mjs, a tiny stand-in for the engine, so no engine download
+  is needed. The import map below points `playcanvas` at the stand-in; a real build gets the
+  engine from its own export.
 
-  Optional: game:activity, at most every 10 s while the guest touches the screen. This mock sends
-  it on any pointer or key event, throttled. Without it the wrapper shows no "Still playing?".
-
-  Test buttons: "Send error" posts game:error; "Never send ready" stops game:ready on the next
-  loads (kept in this frame's own localStorage) so the wrapper's 25 s retry and offline screen
-  can be tried.
+  Buttons:
+    Play                 a 1.5 s "match", then this.app.fire("haier:over", ...) → game:over.
+    Lose WebGL context   WEBGL_lose_context on the canvas → game:error WEBGL_CONTEXT_LOST.
+    Stock build          kept in this frame's localStorage, applies from the next load: the bridge
+                         is not started, so the page posts nothing, like a PlayCanvas build without
+                         haier-bridge.mjs. The wrapper then treats the iframe's load as ready and
+                         ends the game at its hard cap or a staff reset.
 -->
 <html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
     <title>Mock tennis game</title>
+    <script type="importmap">
+      { "imports": { "playcanvas": "./fake-playcanvas.mjs" } }
+    </script>
     <style>
       html, body {
         margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none;
@@ -30,6 +31,7 @@
         -webkit-touch-callout: none; background: #14532d; color: #fff;
         font-family: system-ui, -apple-system, sans-serif; font-size: 20px;
       }
+      canvas { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; }
       main {
         height: 100%; display: flex; flex-direction: column; align-items: center;
         justify-content: center; gap: 20px; padding: 24px 104px 24px 24px; box-sizing: border-box;
@@ -51,6 +53,7 @@
     </style>
   </head>
   <body>
+    <canvas id="application-canvas"></canvas>
     <main>
       <h1>Mock tennis game</h1>
       <p id="status">Loading…</p>
@@ -58,25 +61,18 @@
         <button id="play" type="button" disabled>Play</button>
       </div>
       <div class="row">
-        <button id="send-error" type="button" class="secondary">Send error</button>
-        <button id="never-ready" type="button" class="secondary"></button>
-        <button id="send-ready" type="button" class="secondary">Send ready now</button>
+        <button id="lose-context" type="button" class="secondary">Lose WebGL context</button>
+        <button id="stock" type="button" class="secondary"></button>
       </div>
       <pre id="log" aria-live="polite"></pre>
     </main>
-    <script>
-      "use strict";
-      // The wrapper origins allowed to embed this game. Neon Badger: production, staging and
-      // preview origins go here (and in the Content-Security-Policy frame-ancestors header).
-      const ALLOWED_PARENT_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173"];
+    <script type="module">
+      import { createFakeApp } from "playcanvas";
+      import { HaierBridge } from "./haier-bridge.mjs";
 
-      const PROTO = "haier-ao";
-      const VERSION = 1;
-      const NEVER_READY_KEY = "mock-game:never-ready";
+      const STOCK_KEY = "mock-game:stock";
       const LOAD_DELAY_MS = 800;
       const MATCH_MS = 1500;
-      const ACTIVITY_EVERY_MS = 10000;
-      const loadStarted = Date.now();
 
       const $ = (id) => document.getElementById(id);
       const log = (line) => {
@@ -85,102 +81,77 @@
         el.scrollTop = el.scrollHeight;
       };
 
-      const sessionId = new URLSearchParams(location.search).get("session");
-      const embedded = window.parent !== window;
-
-      // The parent's origin: ancestorOrigins (Safari and Chrome), else the referrer's origin
-      // (the wrapper sets referrerpolicy="strict-origin"). Only an allowlisted origin is used.
-      function parentOrigin() {
-        const candidates = [];
-        if (location.ancestorOrigins && location.ancestorOrigins.length > 0) {
-          candidates.push(location.ancestorOrigins[0]);
-        }
-        if (document.referrer) {
-          try { candidates.push(new URL(document.referrer).origin); } catch (_) {}
-        }
-        return candidates.find((o) => ALLOWED_PARENT_ORIGINS.includes(o)) || null;
-      }
-      const targetOrigin = parentOrigin();
-
-      function post(type, payload) {
-        if (!embedded) return log(`not embedded, would post ${type}`);
-        if (!targetOrigin) return log(`parent origin not in ALLOWED_PARENT_ORIGINS, not posting ${type}`);
-        if (!sessionId) return log(`no ?session= in URL, not posting ${type}`);
-        const message = { proto: PROTO, v: VERSION, type, sessionId, ts: Date.now(), payload };
-        window.parent.postMessage(message, targetOrigin);
-        log(`→ ${type} ${JSON.stringify(payload)}`);
-      }
-
-      let neverReady = false;
-      try { neverReady = localStorage.getItem(NEVER_READY_KEY) === "1"; } catch (_) {}
-      const renderNeverReady = () => {
-        $("never-ready").textContent = neverReady ? "Never send ready: ON" : "Never send ready";
-        $("never-ready").setAttribute("aria-pressed", String(neverReady));
+      let stock = false;
+      try {
+        stock = localStorage.getItem(STOCK_KEY) === "1";
+      } catch (_) {}
+      const renderStock = () => {
+        $("stock").textContent = stock ? "Stock build: ON" : "Stock build: OFF";
+        $("stock").setAttribute("aria-pressed", String(stock));
       };
-      renderNeverReady();
+      renderStock();
 
-      let readySent = false;
-      let overSent = false;
-      function sendReady() {
-        if (readySent) return;
-        readySent = true;
-        post("game:ready", { buildVersion: "mock-1", loadMs: Date.now() - loadStarted });
+      // The mock logs what the bridge posts; the bridge itself is unchanged.
+      class LoggedBridge extends HaierBridge {
+        post(type, payload) {
+          super.post(type, payload);
+          if (this.targetOrigin && this.sessionId) log(`→ ${type} ${JSON.stringify(payload)}`);
+          else log(`not posting ${type}: not framed by an allowed origin, or no ?session=`);
+        }
       }
 
+      const canvas = $("application-canvas");
+      const gl = canvas.getContext("webgl");
+      const app = createFakeApp(canvas);
+      const startedAt = performance.now();
+
+      // A PlayCanvas app runs script initialize() once it has started; the delay stands in for
+      // the engine and asset download.
       setTimeout(() => {
         $("play").disabled = false;
         $("status").textContent = "Tap Play to start a match.";
-        if (neverReady) log("never-ready is ON: not sending game:ready");
-        else sendReady();
+        if (stock) {
+          log("stock build: the bridge is not running, nothing is posted");
+          return;
+        }
+        new LoggedBridge({ app }).initialize();
       }, LOAD_DELAY_MS);
 
+      let played = false;
       $("play").addEventListener("click", () => {
-        if (overSent) return;
+        if (played) return;
+        played = true;
         $("play").disabled = true;
         $("status").textContent = "Rally in progress…";
-        const started = Date.now();
+        const matchStarted = performance.now();
         setTimeout(() => {
-          overSent = true;
           const score = Math.floor(Math.random() * 2000);
           $("status").textContent = `Match over. Score ${score}.`;
-          post("game:over", {
+          app.fire("haier:over", {
             score,
             appliance: "fridge",
-            durationMs: Date.now() - started,
+            durationMs: performance.now() - matchStarted,
             outcome: "finished",
           });
         }, MATCH_MS);
       });
 
-      // game:activity: on any touch, pointer or key event, at most once every 10 s, after ready.
-      let lastActivity = 0;
-      function onActivity() {
-        const now = Date.now();
-        if (!readySent || overSent || now - lastActivity < ACTIVITY_EVERY_MS) return;
-        lastActivity = now;
-        post("game:activity", {});
-      }
-      for (const type of ["pointerdown", "touchstart", "keydown"]) {
-        window.addEventListener(type, onActivity, { capture: true, passive: true });
-      }
-
-      $("send-error").addEventListener("click", () => {
-        post("game:error", { code: "OTHER", message: "Mock error button" });
+      $("lose-context").addEventListener("click", () => {
+        const ext = gl?.getExtension("WEBGL_lose_context");
+        if (ext) ext.loseContext();
+        else log("no WebGL or no WEBGL_lose_context here");
       });
 
-      $("never-ready").addEventListener("click", () => {
-        neverReady = !neverReady;
-        try { localStorage.setItem(NEVER_READY_KEY, neverReady ? "1" : "0"); } catch (_) {}
-        renderNeverReady();
-        log(`never-ready ${neverReady ? "ON (applies from the next load)" : "OFF"}`);
+      $("stock").addEventListener("click", () => {
+        stock = !stock;
+        try {
+          localStorage.setItem(STOCK_KEY, stock ? "1" : "0");
+        } catch (_) {}
+        renderStock();
+        log(`stock build ${stock ? "ON" : "OFF"} (applies from the next load)`);
       });
 
-      $("send-ready").addEventListener("click", () => {
-        readySent = false;
-        sendReady();
-      });
-
-      log(`session ${sessionId || "(none)"}, parent ${targetOrigin || "(not allowed or none)"}`);
+      log(`session ${new URLSearchParams(location.search).get("session") || "(none)"}, page loaded in ${Math.round(startedAt)} ms`);
     </script>
   </body>
 </html>

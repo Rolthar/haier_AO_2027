@@ -1,14 +1,6 @@
 import { type Ref, useEffect, useRef, useState } from "react";
 
-export function AttractScreen(props: {
-  videoUrl?: string;
-  deviceId: string;
-  outboxDepth: number;
-  /** Last send failure or lost-entry warning, for staff. */
-  lastError: string | null;
-  onStart: () => void;
-}) {
-  const dot = props.lastError ? "error" : props.outboxDepth > 0 ? "queued" : "clear";
+export function AttractScreen(props: { videoUrl?: string; onStart: () => void }) {
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the whole screen is a tap target; the real button inside is the accessible control.
     // biome-ignore lint/a11y/useKeyWithClickEvents: the button inside handles keyboard activation.
@@ -29,50 +21,25 @@ export function AttractScreen(props: {
           Tap to play
         </button>
       </div>
-      <div className="hk-status" aria-hidden="true" data-testid="staff-status">
-        <span className="hk-dot" data-state={dot} />
-        <span>
-          {props.deviceId}
-          {props.outboxDepth > 0 ? ` · ${props.outboxDepth} queued` : ""}
-          {props.lastError ? ` · ${props.lastError}` : ""}
-        </span>
-      </div>
     </div>
   );
 }
 
-export function AgeGateScreen(props: { onAnswer: (adult: boolean) => void }) {
-  const firstRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => firstRef.current?.focus(), []);
-  return (
-    <section className="hk-screen" aria-labelledby="hk-age-title">
-      <h1 id="hk-age-title">Are you 18 or over?</h1>
-      <div className="hk-btn-row">
-        <button
-          ref={firstRef}
-          type="button"
-          className="hk-btn hk-btn-huge"
-          onClick={() => props.onAnswer(true)}
-        >
-          Yes, I'm 18 or over
-        </button>
-        <button
-          type="button"
-          className="hk-btn hk-btn-huge hk-btn-secondary"
-          onClick={() => props.onAnswer(false)}
-        >
-          No, I'm under 18
-        </button>
-      </div>
-    </section>
-  );
-}
-
+/**
+ * The game iframe. `allow-same-origin` keeps the game on its real origin: a PlayCanvas build loads
+ * its assets and WebAssembly with `fetch`, which an opaque (`null`) origin would turn into CORS
+ * requests that a static host refuses, and its messages would arrive with origin `null`. For a game
+ * on another origin that is still isolated from this page. For a game served from this origin
+ * (`/game/index.html`) the sandbox then contains nothing: the build can reach this page's DOM. That
+ * is accepted because the build is our own static upload and this page holds no secrets and no
+ * guest data (tennis-wrapper/README.md, "Same-origin hosting").
+ */
 export function GameFrame(props: {
   src: string;
   frameRef: Ref<HTMLIFrameElement>;
   ready: boolean;
   attempt: number;
+  onLoad: () => void;
 }) {
   return (
     <>
@@ -84,6 +51,7 @@ export function GameFrame(props: {
         sandbox="allow-scripts allow-same-origin"
         allow="autoplay"
         referrerPolicy="strict-origin"
+        onLoad={props.onLoad}
       />
       {props.ready ? null : (
         <div className="hk-screen hk-loading" role="status">
@@ -94,17 +62,12 @@ export function GameFrame(props: {
   );
 }
 
-export function ThankYouScreen(props: {
-  score: number | null;
-  entryKept: boolean;
-  onDone: () => void;
-}) {
+export function ThankYouScreen(props: { score: number | null; onDone: () => void }) {
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: the button inside handles keyboard activation.
     <section className="hk-screen" aria-labelledby="hk-thanks-title" onClick={props.onDone}>
       <h1 id="hk-thanks-title">Thanks for playing!</h1>
       {props.score !== null ? <p className="hk-score">You scored {props.score}</p> : null}
-      {props.entryKept ? <p>Thanks, you're in!</p> : null}
       <button type="button" className="hk-btn hk-btn-light">
         Finish
       </button>
@@ -121,7 +84,7 @@ export function MessageScreen(props: { title: string; body?: string }) {
   );
 }
 
-/** "Still playing?" / "Need more time?" with a visible countdown. */
+/** "Still playing?" with a visible countdown. */
 export function IdleOverlay(props: {
   title: string;
   deadline: number;
