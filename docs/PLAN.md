@@ -159,8 +159,8 @@ haier_AO_2027/
 - The `shared` schemas are the single source of truth. Python (pydantic) and C# check against the JSON Schema export and a folder of sample messages.
 - Deploys:
   - Cloud: Vercel's git integration (`main` deploys to production).
-  - Pis: build on a laptop, `rsync` over Tailscale, restart the service.
-  - Rally: a zip with a portable `node.exe` and the bundled server, copied over Tailscale.
+  - Pis: build on a laptop, `rsync` from that laptop on the booth Wi-Fi, restart the service.
+  - Rally: a zip with a portable `node.exe` and the bundled server, copied from a laptop on the booth network.
   - **No production deploys during session hours** once the event starts.
 
 ### Station server and game API (Precision and Rally)
@@ -252,7 +252,7 @@ The firmware animates the run from its own clock. The Pi records the launch time
 **Kiosk and ops:**
 
 - Auto-login, then Chromium kiosk at 1080p portrait. Restart on crash. No screen blanking, no cursor.
-- systemd service with restart and watchdog. Wi-Fi power saving off. Tailscale for remote access.
+- systemd service with restart and watchdog. Wi-Fi power saving off.
 - At code freeze, turn on the read-only root (overlayfs) with a separate writable `/data` partition, and clone the golden SD card.
 
 **MVP:** launch, judge, result, leaderboard, attract mode, settings page, spare SD card.
@@ -286,7 +286,7 @@ The firmware animates the run from its own clock. The Pi records the launch time
 - Windows Update paused and the connection marked as metered.
 - Notifications off, sleep and USB selective suspend off.
 - BIOS set to power on after a power loss.
-- Ethernet to the router. Tailscale for remote access.
+- Ethernet to the router.
 - The watchdog keeps the last good Unity build so it can be rolled back with one command.
 
 **MVP:** grey-box mechanic with Neon Badger art, leaderboard in Unity, iPad start and abort, watchdog.
@@ -448,7 +448,7 @@ The email is factual only and identifies Haier as the sender. It has no marketin
 **Other:**
 
 - Email addresses and tokens are kept out of logs.
-- MFA on every platform account (Vercel, Neon, GitHub, Resend, Tailscale, Teltonika RMS).
+- MFA on every platform account (Vercel, Neon, GitHub, Resend, Teltonika RMS).
 
 ## Admin and data export
 
@@ -537,7 +537,7 @@ The app refuses to run in production if its database is not in `ap-southeast-2`.
 - **Bench iPads** send no heartbeat, so they are not on the admin Devices screen. The docent at the bench notices a dead iPad by looking at it: "Game back in a moment" means the game or the internet is down and the iPad will recover by itself; a frozen or blank screen needs the five-tap staff reset, then a restart of that iPad if the reset does not help. The bench runbook card says so, and the daily open includes a test game on each bench iPad.
 - **External uptime monitor** (for example Healthchecks.io or Better Stack), so ops still hear about it when Vercel or the booth is down. It is pinged by the cron sweeper and the Photo Pi.
 - **Booth status page** on the photo Pi, at `photo.lab:8080/status`. It checks every station over the Wi-Fi, so staff can open it on any iPad even with no internet.
-- **Remote access:** Tailscale on both Pis and the mini PC, Teltonika RMS for the router and its SIM data balance. At the game stations, Tailscale (Rootech's way in for deploys and support) and the operating system's clock sync are the only internet use; the station software itself never calls the cloud.
+- **Remote access:** Teltonika RMS for the router and its SIM data balance only. There is no remote access to the Pis or the mini PC: deploys and fixes are done on site, from a laptop on the booth network. At the game stations the operating system's clock sync is the only internet use; the station software itself never calls the cloud.
 - **Laminated runbook cards per station**, in ambassador language: the symptom, the one thing to do, and who to call.
 - **Daily open:** router first and wait for 5G; check the status page is all green; test-play each station and each bench iPad; send a test photo to a staff email address; check Guided Access is on.
 - **Daily close:** photo queue at zero; leaderboard backup checked; iPads on charge.
@@ -560,7 +560,7 @@ About 18 working days before Christmas plus 5 in January, so roughly 70 develope
 | W3, 14 to 18 Dec | Admin and export, Precision tuning with real people, Rally difficulty curve, Windows hardening, wrapper against Neon Badger's first PlayCanvas build on real bench iPads | **Neon Badger Rally art drop 1** |
 | **Milestone 2, Fri 18 Dec** | **Feature freeze.** Anything unfinished moves to after the event | Photo email from the real sending domain tested on the main mail providers |
 | W4, 21 to 23 Dec | Power-pull, SIMs-out and kiosk soak tests; router tested in a metal box; golden SD images | |
-| 24 Dec to 3 Jan | All stations left running on the bench as a 10-day soak test, watched over Tailscale | Neon Badger final art |
+| 24 Dec to 3 Jan | All stations left running on the bench as a 10-day soak test, checked in person | Neon Badger final art |
 | W5, 4 to 8 Jan | **Integrate final Rally art**, 100-game tennis soak, fix soak findings. **Code freeze Fri 8 Jan**, read-only root on, SD cards cloned | **Neon Badger final Rally and tennis builds by 6 Jan** |
 | W6, from 11 Jan | Bump-in: 5G test on day 1, camera calibration, strip mounting, tuning, iPad lock-down. Hot fixes only | Taboo: lighting, camera bracket, outlet P10, bench power |
 | Event, then early Feb | Daily checks. Final export and handover | |

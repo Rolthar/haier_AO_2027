@@ -125,7 +125,7 @@ Raspberry Pi OS Lite (Trixie, 64-bit), which ships Python 3.13. Picamera2 comes 
 ```sh
 sudo apt install -y python3-picamera2 --no-install-recommends
 sudo useradd --system --groups video --home /opt/haier photo
-# Copy the repo to /opt/haier (rsync over Tailscale), then as the photo user:
+# Copy the repo to /opt/haier (rsync from a laptop on the booth Wi-Fi), then as the photo user:
 cd /opt/haier/photo
 uv venv --python /usr/bin/python3 --system-site-packages
 uv sync --locked --no-dev
