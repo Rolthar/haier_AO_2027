@@ -40,6 +40,8 @@ export function GameFrame(props: {
   ready: boolean;
   attempt: number;
   onLoad: () => void;
+  /** Preloading behind the attract screen: loaded but not shown, and no loading cover. */
+  hidden?: boolean;
 }) {
   return (
     <>
@@ -52,8 +54,9 @@ export function GameFrame(props: {
         allow="autoplay"
         referrerPolicy="strict-origin"
         onLoad={props.onLoad}
+        style={props.hidden ? { visibility: "hidden" } : undefined}
       />
-      {props.ready ? null : (
+      {props.ready || props.hidden ? null : (
         <div className="hk-screen hk-loading" role="status">
           <h1>{props.attempt > 1 ? "Game is warming up…" : "Loading the game…"}</h1>
         </div>

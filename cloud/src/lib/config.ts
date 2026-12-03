@@ -51,6 +51,8 @@ export interface AppConfig {
   tennisGameUrl: string | undefined;
   /** Optional video looped on the /play attract screen. */
   tennisAttractVideoUrl: string | undefined;
+  /** Load the game behind the /play attract screen, so "Tap to play" shows it at once. */
+  tennisPreload: boolean;
 
   adminDevBypass: boolean;
   adminDevEmail: string;
@@ -121,6 +123,7 @@ export function loadConfig(env: Env = process.env): AppConfig {
 
     tennisGameUrl: blankToUndefined(env.TENNIS_GAME_URL),
     tennisAttractVideoUrl: blankToUndefined(env.TENNIS_ATTRACT_VIDEO_URL),
+    tennisPreload: env.TENNIS_PRELOAD === "1",
 
     adminDevBypass: env.ADMIN_DEV_BYPASS === "1",
     adminDevEmail: (env.ADMIN_DEV_EMAIL ?? "dev-admin@localhost").toLowerCase(),
@@ -158,8 +161,11 @@ export const SECRET_MIN_LENGTH = 32;
 /** The Neon project must be in AWS Sydney; its host names the region. */
 export const REQUIRED_DB_REGION = "ap-southeast-2";
 
-/** A Neon endpoint in AWS Sydney, pooled or direct, e.g. `ep-x-123-pooler.ap-southeast-2.aws.neon.tech`. */
-const NEON_SYDNEY_HOST = /^[a-z0-9-]+(-pooler)?\.ap-southeast-2\.aws\.neon\.tech$/;
+/**
+ * A Neon endpoint in AWS Sydney, pooled or direct, e.g. `ep-x-123-pooler.ap-southeast-2.aws.neon.tech`.
+ * Newer projects have a cell label before the region: `ep-x-123-pooler.c-2.ap-southeast-2.aws.neon.tech`.
+ */
+const NEON_SYDNEY_HOST = /^[a-z0-9-]+(-pooler)?(\.c-\d+)?\.ap-southeast-2\.aws\.neon\.tech$/;
 
 /**
  * The database must be Neon in Sydney. The host is read from the raw URL (the `postgres` driver

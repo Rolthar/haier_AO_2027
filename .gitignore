@@ -143,3 +143,4 @@ blob-report/
 
 # Claude Code agent worktrees (local only)
 .claude/worktrees/
+.vercel

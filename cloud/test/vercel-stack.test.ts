@@ -220,7 +220,15 @@ describe("Sydney region check", () => {
         "postgresql://u:p@ep-cool-name-a1b2c3d4.ap-southeast-2.aws.neon.tech:5432/db",
       ),
     ).toBeNull();
+    // Newer Neon projects put a cell label before the region.
+    expect(
+      databaseRegionProblem(
+        "postgres://u:p@ep-steep-mode-a1b2c3d4-pooler.c-2.ap-southeast-2.aws.neon.tech/neondb",
+      ),
+    ).toBeNull();
     for (const bad of [
+      "postgres://u:p@ep-x-pooler.c-2.us-east-1.aws.neon.tech/neondb",
+      "postgres://u:p@ep-x.evil.ap-southeast-2.aws.neon.tech/neondb",
       "postgres://u:p@ep-x-pooler.us-east-1.aws.neon.tech/neondb",
       "postgres://u:p@ap-southeast-2.evil.example.com/db",
       "postgres://u:p@ep-ap-southeast-2-x.us-east-1.aws.neon.tech/db",

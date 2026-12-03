@@ -46,6 +46,12 @@ export interface KioskConfig {
   gameUrl: string;
   /** Muted looping video for the attract screen (absolute URL or same-origin path). */
   attractVideoUrl?: string;
+  /**
+   * Load the game, hidden, behind the attract screen, so "Tap to play" shows it at once. The game
+   * then sits loaded for as long as the attract screen is up: check heat and memory on the real
+   * iPads before relying on it. Off by default.
+   */
+  preload?: boolean;
   timers?: Partial<KioskTimers>;
   /**
    * Same-origin health endpoint probed (with `res.ok` required) before each reload. Default

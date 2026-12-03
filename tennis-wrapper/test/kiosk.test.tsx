@@ -78,6 +78,40 @@ describe("attract screen", () => {
   });
 });
 
+describe("preload", () => {
+  it("loads the game hidden behind the attract screen; the tap reveals that same frame, ready", () => {
+    setup({ preload: true });
+    const frame = iframe();
+    expect(frame?.style.visibility).toBe("hidden");
+    expect(screen.getByRole("button", { name: "Tap to play" })).toBeTruthy();
+    expect(screen.queryByText("Loading the game…")).toBeNull();
+    post(gameMessage("game:ready", {}));
+    start();
+    expect(iframe()).toBe(frame);
+    expect(frame?.style.visibility).toBe("");
+    expect(screen.queryByText("Loading the game…")).toBeNull();
+    post(gameMessage("game:over", { score: 7, durationMs: 1000 }));
+    expect(screen.getByText("You scored 7")).toBeTruthy();
+  });
+
+  it("a tap before the preload is ready shows the loading cover on the same frame", () => {
+    setup({ preload: true });
+    const frame = iframe();
+    start();
+    expect(iframe()).toBe(frame);
+    expect(screen.getByText("Loading the game…")).toBeTruthy();
+  });
+
+  it("an error while preloading drops the frame; the tap loads a fresh game", () => {
+    setup({ preload: true });
+    const first = sessionOf(iframe());
+    post(gameMessage("game:error", { code: "WEBGL_CONTEXT_LOST" }));
+    expect(iframe()).toBeNull();
+    start();
+    expect(sessionOf(iframe())).not.toBe(first);
+  });
+});
+
 describe("game iframe and messages", () => {
   it("embeds the game sandboxed with autoplay and an opaque session", () => {
     toGame();

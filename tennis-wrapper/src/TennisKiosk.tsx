@@ -8,6 +8,10 @@
  * "Game back in a moment" with the iframe removed and reloads once it is back. "Tap to play" and
  * the staff reset probe too, so the screen never shows the browser's own error page.
  *
+ * With `config.preload` the game iframe is mounted, hidden, while the attract screen is up, and
+ * "Tap to play" reveals that same frame. If the preloaded game reports an error it is dropped and
+ * the tap loads the game as it would without preload.
+ *
  * A stock PlayCanvas build that posts no messages still works: the iframe's `load` event counts as
  * ready, and the hard cap and the staff reset end the game.
  *
@@ -82,6 +86,10 @@ function KioskRunner(props: { config: KioskConfig; createServices: CreateService
   const [idleWarning, setIdleWarning] = useState<{ deadline: number } | null>(null);
   /** Resolved against the page's URL once mounted (a same-origin path needs `location`). */
   const [game, setGame] = useState<GameTarget | null>(null);
+  /** The game loading behind the attract screen (`config.preload`), or null. */
+  const [preload, setPreload] = useState<{ sessionId: string; ready: boolean } | null>(null);
+  const preloadRef = useRef(preload);
+  preloadRef.current = preload;
 
   const servicesRef = useRef<KioskServices | null>(null);
   const resetterRef = useRef<Resetter | null>(null);
@@ -95,6 +103,7 @@ function KioskRunner(props: { config: KioskConfig; createServices: CreateService
     const services = createServices(config, timers);
     servicesRef.current = services;
     setGame(resolveGame(config.gameUrl, window.location.href));
+    setPreload(config.preload ? { sessionId: services.newId(), ready: false } : null);
     return () => {
       resetterRef.current?.stop();
       resetterRef.current = null;
@@ -134,11 +143,12 @@ function KioskRunner(props: { config: KioskConfig; createServices: CreateService
   const startGame = useCallback(() => {
     const services = servicesRef.current;
     if (!services) return;
+    const preloaded = preloadRef.current;
     setScreen({
       name: "game",
-      sessionId: services.newId(),
+      sessionId: preloaded?.sessionId ?? services.newId(),
       attempt: 1,
-      ready: false,
+      ready: preloaded?.ready ?? false,
       activity: false,
     });
     // The attract screen can sit for hours, so check the link now. A frame that fails to load
@@ -176,6 +186,7 @@ function KioskRunner(props: { config: KioskConfig; createServices: CreateService
     setScreen((s) =>
       s.name === "game" && s.sessionId === sessionId && !s.ready ? { ...s, ready: true } : s,
     );
+    setPreload((p) => (p && p.sessionId === sessionId && !p.ready ? { ...p, ready: true } : p));
   }, []);
 
   const endGame = useCallback((score: number | null) => {
@@ -185,14 +196,24 @@ function KioskRunner(props: { config: KioskConfig; createServices: CreateService
 
   // --- Game: messages, ready timeout, hard cap, idle -------------------------------------------
 
+  const preloadSession = screen.name === "attract" ? (preload?.sessionId ?? null) : null;
   const gameSession = screen.name === "game" ? screen.sessionId : null;
+  /** The session whose messages count: the running game's, or the preloading one's. */
+  const listenSession = gameSession ?? preloadSession;
   const gameReady = screen.name === "game" && screen.ready;
   const gameOrigin = game?.origin ?? null;
 
   useEffect(() => {
-    if (!gameSession || !gameOrigin) return;
+    if (!listenSession || !gameOrigin) return;
+    const gameSession = listenSession;
     const onMessage = (message: TennisMessage) => {
       const current = screenRef.current;
+      if (current.name === "attract") {
+        // Preloading: note ready; on an error drop the preload, so the tap loads a fresh game.
+        if (message.type === "game:ready") markReady(gameSession);
+        else if (message.type === "game:error") setPreload(null);
+        return;
+      }
       if (current.name !== "game" || current.sessionId !== gameSession) return;
       switch (message.type) {
         case "game:ready":
@@ -229,7 +250,7 @@ function KioskRunner(props: { config: KioskConfig; createServices: CreateService
     );
     window.addEventListener("message", listener);
     return () => window.removeEventListener("message", listener);
-  }, [gameSession, gameOrigin, markReady, endGame, retryOrOffline]);
+  }, [listenSession, gameOrigin, markReady, endGame, retryOrOffline]);
 
   useEffect(() => {
     if (!gameSession || gameReady) return;
@@ -287,14 +308,16 @@ function KioskRunner(props: { config: KioskConfig; createServices: CreateService
       {screen.name === "attract" ? (
         <AttractScreen videoUrl={config.attractVideoUrl} onStart={startGame} />
       ) : null}
-      {screen.name === "game" && game ? (
+      {listenSession && game ? (
+        // One element for preload and play (same key), so the tap reveals the loaded frame.
         <GameFrame
-          key={screen.sessionId}
-          src={buildTennisGameUrl(game.url, screen.sessionId)}
+          key={listenSession}
+          src={buildTennisGameUrl(game.url, listenSession)}
           frameRef={iframeRef}
-          ready={screen.ready}
-          attempt={screen.attempt}
-          onLoad={() => markReady(screen.sessionId)}
+          ready={screen.name === "game" && screen.ready}
+          attempt={screen.name === "game" ? screen.attempt : 1}
+          hidden={screen.name !== "game"}
+          onLoad={() => markReady(listenSession)}
         />
       ) : null}
       {screen.name === "thanks" ? (
