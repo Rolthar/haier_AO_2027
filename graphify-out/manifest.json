@@ -865,8 +865,8 @@
     "semantic_hash": ""
   },
   "precision/ops/provision.sh": {
-    "mtime": 1796328162.7963858,
-    "ast_hash": "c8e6eaac447961f099022786fd046f46",
+    "mtime": 1796632863.838119,
+    "ast_hash": "08d39d7a1d06d4437fddeceacbd2bd87",
     "semantic_hash": ""
   },
   "precision/package.json": {
@@ -1940,13 +1940,13 @@
     "semantic_hash": ""
   },
   "docs/HARDWARE.md": {
-    "mtime": 1796619120.7349906,
-    "ast_hash": "ac455705e66e33aa0d27010ca33b6295",
+    "mtime": 1796622787.2396467,
+    "ast_hash": "92e4e8873b3992b8bc9f50975c8d92ca",
     "semantic_hash": ""
   },
   "docs/PLAN.md": {
-    "mtime": 1796619142.1311662,
-    "ast_hash": "ba562627a9f22d938adc27c49c774861",
+    "mtime": 1796633063.2121642,
+    "ast_hash": "724722e43bed45a0ea7be3a2c5d5e13d",
     "semantic_hash": ""
   },
   "docs/planning/panel/A-reliability.md": {
@@ -2025,8 +2025,8 @@
     "semantic_hash": ""
   },
   "precision/ops/README.md": {
-    "mtime": 1796328171.5589051,
-    "ast_hash": "a7530f5f073e82dd505e5b1b42058375",
+    "mtime": 1796633055.6888485,
+    "ast_hash": "3394b49cbe6fc5cedac1ae3d93565a8f",
     "semantic_hash": ""
   },
   "rally/README.md": {
@@ -2525,8 +2525,8 @@
     "semantic_hash": ""
   },
   "docs/PHOTO_PI_SETUP.md": {
-    "mtime": 1796619136.3388858,
-    "ast_hash": "15b1c40060e1d0c05a0504401c183b87",
+    "mtime": 1796633055.6898484,
+    "ast_hash": "f3214c1d593fba462c3a714dfbd394da",
     "semantic_hash": ""
   },
   "playcanvas/README.md": {
@@ -3672,6 +3672,11 @@
   "photo/tests/test_light.py": {
     "mtime": 1796618951.746374,
     "ast_hash": "4c9819678c8f6e58cd31b7160036b860",
+    "semantic_hash": ""
+  },
+  "precision/ops/install-release.sh": {
+    "mtime": 1796632863.8050444,
+    "ast_hash": "80869f2e313b7356e47cbb98271fd69a",
     "semantic_hash": ""
   }
 }

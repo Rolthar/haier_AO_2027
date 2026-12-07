@@ -26,7 +26,7 @@ You need, once: a monitor with a micro-HDMI cable, a USB keyboard and mouse, and
 
 The Photo Pi runs the **32-bit** desktop version, which is what the installer gave us on 7 December 2026. The photo station works on 32-bit and 64-bit, desktop and Lite. The only difference is that 32-bit compiles one library during the install (section 7). To see which a Pi has, run `dpkg --print-architecture`: `armhf` is 32-bit, `arm64` is 64-bit.
 
-The Precision Pi is different: it must be 64-bit. See [precision/ops/README.md](../precision/ops/README.md).
+The Precision Pi runs the 32-bit version too. What that changes for it is in [precision/ops/README.md](../precision/ops/README.md#32-bit-and-64-bit).
 
 A blank card shows a pink and white screen with "Failed to open partition" and "Unable to read partition as FAT". That is the Pi saying there is no operating system, not a fault.
 

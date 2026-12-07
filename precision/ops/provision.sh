@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Provisions a Raspberry Pi 5 running Raspberry Pi OS Trixie (64-bit, desktop) as the Precision
-# station. Idempotent: safe to run again after a change. Run as root from this folder:
+# Provisions a Raspberry Pi 5 running Raspberry Pi OS Trixie (desktop, 32-bit or 64-bit) as the
+# Precision station. Idempotent: safe to run again after a change. Run as root from this folder:
 #
 #   sudo ./provision.sh
 #
@@ -10,7 +10,13 @@
 # deploy the app (see README.md). The station has no device token: it never calls the cloud.
 set -euo pipefail
 
-NODE_VERSION="v24.22.3"
+# Ask dpkg, not uname: a Pi 5 on the 32-bit system still runs a 64-bit kernel.
+case "$(dpkg --print-architecture)" in
+  arm64) NODE_VERSION="v24.22.3" NODE_ARCH="arm64" ;;
+  # Node 24 has no 32-bit ARM download. 22 is the newest release line that does.
+  armhf) NODE_VERSION="v22.23.5" NODE_ARCH="armv7l" ;;
+  *) echo "Unsupported system: $(dpkg --print-architecture)" >&2; exit 1 ;;
+esac
 APP_USER="haier"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
@@ -21,12 +27,14 @@ fi
 
 echo "== Packages"
 apt-get update
-apt-get install -y --no-install-recommends gpiod chromium curl kanshi rsync sqlite3 xz-utils
+# build-essential and python3 compile better-sqlite3 on 32-bit (install-release.sh). The 32-bit
+# Node binary needs libatomic1.
+apt-get install -y --no-install-recommends gpiod chromium curl kanshi rsync sqlite3 xz-utils   build-essential python3 libatomic1
 
 echo "== Node ${NODE_VERSION}"
 if [[ "$(/opt/node/bin/node --version 2>/dev/null || true)" != "${NODE_VERSION}" ]]; then
   tmp="$(mktemp -d)"
-  curl -fsSL "https://nodejs.org/dist/${NODE_VERSION}/node-${NODE_VERSION}-linux-arm64.tar.xz" \
+  curl -fsSL "https://nodejs.org/dist/${NODE_VERSION}/node-${NODE_VERSION}-linux-${NODE_ARCH}.tar.xz" \
     -o "${tmp}/node.tar.xz"
   rm -rf /opt/node
   mkdir -p /opt/node

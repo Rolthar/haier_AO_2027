@@ -12,10 +12,11 @@ The game polls the station's game API on `127.0.0.1:8080/game/*`, exactly like R
 
 | File | Goes to | What |
 |---|---|---|
-| `provision.sh` | run once per SD card | Packages, Node 24, the `haier` user, `/data/precision`, udev rule, services, kiosk, kanshi, auto-login, no blanking, clock-sync waiting, Wi-Fi power saving off, volatile journal |
+| `provision.sh` | run once per SD card | Packages, Node (22 on 32-bit, 24 on 64-bit), the `haier` user, `/data/precision`, udev rule, services, kiosk, kanshi, auto-login, no blanking, clock-sync waiting, Wi-Fi power saving off, volatile journal |
 | `precision-station.service`, `precision-game.service` | `/etc/systemd/system/` | `Type=notify` with `WatchdogSec=30`: systemd restarts a service whose event loop stops |
 | `precision-kiosk.service` | `~haier/.config/systemd/user/` | Chromium kiosk on `http://127.0.0.1:8081/`, restarted if it exits |
 | `99-plasma.rules` | `/etc/udev/rules.d/` | `/dev/plasma` for the Plasma 2350 (any board, so the spare works), autosuspend off |
+| `install-release.sh` | run on the Pi for each release | Installs the release's dependencies, compiles `better-sqlite3` on 32-bit, and makes the release current |
 
 ## Hardware notes
 
@@ -24,7 +25,7 @@ The game polls the station's game API on `127.0.0.1:8080/game/*`, exactly like R
 
 ## New SD card
 
-1. Flash Raspberry Pi OS Trixie 64-bit (desktop) with Raspberry Pi Imager. Set the hostname `precision`, Wi-Fi for the booth network, and SSH.
+1. Flash Raspberry Pi OS Trixie desktop with Raspberry Pi Imager. The Precision Pi runs the **32-bit** version, the same as the Photo Pi; 64-bit also works (see [32-bit and 64-bit](#32-bit-and-64-bit)). Set the hostname `precision`, Wi-Fi for the booth network, and SSH.
 2. Copy this folder over and run `sudo ./provision.sh`.
 3. Log in on the desktop as `haier`, rotate the display to portrait in Screen Configuration (1080p60, not 4K) and save. This writes `~/.config/kanshi/config`, which the labwc autostart applies with `kanshi &` at every login.
 4. **Rotation check:** reboot with the TV connected, then switch the TV off and on again. The TV page must come back in portrait both times. With the EDID emulator fitted, also check after unplugging the HDMI cable. If it comes up landscape, open Screen Configuration again, save, and check `~/.config/kanshi/config` names the HDMI output.
@@ -37,7 +38,7 @@ The game polls the station's game API on `127.0.0.1:8080/game/*`, exactly like R
 
 ## Deploy
 
-Build on a laptop and copy a release folder over the booth Wi-Fi. The Pi installs dependencies itself, so the native modules (`better-sqlite3`, `serialport`) get their prebuilt arm64 binaries.
+Build on a laptop and copy a release folder over the booth Wi-Fi. The Pi installs dependencies itself with `install-release.sh`, so the native modules (`better-sqlite3`, `serialport`) match the Pi.
 
 ```sh
 # On the laptop, at the repo root
@@ -49,9 +50,7 @@ rsync -a --delete --exclude node_modules --exclude .git --exclude 'data/' \
   ./ haier@precision:/opt/precision/releases/$sha/
 
 # On the Pi
-cd /opt/precision/releases/$sha
-pnpm install --frozen-lockfile --prod --filter @haier/precision... --filter @haier/station-server...
-ln -sfn /opt/precision/releases/$sha /opt/precision/current
+/opt/precision/releases/$sha/precision/ops/install-release.sh
 sudo systemctl restart precision-station precision-game
 systemctl --user restart precision-kiosk
 ```
@@ -59,6 +58,18 @@ systemctl --user restart precision-kiosk
 Rollback: point `/opt/precision/current` at the previous release and restart. No deploys during session hours.
 
 pnpm runs no install scripts for this: `better-sqlite3` 13 and `serialport` 13 ship prebuilt binaries in their packages.
+
+## 32-bit and 64-bit
+
+`dpkg --print-architecture` prints `armhf` on 32-bit and `arm64` on 64-bit. `uname -m` prints `aarch64` on both, because a Pi 5 on the 32-bit system still runs a 64-bit kernel. The scripts ask dpkg.
+
+| | 32-bit (`armhf`) | 64-bit (`arm64`) |
+|---|---|---|
+| Node | 22, the newest release line with a 32-bit ARM download. Its support ends in April 2027 | 24 |
+| `better-sqlite3` | No ready-made binary. `install-release.sh` compiles it on the Pi, a few minutes per release, and needs internet for the Node headers | Ready-made binary |
+| `serialport` | Ready-made binary | Ready-made binary |
+
+The code is the same on both. The test suites pass on Node 22 and Node 24.
 
 ## Checks
 

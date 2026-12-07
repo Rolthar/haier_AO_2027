@@ -155,7 +155,7 @@ haier_AO_2027/
   docs/
 ```
 
-- Node 24 LTS everywhere. React for every front end, `better-sqlite3` for both stations (prebuilt for arm64 and Windows), one port (8080) on every station.
+- Node 24 LTS everywhere except the Precision Pi, which runs the 32-bit system and so Node 22 (Node 24 has no 32-bit ARM download). React for every front end, `better-sqlite3` for both stations (prebuilt for arm64 and Windows, compiled on the 32-bit Pi), one port (8080) on every station.
 - The `shared` schemas are the single source of truth. Python (pydantic) and C# check against the JSON Schema export and a folder of sample messages.
 - Deploys:
   - Cloud: Vercel's git integration (`main` deploys to production).
@@ -220,7 +220,7 @@ Deletion clears the personal fields and sets `deleted_at`, but keeps the row id.
 
 ## 1. Precision Game
 
-**Stack:** Raspberry Pi OS Trixie (64-bit desktop) running two services: the station server, and the Precision game program (button, LEDs, judging, and the TV page it serves to a Chromium kiosk, which polls it for state). Plus the Plasma firmware.
+**Stack:** Raspberry Pi OS Trixie (32-bit desktop, the same as the Photo Pi) running two services: the station server, and the Precision game program (button, LEDs, judging, and the TV page it serves to a Chromium kiosk, which polls it for state). Plus the Plasma firmware.
 
 **Button timing.** The Pi reads GPIO 21 through libgpiod v2's `gpiomon` with kernel timestamps on the same monotonic clock as Node. It takes the first edge and ignores the next 80 ms; kernel debounce is not used because it makes every press look late. Expected jitter is under 0.1 ms. The hit is judged on the Pi.
 
