@@ -21,7 +21,7 @@ The plan is in [docs/PLAN.md](docs/PLAN.md). The architecture diagrams in [docs/
 ## What is running (7 December 2026)
 
 - **Cloud:** live at https://haier-ao-2027.vercel.app. Details and the admin sign-in are in [cloud/README.md](cloud/README.md) under "The live deployment".
-- **Photo Pi:** built and running on the bench, with the real camera, starting by itself at power-on. It is connected to the cloud and has uploaded a test photo. The camera's focus and brightness can be locked and unlocked from the page's Status tab; it has not been locked under the booth lights yet. See [docs/PHOTO_PI_SETUP.md](docs/PHOTO_PI_SETUP.md).
+- **Photo Pi:** built and running on the bench, with the real camera, starting by itself at power-on. It is connected to the cloud and has uploaded a test photo. The camera's focus and brightness can be locked and unlocked from the page's Status tab; it has not been locked under the booth lights yet. A photo light (the "flash") is switched from the Pi for each photo and has an on/off button on the Take photo screen; the software is done, the light itself is not wired yet. See [docs/PHOTO_PI_SETUP.md](docs/PHOTO_PI_SETUP.md).
 - **Precision and Rally stations:** not built yet.
 
 ## Set up

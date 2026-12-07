@@ -115,6 +115,10 @@ Environment variables (or `photo/.env`). Names are case-insensitive.
 | `ORIGINAL_QUALITY` | `92` | The full-resolution original, kept on the Pi only |
 | `PREVIEW_QUALITY` | `70` | MJPEG frames |
 | `COUNTDOWN_FROM`, `COUNTDOWN_STEP_S` | `3`, `1.0` | The countdown |
+| `FLASH_GPIO` | `20` | Pin (BCM numbering) of the photo light's switch. High is on |
+| `FLASH_LEAD_S` | `1.0` | How long the light is on before the photo. Rounded up to a whole countdown step |
+| `FLASH_SETTLE_S` | `3.0` | How long the light is on before Lock measures the camera settings |
+| `FLASH_MAX_ON_S` | `6.0` | The light switches itself off after this, whatever else is happening |
 | `CONSENT_VERSION` | `photo-delivery-v2` | Version label of the consent wording; the cloud's `consent_texts` must hold it with exactly `CONSENT_TEXT` |
 | `CONSENT_TEXT` | placeholder wording (adult, email with a link, deletion date) | The tick-box text. Replace with Haier legal's wording, under a new version |
 | `HELD_TIMEOUT_S` | `1800` | An unsent photo (no Send) is deleted after this |
@@ -173,6 +177,14 @@ journalctl -u photo-station -f
 The unit is `Type=notify`. The watchdog (30 s) is fed while the camera loop keeps running (frames, or retries of a missing camera), so a camera driver that hangs restarts the service, while a missing camera does not cause a restart loop. It does not wait for `network-online.target`, so the booth works without internet. Set `RuntimeWatchdogSec=15` in `/etc/systemd/system.conf` for the Pi's hardware watchdog.
 
 **Lock the camera** at bump-in and whenever the lighting or the camera position changes. The easy way is the iPad page: Status tab > **Focus and brightness** > Lock. Do it with someone (or a grey card) in the chair under the booth lights, after the preview has had a few seconds to settle. It freezes focus, exposure and white balance at what the camera sees, rounds the exposure to a 10 ms step, and saves the values to `CALIBRATION_PATH`, so they survive a restart. **Unlock** deletes the saved values and returns the camera to automatic. The setting belongs to the Pi, so every open page shows the same state. The API is `GET /api/camera` and `POST /api/camera/lock` or `/unlock`.
+
+**The photo light (the "flash").** A 12V LED light beside the camera, switched from GPIO 20 through a MOSFET module (parts and wiring: [docs/HARDWARE.md](../docs/HARDWARE.md#the-photo-light-the-flash)). The Pi turns it on for the last second of the countdown and off straight after the capture (`light.py`). It is only ever fully on or off, never dimmed. It is also turned off at start-up, on a capture error, when the guest cancels, and by its own timer after `FLASH_MAX_ON_S`.
+
+- **The Flash button** on the Take photo screen turns it on or off for the photos that follow. The choice is saved on the Pi (`flash-off` in `DATA_DIR`), so it survives a restart and every open page shows the same state. The API is `POST /api/flash` with `{"on": true}`.
+- **Lock with Flash on.** Lock turns the light on for `FLASH_SETTLE_S` and then measures, so the saved settings are right for a lit photo. There is one set of locked settings: after changing Flash for good, unlock and lock again, or photos come out too dark or too bright.
+- **The live preview is darker than the photo** once the camera is locked with Flash on, because the preview shows the chair without the light.
+- `/health` reports `light`: `enabled`, `lit` and `error` (set when the pin could not be opened). The Pi cannot tell whether a light is actually connected.
+- The service user needs the `gpio` group: the service file adds it.
 
 The command-line tool does the same measurement with the service stopped, and is the only way to fix the focus at a chosen distance (`--lens-position`):
 

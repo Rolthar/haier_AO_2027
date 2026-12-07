@@ -31,6 +31,7 @@ from .db import Database
 from .email_address import mask_email
 from .ids import is_uuid
 from .imaging import Framer
+from .light import PhotoLight
 from .preview import BOUNDARY, FramePump, mjpeg_part
 from .retention import Retention
 from .shoot import FlowError, ShootFlow
@@ -63,13 +64,20 @@ class Station:
     """Everything the process owns, wired together."""
 
     def __init__(
-        self, settings: Settings, camera: Camera | None = None, http: httpx.Client | None = None
+        self,
+        settings: Settings,
+        camera: Camera | None = None,
+        http: httpx.Client | None = None,
+        light: PhotoLight | None = None,
     ) -> None:
         self.settings = settings
         self.files = PhotoFiles(settings.photos_dir)
         self.files.ensure_root()
         self.db = Database(settings.db_path)
         self.camera = camera or make_camera(settings)
+        self.light = light or PhotoLight(
+            settings.flash_gpio, settings.data_dir / "flash-off", settings.flash_max_on_s
+        )
         self.pump = FramePump(self.camera, settings.preview_quality, settings.camera_reopen_s)
         self.framer = Framer(settings.frame_path, settings.frame_version)
         self.connectivity = Connectivity(settings.offline_after_s)
@@ -92,6 +100,7 @@ class Station:
             self.files,
             on_queued=self.uploader.wake,
             camera_ok=self.camera_ok,
+            light=self.light,
         )
         self.relay = CommandRelay(self.db, self.cloud, settings.command_timeout_s)
         self.retention = Retention(
@@ -166,6 +175,7 @@ class Station:
         if self._background:
             self.uploader.stop()
             self.sync.stop()
+        self.light.close()
         self.pump.stop()
         self.db.close()
 
@@ -198,6 +208,10 @@ class StartBody(BaseModel):
     minorInPhoto: bool = False
     #: Sent only after the docent confirmed deleting the current guest's photo.
     discardCurrent: bool = False
+
+
+class FlashBody(BaseModel):
+    on: bool
 
 
 class EmailBody(BaseModel):
@@ -308,6 +322,11 @@ def create_app(
         st.flow.shoot(session_id)
         return st.flow.snapshot()
 
+    @app.post("/api/flash")
+    def flash(body: FlashBody) -> dict[str, Any]:
+        st.flow.set_flash(body.on)
+        return st.flow.snapshot()
+
     @app.post("/api/sessions/{session_id}/retake")
     def retake(session_id: str) -> dict[str, Any]:
         st.flow.retake(session_id)
@@ -390,7 +409,11 @@ def create_app(
     # --- Camera settings (the Status tab's lock and unlock) ------------------------------------
 
     def camera_settings() -> dict[str, Any]:
-        return {"locked": st.camera.calibrated, "open": st.pump.camera_open}
+        return {
+            "locked": st.camera.calibrated,
+            "open": st.pump.camera_open,
+            "flash": st.light.enabled,
+        }
 
     @app.get("/api/camera")
     def camera_get() -> dict[str, Any]:
@@ -404,11 +427,16 @@ def create_app(
             raise FlowError("The camera isn't running, so its settings can't be changed.", 409)
         try:
             if action == "lock":
+                # With Flash on, photos are taken under the photo light, so measure under it.
+                if st.light.on():
+                    time.sleep(settings.flash_settle_s)
                 st.camera.lock_settings()
             else:
                 st.camera.unlock_settings()
         except (RuntimeError, KeyError, OSError) as exc:
             raise FlowError(f"Couldn't {action} the camera settings: {exc}", 409) from exc
+        finally:
+            st.light.off()
         return camera_settings()
 
     # --- Live preview --------------------------------------------------------------------------
@@ -457,6 +485,7 @@ def create_app(
                 "error": st.pump.camera_error,
                 "viewers": st.pump.viewers,
             },
+            "light": st.light.info(),
             "cloud": {
                 "online": st.connectivity.online(),
                 "tokenRejected": st.connectivity.token_rejected(),

@@ -14,6 +14,7 @@ from photo_station.app import Station, create_app
 from photo_station.camera import FakeCamera
 from photo_station.config import Settings
 from photo_station.fake_cloud import SCHEMA_DIR, FakeCloud, create_fake_cloud_app
+from photo_station.light import PhotoLight
 
 SHARED = SCHEMA_DIR.parents[1]
 FIXTURES_DIR = SHARED / "fixtures" / "device-api"
@@ -62,6 +63,7 @@ def settings(tmp_path: Path) -> Settings:
         cloud_base_url="http://testserver",
         device_token="test-token",
         countdown_step_s=0.01,
+        flash_settle_s=0.0,
         dev_mode=True,
         lan_checks="Nowhere=http://127.0.0.1:9/",
         lan_check_timeout_s=0.5,
@@ -87,9 +89,32 @@ def camera() -> FakeCamera:
     return FakeCamera(still_size=(2304, 1296), lores_size=(384, 216), rotation=90, fps=50)
 
 
+class FakePin:
+    """Stands in for the GPIO pin: records every switch of the photo light."""
+
+    def __init__(self) -> None:
+        self.events: list[str] = []
+
+    def on(self) -> None:
+        self.events.append("on")
+
+    def off(self) -> None:
+        self.events.append("off")
+
+    def close(self) -> None:
+        self.events.append("close")
+
+
 @pytest.fixture
-def station(settings: Settings, camera: FakeCamera, http: FlakyClient) -> Station:
-    return Station(settings, camera=camera, http=http)
+def pin() -> FakePin:
+    return FakePin()
+
+
+@pytest.fixture
+def station(settings: Settings, camera: FakeCamera, http: FlakyClient, pin: FakePin) -> Station:
+    settings.data_dir.mkdir(parents=True, exist_ok=True)
+    light = PhotoLight(0, settings.data_dir / "flash-off", settings.flash_max_on_s, device=pin)
+    return Station(settings, camera=camera, http=http, light=light)
 
 
 @pytest.fixture

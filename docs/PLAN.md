@@ -298,7 +298,7 @@ The firmware animates the run from its own clock. The Pi records the launch time
 **Capture.**
 
 - Run one camera configuration from boot and never switch modes: full 12 MP at 10 fps, plus a small preview stream. A capture then takes about 100 ms, with no focus or exposure settling.
-- Focus, exposure (10 ms, to avoid banding under Australia's 50 Hz lighting), gain and white balance are locked from a calibration script run at bump-in.
+- Focus, exposure (10 ms, to avoid banding under Australia's 50 Hz lighting), gain and white balance are locked at bump-in, from the iPad's Status tab, with the photo light on. The photo light is a 12V LED switched from GPIO 20 for about a second around each photo: see [HARDWARE.md](HARDWARE.md#the-photo-light-the-flash).
 - No HDR.
 - If the camera is mounted in portrait, rotate in software.
 

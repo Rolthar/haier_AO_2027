@@ -590,8 +590,8 @@
     "semantic_hash": ""
   },
   "photo/src/photo_station/app.py": {
-    "mtime": 1796328162.776229,
-    "ast_hash": "1185565e4722e72d41cfc334b41e41a5",
+    "mtime": 1796607163.2476766,
+    "ast_hash": "7784f2065d34a55963a082796bee02a3",
     "semantic_hash": ""
   },
   "photo/src/photo_station/backoff.py": {
@@ -615,18 +615,18 @@
     "semantic_hash": ""
   },
   "photo/src/photo_station/camera/base.py": {
-    "mtime": 1796328070.7794461,
-    "ast_hash": "70b341de1d1ed8378eb5f539ffa9b533",
+    "mtime": 1796607152.7409801,
+    "ast_hash": "d2c32556feb5c63862b70e685836ee32",
     "semantic_hash": ""
   },
   "photo/src/photo_station/camera/fake.py": {
-    "mtime": 1796328070.7804463,
-    "ast_hash": "37e4a214f7e2f52ac67a6665618e5b34",
+    "mtime": 1796607152.7419808,
+    "ast_hash": "b66ee43c721d88f77a124df28a50c56a",
     "semantic_hash": ""
   },
   "photo/src/photo_station/camera/picam.py": {
-    "mtime": 1796328070.7814474,
-    "ast_hash": "7ca5a537f735735f649f2db012a182bf",
+    "mtime": 1796607152.74298,
+    "ast_hash": "491cc88ec72b34977f00fd12f3113153",
     "semantic_hash": ""
   },
   "photo/src/photo_station/cloud.py": {
@@ -805,13 +805,13 @@
     "semantic_hash": ""
   },
   "photo/web/src/StatusTab.tsx": {
-    "mtime": 1796603556.497931,
-    "ast_hash": "dd2ce999be89bf56c4d1cee8536b55e5",
+    "mtime": 1796607152.7439792,
+    "ast_hash": "a08ebfc02227d31d0d85047ef8351a65",
     "semantic_hash": ""
   },
   "photo/web/src/api.ts": {
-    "mtime": 1796328162.7923477,
-    "ast_hash": "3a42e4a2cf6fb5584427b3ff368bd340",
+    "mtime": 1796607152.74298,
+    "ast_hash": "154711cb369431d802c43560f0e39e31",
     "semantic_hash": ""
   },
   "photo/web/src/beep.ts": {
@@ -1925,8 +1925,8 @@
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1796605481.9916537,
-    "ast_hash": "2ff8f5cc3ad57bd74ec443b95f0743ab",
+    "mtime": 1796608862.8001244,
+    "ast_hash": "92c216f951d14a60b1c8d028e399da57",
     "semantic_hash": ""
   },
   "cloud/README.md": {
@@ -1995,8 +1995,8 @@
     "semantic_hash": ""
   },
   "photo/README.md": {
-    "mtime": 1796605481.9916537,
-    "ast_hash": "3c6a4b220ca7284063bd321edd77a42c",
+    "mtime": 1796608862.799119,
+    "ast_hash": "0bd0e2ef5725ecb0e524c7a04d292e31",
     "semantic_hash": ""
   },
   "photo/web/index.html": {
@@ -2525,8 +2525,8 @@
     "semantic_hash": ""
   },
   "docs/PHOTO_PI_SETUP.md": {
-    "mtime": 1796604552.015203,
-    "ast_hash": "f26e2e7720deac2dfd538d04f1510e01",
+    "mtime": 1796608862.799119,
+    "ast_hash": "6f899e10414542b48ec8f216db3fd055",
     "semantic_hash": ""
   },
   "playcanvas/README.md": {
@@ -3657,6 +3657,11 @@
   "photo/tests/test_no_device_token.py": {
     "mtime": 1796604328.790616,
     "ast_hash": "6632ac82aaa75f915e29851135a0f6dc",
+    "semantic_hash": ""
+  },
+  "photo/tests/test_camera_lock.py": {
+    "mtime": 1796607152.7449799,
+    "ast_hash": "c430c22370565d8c130125c97993cc9e",
     "semantic_hash": ""
   }
 }

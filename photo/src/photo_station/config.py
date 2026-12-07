@@ -59,6 +59,16 @@ class Settings(BaseSettings):
     original_quality: int = 92
     preview_quality: int = 70
 
+    # Photo light ("flash"): GPIO pin (BCM numbering) of the MOSFET switch, high = on.
+    flash_gpio: int = 20
+    #: The light comes on this long before the photo, so the frame is fully lit. Rounded up to
+    #: a whole countdown step.
+    flash_lead_s: float = 1.0
+    #: Locking the camera settings: how long the light is on before they are measured.
+    flash_settle_s: float = 3.0
+    #: The light switches itself off after this, whatever the capture is doing.
+    flash_max_on_s: float = 6.0
+
     # Shoot flow
     countdown_from: int = 3
     countdown_step_s: float = 1.0

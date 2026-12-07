@@ -91,6 +91,15 @@ export function PhotoFlow({ state, config }: { state: BoothState; config: Config
           <div className="flow-side">
             {session.error && <p className="error banner-error">{session.error}</p>}
             {errorBox}
+            <button
+              type="button"
+              className={`flash-toggle${state.flash ? " flash-toggle--on" : ""}`}
+              aria-pressed={state.flash}
+              disabled={busy}
+              onClick={() => run(() => api.setFlash(!state.flash))}
+            >
+              Flash {state.flash ? "on" : "off"}
+            </button>
             <div className="actions flow-actions">
               <button
                 type="button"

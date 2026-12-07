@@ -284,3 +284,15 @@
     filter: brightness(0.45);
   }
 }
+
+/* The docent's Flash toggle on the "Take photo" screen. */
+.flash-toggle {
+  align-self: center;
+  border-radius: 999px;
+  color: var(--hpl-muted);
+}
+
+.flash-toggle--on {
+  border-color: var(--hpl-gold);
+  color: var(--hpl-gold);
+}

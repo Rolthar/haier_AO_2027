@@ -30,6 +30,7 @@ from .db import Database, NewPhoto
 from .email_address import EmailOk, parse_email
 from .ids import new_link_token, new_uuid
 from .imaging import EncodedPhoto, Framer, encode_jpeg
+from .light import PhotoLight
 from .models import iso, utcnow
 from .signals import Signal
 from .storage import PhotoFiles
@@ -79,6 +80,7 @@ class ShootFlow:
         files: PhotoFiles,
         on_queued: Callable[[], None] | None = None,
         camera_ok: Callable[[], bool] | None = None,
+        light: PhotoLight | None = None,
     ) -> None:
         self.settings = settings
         self.camera = camera
@@ -87,6 +89,7 @@ class ShootFlow:
         self.files = files
         self.on_queued = on_queued or (lambda: None)
         self.camera_ok = camera_ok or (lambda: True)
+        self.light = light
         self.events = Signal()
         self._lock = threading.RLock()
         #: Guards photo files against a concurrent discard. Never held while taking `_lock`.
@@ -124,6 +127,7 @@ class ShootFlow:
                 "paused": self.paused,
                 "pausedMessage": self.paused_message,
                 "reloadSeq": self.reload_seq,
+                "flash": self.light.enabled if self.light else False,
                 "session": session,
             }
 
@@ -146,6 +150,13 @@ class ShootFlow:
         with self._lock:
             self.paused = paused
             self.paused_message = message if paused else None
+            self.events.bump()
+
+    def set_flash(self, on: bool) -> None:
+        """The docent's Flash toggle. It applies from the next photo."""
+        if self.light is not None:
+            self.light.set_enabled(on)
+        with self._lock:
             self.events.bump()
 
     def request_reload(self) -> None:
@@ -187,6 +198,14 @@ class ShootFlow:
         threading.Thread(target=self._countdown, args=(s,), name="countdown", daemon=True).start()
 
     def _countdown(self, s: Session) -> None:
+        try:
+            self._countdown_and_capture(s)
+        finally:
+            # Whatever happened (photo taken, capture failed, guest cancelled): light off.
+            if self.light is not None:
+                self.light.off()
+
+    def _countdown_and_capture(self, s: Session) -> None:
         """Runs on the Pi's monotonic clock, so Wi-Fi jitter can't move the shot."""
         step = self.settings.countdown_step_s
         start = time.monotonic()
@@ -196,6 +215,10 @@ class ShootFlow:
                     return
                 s.count = count
                 self._changed()
+            # ponytail: the light comes on at a countdown tick, so the lead is rounded up to a
+            # whole step. Use a timer if a finer lead is ever needed.
+            if self.light is not None and count * step <= self.settings.flash_lead_s + 1e-9:
+                self.light.on()
             delay = start + (i + 1) * step - time.monotonic()
             if delay > 0:
                 time.sleep(delay)

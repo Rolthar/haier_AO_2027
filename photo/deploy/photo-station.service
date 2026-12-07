@@ -24,7 +24,8 @@ TimeoutStopSec=10
 
 User=photo
 Group=photo
-SupplementaryGroups=video
+# gpio: the photo light switch on GPIO 20.
+SupplementaryGroups=video gpio
 WorkingDirectory=/opt/haier/photo
 # The real camera, always: CAMERA=auto would quietly fall back to the fake camera if Picamera2
 # failed to import. (A value in the EnvironmentFile overrides this.)

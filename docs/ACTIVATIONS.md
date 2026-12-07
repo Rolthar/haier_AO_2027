@@ -212,7 +212,7 @@ sequenceDiagram
 - **A link can be withdrawn; an attachment could not.** The email carries only the link, so Delete my photo and Not your photo? remove the only copy, and Fix email kills a link sent to a mistyped address. Until then that link works for whoever received it, which is why the address is read back before the photo is sent.
 - Resend has no Australian region, so guest email addresses and photos pass through an overseas processor. Haier's privacy policy must say so.
 - The Pi deletes the photo and the address 24 hours after the cloud confirms it has them. The cloud keeps the photo, the address and the download link until the proposed date of 28 February 2027 (see [PLAN.md](PLAN.md#age-consent-and-data-policy)).
-- Photo quality depends on Taboo's photo lighting on the chair. A Pi camera does not do the automatic clean-up a phone does.
+- The Pi switches on its own photo light for about a second around each photo, and the ambassador can turn that off on the iPad. Photo quality still depends on Taboo's lighting on the chair as well. A Pi camera does not do the automatic clean-up a phone does.
 - The wide or standard camera lens is chosen on site, by the distance from the bracket to the chair.
 
 ## 4. iPad tennis game

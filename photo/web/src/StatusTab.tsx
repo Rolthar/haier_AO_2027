@@ -94,7 +94,7 @@ function CameraLock() {
       <p className="note small">
         {camera.locked
           ? "Every photo uses the same focus, brightness and colour. Unlock if the lighting or the camera position changes, then lock again."
-          : "The camera adjusts itself for every photo. With someone in the chair under the booth lights, wait a few seconds, then lock."}
+          : "The camera adjusts itself for every photo. With someone in the chair under the booth lights, wait a few seconds, then lock. If Flash is on, the photo light comes on for a few seconds while the camera measures."}
       </p>
       {error && <p className="error small">{error}</p>}
       <button type="button" disabled={busy || !camera.open} onClick={toggle}>

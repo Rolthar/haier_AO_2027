@@ -16,6 +16,8 @@ export interface BoothState {
   paused: boolean;
   pausedMessage: string | null;
   reloadSeq: number;
+  /** The docent's Flash toggle: whether the photo light fires for the next photo. */
+  flash: boolean;
   session: Session | null;
 }
 
@@ -124,6 +126,7 @@ export const api = {
       consent,
     }),
   recent: () => call<Recent>("GET", "/api/photos/recent"),
+  setFlash: (on: boolean) => call<BoothState>("POST", "/api/flash", { on }),
   camera: () => call<CameraSettings>("GET", "/api/camera"),
   setCameraLock: (lock: boolean) =>
     call<CameraSettings>("POST", `/api/camera/${lock ? "lock" : "unlock"}`),

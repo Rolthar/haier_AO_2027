@@ -590,8 +590,8 @@
     "semantic_hash": ""
   },
   "photo/src/photo_station/app.py": {
-    "mtime": 1796607163.2476766,
-    "ast_hash": "7784f2065d34a55963a082796bee02a3",
+    "mtime": 1796618919.2439995,
+    "ast_hash": "88567fba297b850851419e75caaae6df",
     "semantic_hash": ""
   },
   "photo/src/photo_station/backoff.py": {
@@ -645,8 +645,8 @@
     "semantic_hash": ""
   },
   "photo/src/photo_station/config.py": {
-    "mtime": 1796328162.7782288,
-    "ast_hash": "6c3aaae9f926f95d975c60a7c7dcbd2c",
+    "mtime": 1796618891.715259,
+    "ast_hash": "9a8f9f8803d1a60d0323e838627b9f03",
     "semantic_hash": ""
   },
   "photo/src/photo_station/db.py": {
@@ -690,8 +690,8 @@
     "semantic_hash": ""
   },
   "photo/src/photo_station/shoot.py": {
-    "mtime": 1796605169.1974547,
-    "ast_hash": "15f18bb2e19d4d33a1b270b40a9d5b5c",
+    "mtime": 1796618919.1665957,
+    "ast_hash": "4ae78c1fda10648d5f8c73a438cd6d89",
     "semantic_hash": ""
   },
   "photo/src/photo_station/signals.py": {
@@ -725,8 +725,8 @@
     "semantic_hash": ""
   },
   "photo/tests/conftest.py": {
-    "mtime": 1796328162.7843125,
-    "ast_hash": "923250d0efc3ee58c6982c676d374211",
+    "mtime": 1796618998.510148,
+    "ast_hash": "6ad913f1b498d140fb2e378e3c4286b7",
     "semantic_hash": ""
   },
   "photo/tests/test_api.py": {
@@ -800,18 +800,18 @@
     "semantic_hash": ""
   },
   "photo/web/src/PhotoFlow.tsx": {
-    "mtime": 1796603599.7812328,
-    "ast_hash": "1c484b008400d7c8c70e39c28696c557",
+    "mtime": 1796618919.2746227,
+    "ast_hash": "66ef51e50b5c471d546b7411b95241a0",
     "semantic_hash": ""
   },
   "photo/web/src/StatusTab.tsx": {
-    "mtime": 1796607152.7439792,
-    "ast_hash": "a08ebfc02227d31d0d85047ef8351a65",
+    "mtime": 1796618927.3600798,
+    "ast_hash": "2a07d0201e6d76af01e265bce7166537",
     "semantic_hash": ""
   },
   "photo/web/src/api.ts": {
-    "mtime": 1796607152.74298,
-    "ast_hash": "154711cb369431d802c43560f0e39e31",
+    "mtime": 1796618919.2746227,
+    "ast_hash": "2633b437c26458849c5fbad223b82243",
     "semantic_hash": ""
   },
   "photo/web/src/beep.ts": {
@@ -1925,8 +1925,8 @@
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1796608862.8001244,
-    "ast_hash": "92c216f951d14a60b1c8d028e399da57",
+    "mtime": 1796619142.1291635,
+    "ast_hash": "0441d7e78eba5d3d235d57cfec479cfd",
     "semantic_hash": ""
   },
   "cloud/README.md": {
@@ -1935,18 +1935,18 @@
     "semantic_hash": ""
   },
   "docs/ACTIVATIONS.md": {
-    "mtime": 1796605481.9830594,
-    "ast_hash": "78e539c55a97ab2a7ea34443acf4849d",
+    "mtime": 1796619142.1301637,
+    "ast_hash": "c447d1c0dc295982bc0ef440d3b29b05",
     "semantic_hash": ""
   },
   "docs/HARDWARE.md": {
-    "mtime": 1796604219.5713158,
-    "ast_hash": "bb89facbbb04135c942af5e732629a0b",
+    "mtime": 1796619120.7349906,
+    "ast_hash": "ac455705e66e33aa0d27010ca33b6295",
     "semantic_hash": ""
   },
   "docs/PLAN.md": {
-    "mtime": 1796605481.9830594,
-    "ast_hash": "956813265560a0722d826697bfcf0e1c",
+    "mtime": 1796619142.1311662,
+    "ast_hash": "ba562627a9f22d938adc27c49c774861",
     "semantic_hash": ""
   },
   "docs/planning/panel/A-reliability.md": {
@@ -1995,8 +1995,8 @@
     "semantic_hash": ""
   },
   "photo/README.md": {
-    "mtime": 1796608862.799119,
-    "ast_hash": "0bd0e2ef5725ecb0e524c7a04d292e31",
+    "mtime": 1796619136.3378851,
+    "ast_hash": "00c0256906b10984ad0893e07ddbb689",
     "semantic_hash": ""
   },
   "photo/web/index.html": {
@@ -2525,8 +2525,8 @@
     "semantic_hash": ""
   },
   "docs/PHOTO_PI_SETUP.md": {
-    "mtime": 1796608862.799119,
-    "ast_hash": "6f899e10414542b48ec8f216db3fd055",
+    "mtime": 1796619136.3388858,
+    "ast_hash": "15b1c40060e1d0c05a0504401c183b87",
     "semantic_hash": ""
   },
   "playcanvas/README.md": {
@@ -3660,8 +3660,18 @@
     "semantic_hash": ""
   },
   "photo/tests/test_camera_lock.py": {
-    "mtime": 1796607152.7449799,
-    "ast_hash": "c430c22370565d8c130125c97993cc9e",
+    "mtime": 1796618919.2625973,
+    "ast_hash": "6790d31ed2324be2ef52b3761e7a93a8",
+    "semantic_hash": ""
+  },
+  "photo/src/photo_station/light.py": {
+    "mtime": 1796619050.6831245,
+    "ast_hash": "89c799cef8453b59b8c7428741720952",
+    "semantic_hash": ""
+  },
+  "photo/tests/test_light.py": {
+    "mtime": 1796618951.746374,
+    "ast_hash": "4c9819678c8f6e58cd31b7160036b860",
     "semantic_hash": ""
   }
 }

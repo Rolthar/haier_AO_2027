@@ -12,7 +12,8 @@ This takes a new Raspberry Pi 5 from a blank SD card to the point where a laptop
 | Address | `192.168.1.216`, fixed, on the home test Wi-Fi. The booth will use `photo.lab` (section 9) |
 | Pages | iPad page `http://<address>:8080/`, booth status `http://<address>:8080/status` |
 | Done | Station installed, starts at power-on (reboot tested), real camera live, connected to the cloud with a device token (first photo uploaded) |
-| Not done | Locking the camera under the booth lights (Status tab > Focus and brightness > Lock, at bump-in), the Wide lens has not been tried |
+| Photo light | Software done and the pin tested (GPIO 20 goes high for a photo and a Lock). The light itself is not wired yet: see [HARDWARE.md](HARDWARE.md#the-photo-light-the-flash) |
+| Not done | Wiring and bench-testing the photo light, locking the camera under the booth lights with the light on (Status tab > Focus and brightness > Lock, at bump-in), the Wide lens has not been tried |
 
 You need, once: a monitor with a micro-HDMI cable, a USB keyboard and mouse, and an ethernet cable to a router with internet. No SD card reader is needed.
 
@@ -198,5 +199,6 @@ It should print `active`, the same address as before, and `"ok":true` with `"fra
 - **The installer gave the 32-bit system.** It works, with the extra packages in section 7.
 - **Pillow compiled without a library stays that way.** uv caches the compiled build, so after adding a `-dev` package run `uv cache clean pillow` before `uv sync --locked --reinstall-package pillow`.
 - **The Python tests do not run on Windows.** Run them on the Pi: copy `photo/` and `shared/` (`json-schema`, `fixtures`, `vectors`, `scripts`) to `/opt/haier`, then `uv sync --locked` and `.venv/bin/pytest -q` in `/opt/haier/photo` as the `photo` user.
+- **The service file changed for the photo light.** It now adds the `gpio` group. After copying new code, also run `sudo cp deploy/photo-station.service /etc/systemd/system/ && sudo systemctl daemon-reload` before the restart. Without it, `/health` shows a `light` error and photos are taken without the light.
 - **Testing from a second device moves the first.** The Pi holds one photo session, shared by every open page.
 - **"5G offline" does not always mean no internet.** It is shown whenever the cloud does not accept the Pi, including when the device token is missing or wrong (section 8).
