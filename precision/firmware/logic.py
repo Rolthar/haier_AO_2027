@@ -4,8 +4,8 @@ Plasma 2350's MicroPython.
 
 Geometry matches precision/src/judge.ts: 288 LEDs at 144 per metre, LED 0 at the bottom (the
 strip's input end). A run starts at the top LED and moves down at the commanded speed. The target
-zone is drawn as `zone_leds(zone_mm)` LEDs from the bottom; the Pi's perfect hit is the centre of
-exactly those LEDs.
+zone is drawn as `zone_leds(zone_mm)` LEDs upward from the LED given by `ZONE` (0, the bottom,
+until the Pi sends one); the Pi's perfect hit is the centre of exactly those LEDs.
 
 Everything per frame is small-integer maths (under 2**30, so MicroPython never allocates): times
 are microsecond differences from the moment a mode began, taken with the board's wrapping tick
@@ -36,6 +36,17 @@ WHITE = (255, 255, 255)
 ZONE_COLOUR = (60, 0, 0)
 ATTRACT_COLOUR = (20, 80, 255)
 TAIL = ((120, 120, 120), (50, 50, 50), (15, 15, 15))
+# Attract patterns. `ATTRACT 1` plays PLAYLIST, each pattern for ATTRACT_CYCLE_US; `ATTRACT 2`
+# to `ATTRACT 9` hold one pattern. Attract frames are drawn at most every ATTRACT_FRAME_US: they
+# repaint the whole strip, and nothing is being timed while they run.
+PLAYLIST = (3, 4, 6, 5, 7, 8, 9)
+# Patterns that light every LED. Through the renderer they reach about 9 frames a second on the
+# board, so `Show.tick` paints them straight to the strip instead (`paint_full`). That skips the
+# current cap, so their brightness (FULL_LEVEL) is chosen to stay under it; a test checks this.
+FULL_PATTERNS = (4, 5, 8, 9)
+FULL_LEVEL = 150
+ATTRACT_CYCLE_US = 12000000
+ATTRACT_FRAME_US = 20000
 RESULT_FLASH_US = 1200000
 RESULT_BLINK_US = 200000
 
@@ -66,6 +77,12 @@ def parse_command(line):
     elif name == "RESULT" and len(values) == 1:
         if -1 <= values[0] <= 99999:
             return ("RESULT", values[0])
+    elif name == "COUNT" and len(values) == 2:
+        if 1 <= values[0] <= 60000 and 1 <= values[1] <= 60000:
+            return ("COUNT", values[0], values[1])
+    elif name == "ZONE" and len(values) == 1:
+        if 0 <= values[0] < NUM_LEDS:
+            return ("ZONE", values[0])
     elif name in ("IDLE", "HB", "STATS") and not values:
         return (name,)
     return None
@@ -206,10 +223,18 @@ class Show:
         self.since = 0
         self.last_hb = None
         self.zone_mm = 150
+        self.zone_start = 0
+        self.count_us = 0
+        self.beat_us = 1000000
         self.step_us = us_per_led(3000)
         self.pattern = 0
         self.result_ms = -1
         self.lit = {}
+        # Playlist steps already played before the last rebase, and when attract last drew.
+        self.attract_steps = 0
+        self.last_draw = None
+        # True while a full pattern is painted straight to the strip, past the renderer.
+        self.direct = False
 
     def command(self, cmd, now):
         """Applies a parsed command. Every valid command also counts as a heartbeat."""
@@ -217,7 +242,12 @@ class Show:
         name = cmd[0]
         if name in ("HB", "STATS"):
             return
+        if name == "ZONE":
+            # Moves the zone only: the mode and its clock carry on.
+            self.zone_start = cmd[1]
+            return
         self.since = now
+        self.last_draw = None
         if name == "LAUNCH":
             self.mode = "launch"
             self.step_us = us_per_led(cmd[1])
@@ -230,6 +260,10 @@ class Show:
             self.result_ms = cmd[1]
         elif name == "IDLE":
             self.mode = "idle"
+        elif name == "COUNT":
+            self.mode = "count"
+            self.count_us = cmd[1] * 1000
+            self.beat_us = cmd[2] * 1000
 
     def online(self, now):
         if self.last_hb is None:
@@ -247,10 +281,7 @@ class Show:
         mode = self.mode
         if mode == "blank":
             return {}
-        t = self.diff(now, self.since)
-        if t >= REBASE_US and mode != "launch":
-            self.since = now
-            t = 0
+        t = self._clock(now)
         if mode == "attract":
             return self._attract(t)
         lit = {}
@@ -260,8 +291,16 @@ class Show:
             if t < RESULT_FLASH_US and (t // RESULT_BLINK_US) % 2 == 1:
                 zone_colour = BLACK
         if zone_colour != BLACK:
-            for i in range(zone_leds(self.zone_mm)):
+            first = self.zone_start
+            for i in range(first, min(NUM_LEDS, first + zone_leds(self.zone_mm))):
                 lit[i] = zone_colour
+        if mode == "count":
+            # One flash at the start of each beat, counted back from the end of the countdown.
+            left = self.count_us - t
+            # As many LEDs as the zone, at the top where the light will start.
+            if left > 0 and (left - 1) % self.beat_us >= self.beat_us // 2:
+                for i in range(NUM_LEDS - zone_leds(self.zone_mm), NUM_LEDS):
+                    lit[i] = WHITE
         if mode == "launch":
             head = light_index(t, self.step_us)
             if head is not None:
@@ -272,15 +311,40 @@ class Show:
                         lit[j] = TAIL[k]
         return lit
 
+    def _clock(self, now):
+        """Microseconds since the mode began. Long-running modes start again every REBASE_US."""
+        t = self.diff(now, self.since)
+        if t >= REBASE_US and self.mode != "launch":
+            self.since = now
+            self.attract_steps += REBASE_US // ATTRACT_CYCLE_US
+            t = 0
+        return t
+
+    def _attract_pattern(self, t):
+        if self.pattern != 1:
+            return self.pattern
+        return PLAYLIST[(self.attract_steps + t // ATTRACT_CYCLE_US) % len(PLAYLIST)]
+
     def _attract(self, t):
-        if self.pattern == 2:
+        pattern = self._attract_pattern(t)
+        if pattern in FULL_PATTERNS:
+            lit = {}
+
+            def collect(i, r, g, b):
+                lit[i] = (r, g, b)
+
+            paint_full(pattern, t, collect)
+            return lit
+        if pattern >= 4:
+            return attract_frame(pattern, t)
+        if pattern == 2:
             # The zone breathes.
             phase = (t // 10000) % 200
             level = phase if phase < 100 else 200 - phase
             colour = (level * ATTRACT_COLOUR[0] // 100, level * ATTRACT_COLOUR[1] // 100,
                       level * ATTRACT_COLOUR[2] // 100)
             return {i: colour for i in range(zone_leds(self.zone_mm))}
-        # Pattern 1 (and any other): a comet bouncing along the strip.
+        # Pattern 3: a comet bouncing along the strip.
         step = (t // 8000) % (2 * NUM_LEDS)
         head = step if step < NUM_LEDS else 2 * NUM_LEDS - 1 - step
         direction = 1 if step < NUM_LEDS else -1
@@ -293,8 +357,33 @@ class Show:
                           ATTRACT_COLOUR[2] * f // 12)
         return lit
 
-    def tick(self, now):
-        """Updates the renderer for this moment. Returns the pixel writes for the strip."""
+    def tick(self, now, put=None):
+        """Updates the renderer for this moment. Returns the pixel writes for the strip.
+
+        `put(i, r, g, b)` writes one LED at once. With it, the patterns that light every LED are
+        painted straight to the strip and nothing is returned for them."""
+        if self.mode == "attract":
+            if self.last_draw is not None and 0 <= self.diff(now, self.last_draw) < ATTRACT_FRAME_US:
+                return []
+            self.last_draw = now
+            if put is not None and self.online(now):
+                t = self._clock(now)
+                pattern = self._attract_pattern(t)
+                if pattern in FULL_PATTERNS:
+                    if self.lit:
+                        # Blank what the renderer drew, so its record of the strip stays all dark.
+                        for i in self.lit:
+                            self.r.set(i, BLACK)
+                        self.lit = {}
+                        self.r.flush()
+                    paint_full(pattern, t, put)
+                    self.direct = True
+                    return []
+        if self.direct:
+            self.direct = False
+            if put is not None:
+                for i in range(NUM_LEDS):
+                    put(i, 0, 0, 0)
         lit = self.frame(now)
         for i in self.lit:
             if i not in lit:
@@ -303,6 +392,129 @@ class Show:
             self.r.set(i, colour)
         self.lit = lit
         return self.r.flush()
+
+
+# ---------------------------------------------------------------------------------------------
+# Attract patterns 4 to 9. Integer maths only; `t` is microseconds since the pattern began.
+
+
+def wheel(h):
+    """A colour from the rainbow: h runs 0..767 around it (red, green, blue, back to red)."""
+    h %= 768
+    if h < 256:
+        return (255 - h, h, 0)
+    if h < 512:
+        return (0, 511 - h, h - 256)
+    return (h - 512, 0, 767 - h)
+
+
+def dim(rgb, level):
+    """rgb at level/255."""
+    return (rgb[0] * level // 255, rgb[1] * level // 255, rgb[2] * level // 255)
+
+
+def tri(x, period):
+    """A triangle wave: 0 up to 255 and back down over `period`."""
+    x %= period
+    half = period // 2
+    return x * 255 // half if x < half else (period - x) * 255 // half
+
+
+def _wheel_table():
+    table = bytearray(768 * 3)
+    for h in range(768):
+        r, g, b = dim(wheel(h), FULL_LEVEL)
+        table[h * 3] = r
+        table[h * 3 + 1] = g
+        table[h * 3 + 2] = b
+    return table
+
+
+# The rainbow at FULL_LEVEL as r, g, b bytes, and a soft wave (a squared triangle, 0..255).
+WHEEL = _wheel_table()
+WAVE = bytes([tri(x, 240) * tri(x, 240) // 255 for x in range(240)])
+
+
+def paint_full(pattern, t, put):
+    """Paints one frame of a full pattern (4, 5, 8 or 9) with `put(i, r, g, b)`, every LED.
+    No tuples and no function calls per LED except `put`: this is the board's hot loop."""
+    ms = t // 1000
+    w = WHEEL
+    n = NUM_LEDS
+    if pattern == 4:
+        # Rainbow river: the whole rainbow flowing down the strip.
+        shift = ms // 5
+        for i in range(n):
+            h = (i * 4 + shift) % 768 * 3
+            put(i, w[h], w[h + 1], w[h + 2])
+    elif pattern == 5:
+        # Two-colour gradient that slides along the strip while both colours drift round the wheel.
+        a = (ms // 40) % 768 * 3
+        b = (ms // 40 + 300) % 768 * 3
+        ar, ag, ab = w[a], w[a + 1], w[a + 2]
+        br, bg, bb = w[b], w[b + 1], w[b + 2]
+        shift = ms // 12
+        for i in range(n):
+            x = (i * 2 + shift) % 288
+            f = x if x < 144 else 288 - x
+            g = 144 - f
+            put(i, (ar * g + br * f) // 144, (ag * g + bg * f) // 144, (ab * g + bb * f) // 144)
+    elif pattern == 8:
+        # A gradient bar that fills the strip from the bottom, then drains away upward.
+        phase = (ms // 9) % (2 * n)
+        first = 0 if phase < n else phase - n
+        last = phase if phase < n else n
+        shift = ms // 20
+        for i in range(n):
+            if first <= i < last:
+                h = (i * 2 + shift) % 768 * 3
+                put(i, w[h], w[h + 1], w[h + 2])
+            elif i == last:
+                put(i, 255, 255, 255)
+            else:
+                put(i, 0, 0, 0)
+    else:
+        # Pattern 9: waves of one colour rolling up the strip, the colour slowly changing.
+        c = (ms // 25) % 768 * 3
+        cr, cg, cb = w[c], w[c + 1], w[c + 2]
+        wave = WAVE
+        shift = ms // 7
+        for i in range(n):
+            level = wave[(i * 5 - shift) % 240]
+            put(i, cr * level // 255, cg * level // 255, cb * level // 255)
+
+
+def attract_frame(pattern, t):
+    """The lit pixels of the sparse patterns (6 and 7) at time t, as {index: (r, g, b)}."""
+    ms = t // 1000
+    lit = {}
+    if pattern == 6:
+        # Two comets crossing, each with a long fading tail, changing colour as they go.
+        span = 2 * NUM_LEDS
+        for c in range(2):
+            step = (ms // 6 + c * NUM_LEDS) % span
+            head = step if step < NUM_LEDS else span - 1 - step
+            direction = 1 if step < NUM_LEDS else -1
+            colour = wheel(ms // 15 + c * 384)
+            for k in range(28):
+                j = head - direction * k
+                if 0 <= j < NUM_LEDS:
+                    tail = dim(colour, (28 - k) * (28 - k) * 255 // 784)
+                    old = lit.get(j)
+                    lit[j] = tail if old is None else (min(255, old[0] + tail[0]),
+                                                       min(255, old[1] + tail[1]),
+                                                       min(255, old[2] + tail[2]))
+    else:
+        # Pattern 7, sparkle: a dim drifting gradient with bright twinkles fading in and out.
+        shift = ms // 30
+        for i in range(0, NUM_LEDS, 4):
+            lit[i] = dim(wheel(i + shift), 18)
+        for k in range(40):
+            clock = ms + k * 211
+            slot = clock // 900
+            j = (k * 73 + slot * 151 + (k + 1) * slot * 29) % NUM_LEDS
+            lit[j] = dim(wheel(k * 61 + slot * 97), tri(clock % 900, 900))
+    return lit
 
 
 class LoopStats:

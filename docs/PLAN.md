@@ -245,7 +245,7 @@ The firmware animates the run from its own clock. The Pi records the launch time
 **Game.** Countdown on the TV, then a random 0.6 to 1.8 s pause, then launch, so players react to the strip, not the TV. The TV lags 20 to 100 ms, so it never shows the moving light.
 
 - Score is the error in ms from the target. Lower is better.
-- A press before launch is "Too early!", with one free retry.
+- Each player gets 3 tries and the best one is the score. A press before launch is "Too early!" and uses up that try.
 - No press means "Missed".
 - Settings (speed, zone size, pause range, calibration offset) are changed on the settings page.
 

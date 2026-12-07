@@ -37,7 +37,8 @@ afterEach(async () => {
   station = null;
 });
 
-async function start(overrides: Partial<PrecisionSettings> = {}) {
+/** One try per game unless a test asks for more, so the single-try tests stay short. */
+async function start(overrides: Partial<PrecisionSettings> = {}, tries = 1) {
   station = await createStation({
     station: "precision",
     defaultSettings: { ...settings, ...overrides },
@@ -55,6 +56,8 @@ async function start(overrides: Partial<PrecisionSettings> = {}) {
     serveUi: false,
     keyboard: false,
     pollMs: 50,
+    tries,
+    tryResultMs: 100,
     logger: log,
     config: { stationUrl, port: 0, host: "127.0.0.1" },
   });
@@ -140,36 +143,59 @@ describe("Precision game against the station server (mock hardware)", () => {
     expect(amb.invalid).toEqual([]);
   });
 
-  it("gives one retry after a too-early press, ignoring a double tap, then ends too early", async () => {
-    const { station, button, plasma, amb, tv, play } = await start({ countdownMs: 1500 });
+  it("plays three tries, moves the zone and flashes the countdown, and scores the best try", async () => {
+    const { station, button, plasma, amb, tv, play } = await start({}, 3);
     const sessionId = await play("Ava");
     await amb.next("station.snapshot", (m) => m.state === "playing");
-    await sleep(100);
 
+    // Try 1: a press during the countdown is too early and uses up the try.
+    await sleep(100);
     button.press(5);
     await sleep(20);
-    const retry = await tv();
-    expect(retry).toMatchObject({ phase: "countdown", retry: true });
+    expect(await tv()).toMatchObject({ phase: "result", attempt: 1, attempts: 3, tries: [null] });
     expect(plasma.sent).toContain("RESULT -1");
-    // IDLE waits for the red flash.
-    const idlesBefore = plasma.sent.filter((l) => l === "IDLE").length;
-
-    // A double tap inside the 1 s window is ignored.
-    await sleep(50);
+    // A second tap while the result shows is ignored.
     button.press(5);
-    await sleep(50);
-    expect((await tv()).phase).toBe("countdown");
     expect(station.store.getResult(sessionId)).toBeNull();
 
-    // After the window (and the delayed IDLE), a press before launch ends the game.
-    await sleep(1150);
-    expect(plasma.sent.filter((l) => l === "IDLE").length).toBeGreaterThan(idlesBefore);
+    // Tries 2 and 3: press about when the light reaches the zone.
+    for (const attempt of [2, 3]) {
+      await nextLine(plasma, "LAUNCH");
+      expect((await tv()).attempt).toBe(attempt);
+      await sleep(40);
+      button.press(5);
+      await sleep(20);
+    }
+
+    const result = await amb.next("station.snapshot", (m) => m.lastResult?.sessionId === sessionId);
+    const shown = await tv();
+    expect(shown.tries).toHaveLength(3);
+    const scored = shown.tries.filter((t): t is number => t !== null);
+    expect(scored).toHaveLength(2);
+    expect(result.lastResult).toMatchObject({ outcome: "scored", score: Math.min(...scored) });
+
+    // Every try got its own zone place in the middle of the strip, and a countdown flash.
+    const zones = plasma.sent.filter((l) => l.startsWith("ZONE ")).map((l) => Number(l.slice(5)));
+    expect(zones).toHaveLength(3);
+    for (const z of zones) {
+      expect(z).toBeGreaterThanOrEqual(58);
+      expect(z).toBeLessThanOrEqual(208);
+    }
+    expect(plasma.sent.filter((l) => l.startsWith("COUNT "))).toHaveLength(3);
+    expect(plasma.sent.find((l) => l.startsWith("COUNT "))).toMatch(/^COUNT \d+ 100$/);
+  }, 10_000);
+
+  it("ends too early when the only try is pressed before launch", async () => {
+    const { station, button, amb, play } = await start({ countdownMs: 1500 });
+    const sessionId = await play("Bo");
+    await amb.next("station.snapshot", (m) => m.state === "playing");
+    await sleep(100);
     button.press(5);
     const result = await amb.next("station.snapshot", (m) => m.lastResult?.sessionId === sessionId);
     expect(result.lastResult).toMatchObject({ outcome: "too_early", score: null, rank: null });
     expect(station.store.getResult(sessionId)?.outcome).toBe("too_early");
     expect(result.leaderboard.today).toEqual([]);
-  }, 10_000);
+  });
 
   it("calls a game with no press missed", async () => {
     const { amb, play } = await start();
@@ -208,6 +234,9 @@ describe("Precision game against the station server (mock hardware)", () => {
     const { gameUrl } = await start();
     const health = (await (await fetch(`${gameUrl}/health`)).json()) as Record<string, unknown>;
     expect(health).toMatchObject({ ok: true, buttonConnected: true, plasmaConnected: true });
+    const key = await fetch(`${gameUrl}/key/down`, { method: "POST" });
+    expect(key.status).toBe(200);
+    expect((await fetch(`${gameUrl}/key/up`, { method: "POST" })).status).toBe(200);
     const res = await fetch(`${gameUrl}/mock/button/press`, { method: "POST" });
     expect(res.status).toBe(200);
     const panel = await fetch(`${gameUrl}/mock/plasma`);

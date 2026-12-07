@@ -840,8 +840,8 @@
     "semantic_hash": ""
   },
   "precision/display/Display.tsx": {
-    "mtime": 1796328070.810294,
-    "ast_hash": "885e241f095fd605d91a9b478389ba5b",
+    "mtime": 1796681791.0633445,
+    "ast_hash": "9977afec4c21813365a28ae8468bbc15",
     "semantic_hash": ""
   },
   "precision/display/main.tsx": {
@@ -850,23 +850,23 @@
     "semantic_hash": ""
   },
   "precision/firmware/logic.py": {
-    "mtime": 1796328070.8124344,
-    "ast_hash": "d5e282fe8fbd961ef3cd823edbb9d3cc",
+    "mtime": 1796682254.5509982,
+    "ast_hash": "756b7e7ec0e1100e5421bf0d8c412b88",
     "semantic_hash": ""
   },
   "precision/firmware/main.py": {
-    "mtime": 1796328070.813435,
-    "ast_hash": "0799718bf1e59ce91d303237051b1302",
+    "mtime": 1796682254.5509982,
+    "ast_hash": "b91e22b0ff83545cfb6f2f2c43e268be",
     "semantic_hash": ""
   },
   "precision/firmware/test_logic.py": {
-    "mtime": 1796328070.813435,
-    "ast_hash": "e77b3bd2c0dfe5aced8b3e2172f4b957",
+    "mtime": 1796682254.5519986,
+    "ast_hash": "de3ae0b6507c64775ba3df776a23945b",
     "semantic_hash": ""
   },
   "precision/ops/provision.sh": {
-    "mtime": 1796632863.838119,
-    "ast_hash": "08d39d7a1d06d4437fddeceacbd2bd87",
+    "mtime": 1796674249.6029994,
+    "ast_hash": "d6341d5f269a0f557c969a87d0972bcd",
     "semantic_hash": ""
   },
   "precision/package.json": {
@@ -875,13 +875,13 @@
     "semantic_hash": ""
   },
   "precision/src/app.ts": {
-    "mtime": 1796328070.8184352,
-    "ast_hash": "6a0f74d257f5c4d044a9701498dadab2",
+    "mtime": 1796681791.0623398,
+    "ast_hash": "d81c8b877f86ba32a356867ff077bfab",
     "semantic_hash": ""
   },
   "precision/src/button.ts": {
-    "mtime": 1796328070.8184352,
-    "ast_hash": "192a7f1b6c0aa484eb5ce74dec02b40b",
+    "mtime": 1796680272.1250217,
+    "ast_hash": "52f35e0578c790d770095e27f5d8bd68",
     "semantic_hash": ""
   },
   "precision/src/dev.ts": {
@@ -890,8 +890,8 @@
     "semantic_hash": ""
   },
   "precision/src/game.ts": {
-    "mtime": 1796328070.819436,
-    "ast_hash": "045e78a297603cd768f9f998685d1a3e",
+    "mtime": 1796681791.0617766,
+    "ast_hash": "2d7daebb5ad563a3360d57c5e0f4c991",
     "semantic_hash": ""
   },
   "precision/src/gpiomon.ts": {
@@ -900,13 +900,13 @@
     "semantic_hash": ""
   },
   "precision/src/index.ts": {
-    "mtime": 1796328070.8204353,
-    "ast_hash": "c682f38cfad496d32fcd7589858b9792",
+    "mtime": 1796681791.0623398,
+    "ast_hash": "6409e8d56cc18d321571161347ac3b1a",
     "semantic_hash": ""
   },
   "precision/src/judge.ts": {
-    "mtime": 1796328070.8204353,
-    "ast_hash": "43fe67a8423d8ff093be4437d9ed87c3",
+    "mtime": 1796681161.6276658,
+    "ast_hash": "1922aa2e8e74527d3c4ffee4fd3743af",
     "semantic_hash": ""
   },
   "precision/src/main.ts": {
@@ -915,13 +915,13 @@
     "semantic_hash": ""
   },
   "precision/src/plasma.ts": {
-    "mtime": 1796328070.821434,
-    "ast_hash": "94290a5b82ca335c1ce83db1401c3dad",
+    "mtime": 1796681791.0597703,
+    "ast_hash": "a2665e3ab469eb12d916c1fcad63dcd6",
     "semantic_hash": ""
   },
   "precision/test/game.test.ts": {
-    "mtime": 1796328162.7963858,
-    "ast_hash": "b3fbadc79d1a610ddbeb12c037b820ab",
+    "mtime": 1796681818.6532476,
+    "ast_hash": "db01649616fb8686aa6fe86277b3c6e1",
     "semantic_hash": ""
   },
   "precision/test/gpiomon.test.ts": {
@@ -930,8 +930,8 @@
     "semantic_hash": ""
   },
   "precision/test/judge.test.ts": {
-    "mtime": 1796328070.8234344,
-    "ast_hash": "08bbfba3d1afb01d4ae55a76d0351427",
+    "mtime": 1796681180.4823754,
+    "ast_hash": "b9eb748f38d83aae1a778ddda291bf47",
     "semantic_hash": ""
   },
   "precision/test/plasma.test.ts": {
@@ -1945,8 +1945,8 @@
     "semantic_hash": ""
   },
   "docs/PLAN.md": {
-    "mtime": 1796633063.2121642,
-    "ast_hash": "724722e43bed45a0ea7be3a2c5d5e13d",
+    "mtime": 1796681791.0633445,
+    "ast_hash": "904254167bedb8519436127043b4c7a7",
     "semantic_hash": ""
   },
   "docs/planning/panel/A-reliability.md": {
@@ -2015,13 +2015,13 @@
     "semantic_hash": ""
   },
   "precision/firmware/README.md": {
-    "mtime": 1796328070.8124344,
-    "ast_hash": "90529d378151c18bd3a70eb54dd7726c",
+    "mtime": 1796682125.8917258,
+    "ast_hash": "b4e7ba161410ccc775b0b9fd213c53c7",
     "semantic_hash": ""
   },
   "precision/mock/index.html": {
-    "mtime": 1796328070.8144348,
-    "ast_hash": "7cee479fd24b3a495362a90cf5edcc16",
+    "mtime": 1796681791.060778,
+    "ast_hash": "0ce5fda06310bce81ee9d49edb1923d7",
     "semantic_hash": ""
   },
   "precision/ops/README.md": {
@@ -3677,6 +3677,11 @@
   "precision/ops/install-release.sh": {
     "mtime": 1796632863.8050444,
     "ast_hash": "80869f2e313b7356e47cbb98271fd69a",
+    "semantic_hash": ""
+  },
+  "precision/ops/flash-plasma.sh": {
+    "mtime": 1796679894.3630157,
+    "ast_hash": "2fb5c9a644b96eaf90526f1744a8f2cc",
     "semantic_hash": ""
   }
 }

@@ -26,6 +26,25 @@ function useStageScale(): number {
   return scale;
 }
 
+/** The space bar on a keyboard plugged into the Pi presses the button (for testing without it). */
+function useSpaceBarButton(): void {
+  useEffect(() => {
+    const send = (path: string) => (e: KeyboardEvent) => {
+      if (e.code !== "Space" || e.repeat) return;
+      e.preventDefault();
+      void fetch(path, { method: "POST", keepalive: true }).catch(() => {});
+    };
+    const down = send("/key/down");
+    const up = send("/key/up");
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    return () => {
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+    };
+  }, []);
+}
+
 /** Polls `/state` on one interval. Reloads the page after a long outage, once. */
 function useGameState(): { state: TvState | null; online: boolean } {
   const [state, setState] = useState<TvState | null>(null);
@@ -78,12 +97,24 @@ function Attract({ state }: { state: TvState }) {
   );
 }
 
+/** "Try 2 of 3", and the best score so far. */
+function Tries({ state }: { state: TvState }) {
+  if (state.attempts <= 1) return null;
+  const scored = state.tries.filter((s): s is number => s !== null);
+  return (
+    <p className="tv-hint">
+      Try {state.attempt} of {state.attempts}
+      {scored.length > 0 ? `  ·  Best so far ${formatScore("precision", Math.min(...scored))}` : ""}
+    </p>
+  );
+}
+
 function Countdown({ state }: { state: TvState }) {
   const number = Math.ceil((state.countdownLeftMs ?? 0) / 1000);
   return (
     <div className="tv-center">
-      {state.retry ? <p className="tv-warning">Too early! One more go</p> : null}
       <p className="tv-name">{state.player}</p>
+      <Tries state={state} />
       <p className={number > 0 ? "tv-count" : "tv-count tv-count--watch"}>
         {number > 0 ? number : "Watch the light"}
       </p>
@@ -115,6 +146,15 @@ function Result({ state }: { state: TvState }) {
       <p className={`tv-score tv-score--${result.outcome}`}>{main}</p>
       {result.rank ? <p className="tv-rank">#{result.rank} today</p> : null}
       {scored ? <p className="tv-hint">off the perfect hit</p> : null}
+      {state.attempts > 1 ? (
+        <p className="tv-hint">
+          {state.tries.length < state.attempts
+            ? `Try ${state.tries.length} of ${state.attempts}`
+            : `Best of ${state.attempts}:  ${state.tries
+                .map((s) => (s === null ? "miss" : formatScore("precision", s)))
+                .join("  ·  ")}`}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -151,6 +191,7 @@ function Screen({ state }: { state: TvState }) {
 
 export function Display() {
   const { state, online } = useGameState();
+  useSpaceBarButton();
   const scale = useStageScale();
   return (
     <div className="tv-viewport">

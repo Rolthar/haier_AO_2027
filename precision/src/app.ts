@@ -10,7 +10,7 @@ import fastifyStatic from "@fastify/static";
 import { createLogger, systemdNotifier } from "@haier/station-server";
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from "fastify";
 import type { Logger } from "pino";
-import { type Button, GpiomonButton, MockButton } from "./button.ts";
+import { BaseButton, type Button, GpiomonButton, MockButton } from "./button.ts";
 import { PrecisionGame } from "./game.ts";
 import { MockPlasmaLink, type PlasmaLink, SerialPlasmaLink } from "./plasma.ts";
 
@@ -45,6 +45,8 @@ export interface PrecisionGameAppOptions {
   plasma?: PlasmaLink;
   random?: () => number;
   pollMs?: number;
+  tries?: number;
+  tryResultMs?: number;
   /** Serve the built TV page. Default true. */
   serveUi?: boolean;
   /** Read keys from the terminal in mock mode. Default: when stdin is a TTY. */
@@ -90,6 +92,8 @@ export async function createPrecisionGame(
     log: log.child({ component: "game" }),
     ...(options.random ? { random: options.random } : {}),
     ...(options.pollMs ? { pollMs: options.pollMs } : {}),
+    ...(options.tries ? { tries: options.tries } : {}),
+    ...(options.tryResultMs ? { tryResultMs: options.tryResultMs } : {}),
   });
   const systemd = systemdNotifier(log);
 
@@ -101,6 +105,15 @@ export async function createPrecisionGame(
     reply.header("cache-control", "no-store").send(game.state()),
   );
   app.get("/health", async () => ({ ok: true, ...game.health }));
+  // The space bar on the TV page presses the button too. The page is only served to this
+  // machine outside mock mode, so only a keyboard plugged into the Pi can do this.
+  if (button instanceof BaseButton) {
+    app.post("/key/down", async () => ({ ok: true, tsNs: String(button.down()) }));
+    app.post("/key/up", async () => {
+      button.up();
+      return { ok: true };
+    });
+  }
 
   if (options.mock && button instanceof MockButton) {
     mockRoutes(app, button, plasma instanceof MockPlasmaLink ? plasma : null);

@@ -2,9 +2,9 @@
  * Precision judging maths. All times are monotonic nanoseconds (`process.hrtime.bigint()`, the
  * same clock as `gpiomon --event-clock=monotonic`).
  *
- * The light starts at the top LED and runs down the strip at `speedMps`. The target zone is the
- * bottom `zoneMm` of the strip, drawn as whole LEDs, and a perfect hit is the light at the centre
- * of the drawn zone:
+ * The light starts at the top LED and runs down the strip at `speedMps`. The target zone is
+ * `zoneMm` long, drawn as whole LEDs upward from `zoneStartLed` (a new random place in the middle
+ * of the strip for every attempt), and a perfect hit is the light at the centre of the drawn zone:
  *
  *   target = launch + calibration offset + distance / speed
  *
@@ -49,8 +49,25 @@ export function zoneCentreMm(g: StripGeometry, zoneMm: number): number {
 }
 
 /** From the top LED to the centre of the drawn target zone. */
-export function targetDistanceMm(g: StripGeometry, zoneMm: number): number {
-  return runLengthMm(g) - zoneCentreMm(g, zoneMm);
+export function targetDistanceMm(g: StripGeometry, zoneMm: number, zoneStartLed = 0): number {
+  return runLengthMm(g) - zoneStartLed * pitchMm(g) - zoneCentreMm(g, zoneMm);
+}
+
+/** The zone stays out of this fraction of the strip at each end. */
+export const ZONE_MARGIN = 0.2;
+
+/**
+ * A random first LED for the zone, so that the whole zone lies in the middle of the strip
+ * (between `ZONE_MARGIN` and 1 - `ZONE_MARGIN` of its length).
+ */
+export function randomZoneStartLed(
+  g: StripGeometry,
+  zoneMm: number,
+  random: () => number = Math.random,
+): number {
+  const min = Math.ceil(g.leds * ZONE_MARGIN);
+  const max = Math.max(min, Math.floor(g.leds * (1 - ZONE_MARGIN)) - zoneLeds(g, zoneMm));
+  return Math.min(max, min + Math.floor(random() * (max - min + 1)));
 }
 
 /** mm divided by m/s gives ms. */
@@ -67,10 +84,11 @@ export function targetTimeNs(
   launchNs: bigint,
   settings: Pick<PrecisionSettings, "calibrationOffsetMs" | "speedMps" | "zoneMm">,
   g: StripGeometry = STRIP,
+  zoneStartLed = 0,
 ): bigint {
   const ms =
     settings.calibrationOffsetMs +
-    travelMs(targetDistanceMm(g, settings.zoneMm), settings.speedMps);
+    travelMs(targetDistanceMm(g, settings.zoneMm, zoneStartLed), settings.speedMps);
   return launchNs + msToNs(ms);
 }
 
@@ -99,9 +117,13 @@ export function judgePress(
   launchNs: bigint | null,
   settings: Pick<PrecisionSettings, "calibrationOffsetMs" | "speedMps" | "zoneMm">,
   g: StripGeometry = STRIP,
+  zoneStartLed = 0,
 ): Judgement {
   if (launchNs === null || pressNs < launchNs) return { outcome: "too_early" };
-  return { outcome: "scored", errorMs: errorMs(pressNs, targetTimeNs(launchNs, settings, g)) };
+  return {
+    outcome: "scored",
+    errorMs: errorMs(pressNs, targetTimeNs(launchNs, settings, g, zoneStartLed)),
+  };
 }
 
 /** The random pause between the countdown and launch, in whole ms. */

@@ -87,7 +87,9 @@ kanshi &
 systemctl --user import-environment WAYLAND_DISPLAY XDG_RUNTIME_DIR XDG_SESSION_TYPE
 systemctl --user restart precision-kiosk.service &
 EOF
-chown "${APP_USER}:${APP_USER}" "${home}/.config/labwc/autostart"
+# install -d leaves the parent folders it creates owned by root, and Chromium then cannot
+# create its profile under ~/.config.
+chown -R "${APP_USER}:${APP_USER}" "${home}/.config"
 loginctl enable-linger "${APP_USER}"
 # When re-provisioning, the user's systemd must reread the kiosk unit.
 uid="$(id -u "${APP_USER}")"

@@ -6,6 +6,7 @@ import {
   missDeadlineNs,
   pitchMm,
   randomPauseMs,
+  randomZoneStartLed,
   runLengthMm,
   STRIP,
   targetDistanceMm,
@@ -90,5 +91,19 @@ describe("random pause", () => {
     expect(randomPauseMs(s, () => 0.5)).toBe(1200);
     expect(randomPauseMs(s, () => 0.9999999)).toBe(1800);
     expect(randomPauseMs({ pauseMinMs: 700, pauseMaxMs: 700 })).toBe(700);
+  });
+});
+
+describe("random zone place", () => {
+  it("keeps the whole zone in the middle 60% of the strip", () => {
+    // 150 mm is 22 LEDs; the middle 60% of 288 LEDs is LED 58 up to LED 230.
+    expect(randomZoneStartLed(STRIP, 150, () => 0)).toBe(58);
+    expect(randomZoneStartLed(STRIP, 150, () => 0.9999999)).toBe(230 - 22);
+  });
+
+  it("moves the perfect hit earlier by the zone's height above the bottom", () => {
+    const moved = targetDistanceMm(STRIP, 150, 100);
+    expect(targetDistanceMm(STRIP, 150) - moved).toBeCloseTo(100 * pitchMm(STRIP), 6);
+    expect(targetTimeNs(0n, settings, STRIP, 100)).toBeLessThan(targetTimeNs(0n, settings));
   });
 });

@@ -18,9 +18,37 @@ export interface Button {
   stop(): void;
 }
 
-abstract class BaseButton implements Button {
+export abstract class BaseButton implements Button {
   abstract readonly connected: boolean | null;
   private readonly listeners: ((event: ButtonEvent) => void)[] = [];
+  private held = false;
+
+  /**
+   * A press that did not come from the GPIO pin: the space bar on the TV page, the mock panel or
+   * the terminal. Stamped with `process.hrtime`, the same monotonic clock gpiomon uses, but on
+   * arrival here, so it is later than the real press by the browser and HTTP delay.
+   */
+  down(): bigint {
+    const tsNs = process.hrtime.bigint();
+    if (!this.held) {
+      this.held = true;
+      this.emit({ type: "press", tsNs });
+    }
+    return tsNs;
+  }
+
+  up(): void {
+    if (!this.held) return;
+    this.held = false;
+    this.emit({ type: "release", tsNs: process.hrtime.bigint() });
+  }
+
+  /** A 100 ms tap. */
+  press(holdMs = 100): bigint {
+    const tsNs = this.down();
+    setTimeout(() => this.up(), holdMs);
+    return tsNs;
+  }
 
   onEvent(listener: (event: ButtonEvent) => void): void {
     this.listeners.push(listener);
@@ -127,32 +155,10 @@ export class GpiomonButton extends BaseButton {
   }
 }
 
-/** Development button. `press()` is a 100 ms tap; `down()` and `up()` allow a hold. */
+/** Development button: no pin, only `press()`, `down()` and `up()`. */
 export class MockButton extends BaseButton {
   readonly connected = true;
-  private held = false;
 
   start(): void {}
   stop(): void {}
-
-  down(): bigint {
-    const tsNs = process.hrtime.bigint();
-    if (!this.held) {
-      this.held = true;
-      this.emit({ type: "press", tsNs });
-    }
-    return tsNs;
-  }
-
-  up(): void {
-    if (!this.held) return;
-    this.held = false;
-    this.emit({ type: "release", tsNs: process.hrtime.bigint() });
-  }
-
-  press(holdMs = 100): bigint {
-    const tsNs = this.down();
-    setTimeout(() => this.up(), holdMs);
-    return tsNs;
-  }
 }

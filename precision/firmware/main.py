@@ -22,17 +22,20 @@ import machine
 import micropython
 import plasma
 import select
-from plasma import plasma2350
 
 from logic import MAX_BRIGHTNESS, NUM_LEDS, LineReader, LoopStats, Renderer, Show, parse_command
 
 BOOT_GRACE_MS = 3000
 WATCHDOG_MS = 2000
 STRIP_FPS = 240
+# The Plasma 2350's data and clock screw terminals. Pimoroni firmware 1.29 no longer ships
+# plasma.plasma2350 with these names. If the strip stays dark, swap the two numbers.
+PIN_DAT = 15
+PIN_CLK = 14
 
 
 def main():
-    strip = plasma.APA102(NUM_LEDS, 0, 0, plasma2350.DAT, plasma2350.CLK)
+    strip = plasma.APA102(NUM_LEDS, 0, 0, PIN_DAT, PIN_CLK)
     for i in range(NUM_LEDS):
         strip.set_rgb(i, 0, 0, 0)
     strip.set_brightness(MAX_BRIGHTNESS)
@@ -49,6 +52,7 @@ def main():
     stdin = sys.stdin.buffer
     poll = select.poll()
     poll.register(sys.stdin, select.POLLIN)
+    set_rgb = strip.set_rgb
     gc.collect()
 
     while True:
@@ -62,6 +66,9 @@ def main():
             line = reader.feed(data[0])
             if line is None:
                 continue
+            # Restart into the 3 s boot window, so a new program can be copied without unplugging.
+            if line.strip() == "RESET":
+                machine.reset()
             cmd = parse_command(line)
             if cmd is None:
                 continue
@@ -71,8 +78,8 @@ def main():
             elif cmd[0] == "STATS":
                 sys.stdout.write(stats.report() + "\n")
 
-        for i, r, g, b in show.tick(time.ticks_us()):
-            strip.set_rgb(i, r, g, b)
+        for i, r, g, b in show.tick(time.ticks_us(), set_rgb):
+            set_rgb(i, r, g, b)
         stats.add(time.ticks_diff(time.ticks_us(), start))
 
 

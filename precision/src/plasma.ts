@@ -6,6 +6,8 @@
  *   ATTRACT <n>                     attract pattern n (0 is off)
  *   RESULT <ms>                     result flash; -1 when nothing scored
  *   IDLE                            the target zone only
+ *   COUNT <ms left> <beat ms>       the zone, and the top LEDs flashing once per beat
+ *   ZONE <first LED>                where the zone starts, counted up from the bottom LED
  *   HB                              heartbeat, 4 times a second; the firmware blanks after 2 s without
  */
 import type { Logger } from "pino";
@@ -15,6 +17,10 @@ export type PlasmaCommand =
   | { type: "attract"; pattern: number }
   | { type: "result"; errorMs: number | null }
   | { type: "idle" }
+  /** Moves the zone: it is drawn upward from this LED (0 is the bottom). */
+  | { type: "zone"; startLed: number }
+  /** The countdown flash on the top LEDs: time left, and the length of one beat. */
+  | { type: "count"; leftMs: number; beatMs: number }
   | { type: "hb" };
 
 export const HEARTBEAT_MS = 250;
@@ -35,6 +41,10 @@ export function encodeCommand(command: PlasmaCommand): string {
       return `RESULT ${command.errorMs === null ? -1 : int(command.errorMs, 0, 99_999)}\n`;
     case "idle":
       return "IDLE\n";
+    case "count":
+      return `COUNT ${int(command.leftMs, 1, 60_000)} ${int(command.beatMs, 1, 60_000)}\n`;
+    case "zone":
+      return `ZONE ${int(command.startLed, 0, 287)}\n`;
     case "hb":
       return "HB\n";
   }

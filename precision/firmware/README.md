@@ -5,10 +5,13 @@
 | Command | Effect |
 |---|---|
 | `LAUNCH <speed mm/s> <zone mm>` | Start a run: the light starts at the top LED and moves down on the board's own clock. The zone is drawn at the bottom as `zone_leds(zone_mm)` LEDs, and the Pi's perfect hit is the centre of exactly those LEDs |
-| `ATTRACT <n>` | Attract pattern: 1 is a bouncing comet, 2 a breathing zone, 0 off |
+| `ATTRACT <n>` | Attract pattern: 0 off, 1 a playlist of patterns 3 to 9 (12 s each), 2 a breathing zone, 3 a bouncing comet, 4 a rainbow river, 5 a sliding two-colour gradient, 6 two crossing comets, 7 sparkle, 8 a gradient bar that fills and drains, 9 rolling waves of one colour |
 | `RESULT <ms>` | Flash the zone: gold up to 10 ms, green up to 50 ms, orange above, red for `-1` (too early or missed) |
+| `ZONE <first LED>` | Moves the zone: it is drawn upward from this LED (0 is the bottom LED, and the default). The Pi sends it before each `IDLE` |
+| `COUNT <ms left> <beat ms>` | The countdown: the zone, plus as many LEDs as the zone at the top flashing once per beat until the time is up (3 flashes for `COUNT 3000 1000`). Sent after `IDLE` |
 | `IDLE` | The zone only. Sent at the start of every countdown, so the firmware runs the garbage collector then, never during a run |
 | `HB` | Heartbeat, 4 times a second |
+| `RESET` | Restarts the board. Ctrl-C works for the next 3 s, so `mpremote` can copy a new program without unplugging USB (`precision/ops/flash-plasma.sh` does this on the Pi) |
 | `STATS` | Replies `STATS worst_us=<n> loops=<n>`: the slowest main-loop pass and the loop count since the last `STATS`. For measuring smoothness on the bench |
 
 The firmware enforces these whatever the Pi sends:
@@ -32,7 +35,7 @@ python3 -m unittest -v test_logic
 
 ## Flash a board
 
-1. Install Pimoroni's MicroPython for the Plasma 2350. Hold **BOOT**, plug the board into USB, and copy the latest `plasma2350` `.uf2` from [pimoroni/plasma releases](https://github.com/pimoroni/plasma/releases) onto the `RP2350` drive that appears. Use the same release on the spare.
+1. Install Pimoroni's MicroPython for the Plasma 2350. Hold **BOOT**, plug the board into USB, and copy the latest `pimoroni_plasma2350` `.uf2` from [pimoroni/pimoroni-pico-rp2350 releases](https://github.com/pimoroni/pimoroni-pico-rp2350/releases) (the pimoroni/plasma releases only hold the wireless "W" board) onto the `RP2350` drive that appears. Use the same release on the spare.
 2. Install mpremote: `pipx install mpremote` (or `uv tool install mpremote`).
 3. Copy the firmware and reset:
 
@@ -53,8 +56,7 @@ mpremote
 
 ```python
 import plasma
-from plasma import plasma2350
-s = plasma.APA102(288, 0, 0, plasma2350.DAT, plasma2350.CLK)
+s = plasma.APA102(288, 0, 0, 15, 14)
 s.start()
 s.set_brightness(8)
 for i in range(288): s.set_rgb(i, 0, 0, 0)

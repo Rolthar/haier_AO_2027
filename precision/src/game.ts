@@ -6,10 +6,11 @@
  *
  * - The press is judged against `target = launch + calibration offset + distance / speed`
  *   (`judge.ts`), using the kernel timestamp of the press.
- * - A press before launch is too early. The first gets a retry: presses are ignored for 1 s (so
- *   a double tap does not use up the retry), the strip flashes red, and the countdown restarts.
- *   The second ends the game.
- * - No press before the light has left the strip is a miss.
+ * - A game is `TRIES` tries (3), each with its own countdown, zone place and launch. The best
+ *   (lowest) score of the tries is the result. The top LEDs flash the countdown.
+ * - A press before launch is too early and uses up that try, as does no press before the light
+ *   has left the strip (a miss). With no scored try, the result is the last try's outcome.
+ * - Between tries the strip flashes that try's result and presses are ignored (`TRY_RESULT_MS`).
  * - If the session disappears from `GET /game/session` (the docent aborted or replaced it), the
  *   run stops and nothing is posted.
  * - If the LED controller is missing at launch, the game posts `fault`, so the docent sees it.
@@ -29,14 +30,23 @@ import {
 import type { Logger } from "pino";
 import type { Button, ButtonEvent } from "./button.ts";
 import { LOCKOUT_MS } from "./gpiomon.ts";
-import { judgePress, missDeadlineNs, randomPauseMs, STRIP, type StripGeometry } from "./judge.ts";
+import {
+  judgePress,
+  missDeadlineNs,
+  randomPauseMs,
+  randomZoneStartLed,
+  STRIP,
+  type StripGeometry,
+} from "./judge.ts";
 import type { PlasmaLink } from "./plasma.ts";
 
 export const POLL_MS = 500;
-/** Presses are ignored this long after a too-early retry. */
-export const RETRY_IGNORE_MS = 1000;
-/** The firmware's RESULT flash lasts 1.2 s; IDLE waits for it after a too-early press. */
-export const RESULT_FLASH_MS = 1200;
+/** Tries per game; the best one is the score. */
+export const TRIES = 3;
+/** How long a try's result shows before the next try (the firmware's flash lasts 1.2 s). */
+export const TRY_RESULT_MS = 2500;
+/** The countdown flashes this many times on the strip (3, 2, 1). */
+const COUNT_BEATS = 3;
 /** The button reader reports a press after its lockout; the miss timer waits that long too. */
 export const PRESS_REPORT_GRACE_MS = LOCKOUT_MS + 20;
 const ATTRACT_PATTERN = 1;
@@ -47,8 +57,11 @@ export interface TvState {
   player: string | null;
   /** Time left in the countdown, while `phase` is `countdown`. */
   countdownLeftMs: number | null;
-  /** The countdown is a retry after a too-early press. */
-  retry: boolean;
+  /** The try being played (from 1) and how many there are. */
+  attempt: number;
+  attempts: number;
+  /** The score of each finished try, in order; null for too early or missed. */
+  tries: (number | null)[];
   result: {
     outcome: Outcome;
     score: number | null;
@@ -65,11 +78,14 @@ interface Run {
   player: string;
   settings: PrecisionSettings;
   attempt: number;
-  phase: "countdown" | "pause" | "launching" | "running" | "posting";
+  /** `between`: a try's result is showing and presses are ignored. */
+  phase: "countdown" | "pause" | "launching" | "running" | "between" | "posting";
   countdownEndsAt: number;
   launchNs: bigint | null;
   deadlineNs: bigint | null;
-  ignorePressesUntil: number;
+  scores: (number | null)[];
+  /** Where this attempt's zone starts, counted up from the bottom LED. */
+  zoneStartLed: number;
 }
 
 export interface PrecisionGameOptions {
@@ -80,6 +96,8 @@ export interface PrecisionGameOptions {
   geometry?: StripGeometry;
   random?: () => number;
   pollMs?: number;
+  tries?: number;
+  tryResultMs?: number;
 }
 
 export class PrecisionGame {
@@ -88,7 +106,9 @@ export class PrecisionGame {
     phase: "attract",
     player: null,
     countdownLeftMs: null,
-    retry: false,
+    attempt: 1,
+    attempts: TRIES,
+    tries: [],
     result: null,
     leaderboard: [],
     highlightEntryId: null,
@@ -97,7 +117,6 @@ export class PrecisionGame {
   /** Sessions this game has finished or been refused; never started again. */
   private readonly done = new Set<string>();
   private timer: NodeJS.Timeout | null = null;
-  private idleTimer: NodeJS.Timeout | null = null;
   private showTimer: NodeJS.Timeout | null = null;
   private pollTimer: NodeJS.Timeout | null = null;
   private polling = false;
@@ -109,6 +128,8 @@ export class PrecisionGame {
       geometry: STRIP,
       random: Math.random,
       pollMs: POLL_MS,
+      tries: TRIES,
+      tryResultMs: TRY_RESULT_MS,
       ...options,
     };
   }
@@ -127,7 +148,7 @@ export class PrecisionGame {
 
   async stop(): Promise<void> {
     this.stopped = true;
-    for (const t of [this.timer, this.idleTimer, this.showTimer, this.pollTimer]) {
+    for (const t of [this.timer, this.showTimer, this.pollTimer]) {
       if (t) clearTimeout(t);
     }
     this.o.button.stop();
@@ -222,26 +243,31 @@ export class PrecisionGame {
       countdownEndsAt: 0,
       launchNs: null,
       deadlineNs: null,
-      ignorePressesUntil: 0,
+      scores: [],
+      zoneStartLed: 0,
     };
     this.tv.player = player;
-    this.tv.result = null;
     this.tv.highlightEntryId = null;
-    this.tv.retry = false;
-    this.beginAttempt(this.run, 0);
+    this.tv.attempts = this.o.tries;
+    this.tv.tries = [];
+    this.beginAttempt(this.run);
   }
 
   // -------------------------------------------------------------------------------------------
   // The game
 
-  private beginAttempt(run: Run, idleDelayMs: number): void {
+  private beginAttempt(run: Run): void {
     run.phase = "countdown";
     run.launchNs = null;
     run.deadlineNs = null;
     run.countdownEndsAt = Date.now() + run.settings.countdownMs;
+    // A new place for the zone every try.
+    run.zoneStartLed = randomZoneStartLed(this.o.geometry, run.settings.zoneMm, this.o.random);
+    this.tv.attempt = run.attempt;
+    this.tv.result = null;
     this.setPhase("countdown");
     // IDLE also tells the firmware to collect garbage before the run.
-    this.sendIdleAfter(idleDelayMs);
+    this.sendIdle();
     this.after(run.settings.countdownMs, () => {
       run.phase = "pause";
       this.setPhase("watch");
@@ -251,7 +277,6 @@ export class PrecisionGame {
 
   private async launch(run: Run): Promise<void> {
     run.phase = "launching";
-    this.clearIdleTimer();
     const sent = await this.o.plasma.send({
       type: "launch",
       speedMps: run.settings.speedMps,
@@ -268,45 +293,53 @@ export class PrecisionGame {
     run.deadlineNs = missDeadlineNs(run.launchNs, run.settings, this.o.geometry);
     run.phase = "running";
     const waitMs = Number(run.deadlineNs - process.hrtime.bigint()) / 1e6 + PRESS_REPORT_GRACE_MS;
-    this.after(Math.max(0, waitMs), () => void this.finish(run, "missed", null));
+    this.after(Math.max(0, waitMs), () => this.endTry(run, "missed", null));
   }
 
   private onButton(event: ButtonEvent): void {
     const run = this.run;
-    if (event.type !== "press" || !run || run.phase === "posting") return;
-    if (Date.now() < run.ignorePressesUntil) return;
+    if (event.type !== "press" || !run) return;
+    if (run.phase === "posting" || run.phase === "between") return;
 
     if (run.phase === "running" && run.deadlineNs !== null && event.tsNs > run.deadlineNs) {
-      void this.finish(run, "missed", null);
+      this.endTry(run, "missed", null);
       return;
     }
     const judgement =
       run.phase === "running"
-        ? judgePress(event.tsNs, run.launchNs, run.settings, this.o.geometry)
+        ? judgePress(event.tsNs, run.launchNs, run.settings, this.o.geometry, run.zoneStartLed)
         : ({ outcome: "too_early" } as const);
-    if (judgement.outcome === "scored") {
-      void this.finish(run, "scored", judgement.errorMs);
+    if (judgement.outcome === "scored") this.endTry(run, "scored", judgement.errorMs);
+    else this.endTry(run, "too_early", null);
+  }
+
+  /** One try is over: show it and start the next, or finish the game with the best try. */
+  private endTry(run: Run, outcome: Outcome, score: number | null): void {
+    if (this.run !== run || run.phase === "posting" || run.phase === "between") return;
+    this.clearTimer();
+    run.scores.push(score);
+    this.tv.tries = [...run.scores];
+    if (run.attempt >= this.o.tries) {
+      const scored = run.scores.filter((s): s is number => s !== null);
+      if (scored.length > 0) void this.finish(run, "scored", Math.min(...scored));
+      else void this.finish(run, outcome, null);
       return;
     }
-    if (run.attempt === 1) {
-      this.clearTimer();
-      run.attempt = 2;
-      run.ignorePressesUntil = Date.now() + RETRY_IGNORE_MS;
-      void this.o.plasma.send({ type: "result", errorMs: null });
-      this.tv.retry = true;
-      this.beginAttempt(run, RESULT_FLASH_MS);
-      return;
-    }
-    void this.finish(run, "too_early", null);
+    run.phase = "between";
+    void this.o.plasma.send({ type: "result", errorMs: score });
+    this.tv.result = { outcome, score, rank: null };
+    this.setPhase("result");
+    this.after(this.o.tryResultMs, () => {
+      run.attempt += 1;
+      this.beginAttempt(run);
+    });
   }
 
   private async finish(run: Run, outcome: Outcome, score: number | null): Promise<void> {
     if (this.run !== run || run.phase === "posting") return;
     this.clearTimer();
-    this.clearIdleTimer();
     run.phase = "posting";
     void this.o.plasma.send({ type: "result", errorMs: score });
-    this.tv.retry = false;
     this.tv.result = { outcome, score, rank: null };
     this.setPhase("result");
 
@@ -366,30 +399,31 @@ export class PrecisionGame {
     this.tv.phase = phase;
     if (phase === "attract") {
       this.tv.player = null;
-      this.tv.retry = false;
     }
   }
 
   private showStripForPhase(): void {
-    if (this.run) void this.o.plasma.send({ type: "idle" });
+    if (this.run) this.sendIdle();
     else void this.o.plasma.send({ type: "attract", pattern: ATTRACT_PATTERN });
   }
 
-  private sendIdleAfter(ms: number): void {
-    this.clearIdleTimer();
-    if (ms <= 0) {
-      void this.o.plasma.send({ type: "idle" });
-      return;
-    }
-    this.idleTimer = setTimeout(() => {
-      this.idleTimer = null;
-      void this.o.plasma.send({ type: "idle" });
-    }, ms);
+  /** The zone at this try's place, and the countdown flash for as long as the countdown has left. */
+  private sendIdle(): void {
+    const run = this.run;
+    if (run) void this.o.plasma.send({ type: "zone", startLed: run.zoneStartLed });
+    void this.o.plasma.send({ type: "idle" });
+    if (!run || run.phase !== "countdown") return;
+    const leftMs = run.countdownEndsAt - Date.now();
+    if (leftMs <= 0) return;
+    void this.o.plasma.send({
+      type: "count",
+      leftMs,
+      beatMs: run.settings.countdownMs / COUNT_BEATS,
+    });
   }
 
   private endRun(): void {
     this.clearTimer();
-    this.clearIdleTimer();
     this.run = null;
   }
 
@@ -404,11 +438,6 @@ export class PrecisionGame {
   private clearTimer(): void {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
-  }
-
-  private clearIdleTimer(): void {
-    if (this.idleTimer) clearTimeout(this.idleTimer);
-    this.idleTimer = null;
   }
 
   private clearShowTimer(): void {

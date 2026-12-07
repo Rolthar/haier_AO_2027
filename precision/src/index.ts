@@ -10,8 +10,8 @@ export {
   POLL_MS,
   PRESS_REPORT_GRACE_MS,
   PrecisionGame,
-  RESULT_FLASH_MS,
-  RETRY_IGNORE_MS,
+  TRIES,
+  TRY_RESULT_MS,
   type TvState,
 } from "./game.ts";
 export { ButtonDebouncer, LOCKOUT_MS, parseGpiomonLine } from "./gpiomon.ts";

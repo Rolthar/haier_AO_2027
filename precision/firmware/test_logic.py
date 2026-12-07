@@ -33,6 +33,9 @@ class ParseCommandTest(unittest.TestCase):
         self.assertEqual(parse_command("RESULT 5"), ("RESULT", 5))
         self.assertEqual(parse_command("RESULT -1"), ("RESULT", -1))
         self.assertEqual(parse_command("IDLE"), ("IDLE",))
+        self.assertEqual(parse_command("ZONE 100"), ("ZONE", 100))
+        self.assertEqual(parse_command("COUNT 3000 1000"), ("COUNT", 3000, 1000))
+        self.assertIsNone(parse_command("ZONE 288"))
         self.assertEqual(parse_command("  hb \r"), ("HB",))
         self.assertEqual(parse_command("STATS"), ("STATS",))
 
@@ -210,6 +213,88 @@ class TicksTest(unittest.TestCase):
             stats.add(us)
         self.assertEqual(stats.report(), "STATS worst_us=1200 loops=3")
         self.assertEqual(stats.report(), "STATS worst_us=0 loops=0")
+
+
+class CountdownTest(unittest.TestCase):
+    def test_top_leds_flash_once_per_beat_and_the_zone_moves(self):
+        show = Show(Renderer())
+        show.command(("ZONE", 100), 0)
+        show.command(("COUNT", 3000, 1000), 0)
+        top = NUM_LEDS - 1
+        seen = []
+        for t in (0, 400000, 600000, 1000000, 1600000, 2100000, 2900000, 3100000):
+            show.command(("HB",), t)
+            seen.append(top in show.frame(t))
+        self.assertEqual(seen, [True, True, False, True, False, True, False, False])
+        show.command(("ZONE", 100), 0)
+        show.command(("COUNT", 3000, 1000), 0)
+        frame = show.frame(0)
+        self.assertIn(100, frame)
+        self.assertNotIn(0, frame)
+
+
+class AttractPatternsTest(unittest.TestCase):
+    def test_every_pattern_draws_valid_colours_under_the_current_cap(self):
+        for pattern in range(1, 10):
+            show = Show(Renderer())
+            show.command(("ATTRACT", pattern), 0)
+            for t in range(0, 14_000_000, 487_000):
+                show.command(("HB",), t)
+                show.tick(t)
+                for r, g, b in show.r.shown:
+                    self.assertTrue(0 <= r <= 255 and 0 <= g <= 255 and 0 <= b <= 255, pattern)
+                self.assertLessEqual(show.r.shown_current_ma(), logic.CURRENT_LIMIT_MA, pattern)
+            self.assertTrue(any(c != BLACK for c in show.r.shown), pattern)
+
+    def test_playlist_moves_on_and_survives_the_rebase(self):
+        show = Show(Renderer())
+        show.command(("ATTRACT", 1), 0)
+        seen = set()
+        t = 0
+        while t < 100_000_000:
+            show.command(("HB",), t)
+            show.tick(t)
+            steps = show.attract_steps + show.diff(t, show.since) // logic.ATTRACT_CYCLE_US
+            seen.add(logic.PLAYLIST[steps % len(logic.PLAYLIST)])
+            t += 1_000_000
+        self.assertEqual(seen, set(logic.PLAYLIST))
+
+    def test_full_patterns_painted_directly_stay_under_the_current_cap(self):
+        for pattern in logic.FULL_PATTERNS:
+            for t in range(0, 30_000_000, 173_000):
+                frame = {}
+
+                def put(i, r, g, b):
+                    frame[i] = r + g + b
+
+                logic.paint_full(pattern, t, put)
+                self.assertEqual(len(frame), NUM_LEDS, pattern)
+                draw = logic.current_ma(sum(frame.values()), logic.MAX_BRIGHTNESS)
+                self.assertLessEqual(draw, logic.CURRENT_LIMIT_MA, pattern)
+
+    def test_direct_painting_hands_the_strip_back_dark(self):
+        strip = [None] * NUM_LEDS
+
+        def put(i, r, g, b):
+            strip[i] = (r, g, b)
+
+        show = Show(Renderer())
+        show.command(("ATTRACT", 4), 0)
+        self.assertEqual(show.tick(1000, put), [])
+        self.assertTrue(any(c != BLACK for c in strip))
+        show.command(("IDLE",), 50_000)
+        for i, r, g, b in show.tick(60_000, put):
+            put(i, r, g, b)
+        zone = logic.zone_leds(150)
+        self.assertTrue(all(c == BLACK for c in strip[zone:]))
+        self.assertEqual(strip[0], logic.ZONE_COLOUR)
+
+    def test_attract_frames_are_throttled(self):
+        show = Show(Renderer())
+        show.command(("ATTRACT", 4), 0)
+        self.assertTrue(show.tick(1000))
+        self.assertEqual(show.tick(5000), [])
+        self.assertTrue(show.tick(40_000))
 
 
 if __name__ == "__main__":
