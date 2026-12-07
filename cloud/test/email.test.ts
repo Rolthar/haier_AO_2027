@@ -175,7 +175,7 @@ describe("email provider choice", () => {
 describe("photo email content", () => {
   const expiry = new Date("2027-02-28T23:59:59+11:00");
 
-  it("is factual: Haier, the attachment, the link, the date, privacy and Not your photo", () => {
+  it("is factual: Haier, the link, the date, privacy and Not your photo, and no attachment", () => {
     const url = downloadUrl("https://p.haierlab.com.au/", "Ab3dE9xQAb3dE9xQ");
     expect(url).toBe("https://p.haierlab.com.au/Ab3dE9xQAb3dE9xQ");
     const email = buildPhotoEmail({
@@ -186,7 +186,7 @@ describe("photo email content", () => {
     expect(email.subject).toBe("Your Haier Performance Lab photo");
     for (const part of [email.text, email.html]) {
       expect(part).toContain("Haier Australia");
-      expect(part).toContain("attached");
+      expect(part).not.toContain("attached");
       expect(part).toContain(url);
       expect(part).toContain("28 February 2027");
       expect(part).toContain("Australian Open");
@@ -426,7 +426,7 @@ describe("webhook events", () => {
     const resent = emailsFor(ctx, fixed.dispatch[0]);
     expect(resent).toHaveLength(1);
     expect(resent[0]?.to).toBe("typo@gmail.com");
-    expect(resent[0]?.attachments?.[0]?.filename).toBe("haier-performance-lab.jpg");
+    expect(resent[0]?.attachments ?? []).toHaveLength(0);
     const newToken = linkTokenOf(resent[0]);
     expect(newToken).not.toBe(firstToken);
     expect((await resolveDownloadToken(ctx, firstToken)).state).toBe("revoked");

@@ -82,6 +82,12 @@ class FakeCamera(Camera):
             self._frame_no += 1
             return self._frame_no
 
+    def lock_settings(self) -> None:
+        self.calibrated = True
+
+    def unlock_settings(self) -> None:
+        self.calibrated = False
+
     def grab_preview(self, want_image: bool) -> Image.Image | None:
         frame_no = self._wait_for_frame()
         if not want_image:

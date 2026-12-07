@@ -62,7 +62,7 @@ export function Details({
             A child is in this photo: the adult responsible for them types their own email.
           </p>
         ) : (
-          <p className="note">Type your email address. We'll email you your photo.</p>
+          <p className="note">Type your email address. We'll email you a link to your photo.</p>
         )}
         <EmailField placeholder="Email address" onChange={onEmail} />
 
@@ -71,7 +71,7 @@ export function Details({
           <span>{config.consentText}</span>
         </label>
         <p className="note small">
-          We'll email you the photo and a link to it. The emailed copy stays in your inbox.
+          We'll email you a link to your photo. Save the photo from that page to keep it.
         </p>
 
         {error && <p className="error">{error}</p>}

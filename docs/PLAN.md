@@ -3,7 +3,7 @@
 The software architecture for the Haier Performance Lab (Australian Open 2027): the cloud app, the photo queue with email delivery, the two game stations, the photo station, the bench iPad wrapper for the tennis game, and the admin and data export.
 
 - Hardware and wiring: [HARDWARE.md](HARDWARE.md). Guest experience: [ACTIVATIONS.md](ACTIVATIONS.md).
-- Status: written 29 November 2026; photo delivery changed from SMS to email on 30 November 2026; on 2 December 2026 the photo moment became the only activation that collects guest information, the tennis game became a PlayCanvas game in a wrapper that collects nothing, and the game stations stopped talking to the cloud ([why](#changes-to-the-agreed-design)). The code is in this repo, in the folders listed under [Monorepo](#monorepo) and in the [README](../README.md).
+- Status: written 29 November 2026; photo delivery changed from SMS to email on 30 November 2026, and from an attached photo to a link only on 7 December 2026; on 2 December 2026 the photo moment became the only activation that collects guest information, the tennis game became a PlayCanvas game in a wrapper that collects nothing, and the game stations stopped talking to the cloud ([why](#changes-to-the-agreed-design)). The code is in this repo, in the folders listed under [Monorepo](#monorepo) and in the [README](../README.md). On 7 December 2026 the cloud went live at https://haier-ao-2027.vercel.app and the Photo Pi was built and run on the bench ([setup guide](PHOTO_PI_SETUP.md)); it is connected to the cloud and not yet calibrated.
 - How it was made: five research agents each proposed one area ([research/](planning/research/)). A panel of four reviewers then critiqued the whole proposal: live-event reliability, Australian privacy, delivery, and security ([panel/](planning/panel/)). This document is the reconciled result. Where the reviewers disagreed, the decision and the reason are listed in [How disagreements were settled](#how-disagreements-were-settled).
 - Guiding rule: **as simple as possible**. The research proposals added up to about 120 developer-days of work, and about 70 are available before bump-in. Everything here is sized to fit.
 
@@ -37,7 +37,7 @@ The software architecture for the Haier Performance Lab (Australian Open 2027): 
 | Cloud | One Next.js 16 app on Vercel (Sydney, `syd1`). Everything is set up through Vercel: Neon Postgres from the Vercel Marketplace (AWS Sydney, `aws-ap-southeast-2`) and a private Vercel Blob store (Sydney). No Supabase, no AWS account |
 | Photo queue | A plain Postgres outbox table. Sent straight away after upload, and swept by a per-minute Vercel cron. No separate queue service |
 | Email | Resend, from a verified sending domain chosen by Haier and Taboo (SPF, DKIM, DMARC). Ops alerts go by email too. No SMS and no ClickSend |
-| Photo delivery | One email with the framed photo attached and a link to a branded download page. An email address is required. No QR code, no SMS |
+| Photo delivery | One email with a link to a branded download page. The photo is not attached (changed 7 December 2026). An email address is required. No QR code, no SMS |
 | Game stations | One generic station server (Node 24 LTS, Fastify, `better-sqlite3`, zod) per game station. It owns players, sessions and the leaderboard, and serves the docent's iPad page. Each game is a separate program that **polls** it over three local HTTP calls. Entirely local: a game station never talks to the cloud |
 | Docent and TV pages | One React + Vite docent page, served by each station server. Precision's TV is a web page served by its game program; Rally's TV is Unity |
 | Precision LEDs | The Pi sends a single `LAUNCH` command; the Plasma animates the light on its own clock; the Pi judges the hit. Firmware in MicroPython first, with C as the fallback |
@@ -56,7 +56,7 @@ These change HARDWARE.md and ACTIVATIONS.md. Send them to the hardware owner and
 
 **Behaviour changes**
 
-1. **Photos go out by email, with the photo attached and a download link.** Decided by the product owner on 30 November 2026, reversing the 29 November decision ("SMS link only, Resend email is dropped"). It matches Taboo's brief ("The photo is then emailed to the guests"), and an attachment stays with the guest after the link expires. ClickSend and SMS are removed completely, including ops alerts. The cost is that an attached copy cannot be recalled: **Delete my photo** and **Not your photo?** remove the cloud copy and kill the link, but the copy in the inbox stays, and a mistyped address sends the photo to a stranger. Hence the read-back and the typo suggestion on the iPad ([details](#3-photo-moment)). Haier's privacy and legal contact must sign this off, especially for photos with children in them.
+1. **Photos go out by email, as a download link only.** Changed on 7 December 2026: the photo is no longer attached. With a link only, a mistyped address can be put right (Fix email kills the old link), **Delete my photo** and the retention date remove every copy, and no image passes through Resend overseas. The cost is that the guest must open the link and save the photo before the link expires. Haier's privacy and legal contact has not yet been told of this change, and the consent wording ("emailing it, with a download link") was written for the attached version, so they should confirm it still fits. The rest of this point is the earlier decision, kept for the record: photos went out by email with the photo attached and a download link. Decided by the product owner on 30 November 2026, reversing the 29 November decision ("SMS link only, Resend email is dropped"). It matches Taboo's brief ("The photo is then emailed to the guests"), and an attachment stays with the guest after the link expires. ClickSend and SMS are removed completely, including ops alerts. The cost is that an attached copy cannot be recalled: **Delete my photo** and **Not your photo?** remove the cloud copy and kill the link, but the copy in the inbox stays, and a mistyped address sends the photo to a stranger. Hence the read-back and the typo suggestion on the iPad ([details](#3-photo-moment)). Haier's privacy and legal contact must sign this off, especially for photos with children in them.
 2. **The Precision LED protocol.** The Pi sends one `LAUNCH` command and the Plasma 2350 animates the run from its own clock. The Pi still keeps the game clock: it picks the launch time and judges the hit against its own copy of the motion. The ACTIVATIONS.md flow step "light position, many times a second" becomes "launch command".
 3. **The games collect a display name only.** No email or postcode at Precision or Rally.
 4. **One age and consent policy** for the booth ([see below](#age-consent-and-data-policy)). Since 2 December the age question and consent exist at the photo moment only, because no other activation collects contact details.
@@ -293,7 +293,7 @@ The firmware animates the run from its own clock. The Pi records the launch time
 
 ## 3. Photo moment
 
-**Stack:** Raspberry Pi OS Lite (Trixie), one Python process (FastAPI, single uvicorn worker, Picamera2 from apt), and a React iPad page served by the Pi. Python is used here only because there is no maintained Node camera library. One developer owns this station.
+**Stack:** Raspberry Pi OS (Trixie; the Photo Pi was installed with the 32-bit desktop version on 7 December 2026, see [PHOTO_PI_SETUP.md](PHOTO_PI_SETUP.md)), one Python process (FastAPI, single uvicorn worker, Picamera2 from apt), and a React iPad page served by the Pi. Python is used here only because there is no maintained Node camera library. One developer owns this station.
 
 **Capture.**
 
@@ -312,7 +312,7 @@ The firmware animates the run from its own clock. The Pi records the launch time
    - One required tick box for the delivery consent wording. There is no marketing opt-in at the photo station.
 5. Done. The iPad returns to a blank screen. No personal data stays on it.
 
-An email address is required: no address, no photo. The read-back matters: a mistyped address sends the photo to a stranger, and the attached copy cannot be recalled.
+An email address is required: no address, no photo. The read-back matters: a mistyped address sends the link to a stranger until someone notices and uses Fix email, which kills that link.
 
 **Frame and file.** The Pi adds the Haier frame to a 2048 px copy (about 500 KB), and that is the only file uploaded. The original is deleted at close of day.
 
@@ -333,7 +333,7 @@ An email address is required: no address, no photo. The read-back matters: a mis
 - Heartbeat with queue depth.
 - Read-only root at code freeze, with data on a separate partition.
 
-**MVP:** locked single shot plus retake, frame, durable queue, email with attachment and link, adult and guardian rule, fix email and resend.
+**MVP:** locked single shot plus retake, frame, durable queue, email with a download link (no attachment), adult and guardian rule, fix email and resend.
 
 ## 4. iPad tennis wrapper
 
@@ -422,7 +422,7 @@ The full checklist, with the settings the wrapper needs (rotation lock, Guided A
 
 **Email (Resend).**
 
-- One email per photo: the framed photo as an **attachment**, plus a link to the download page.
+- One email per photo, with a link to the download page. The photo is **not attached**.
 - Sent from a **verified sending domain** chosen by Haier and Taboo, with SPF, DKIM and DMARC records in its DNS. The reply-to (a monitored inbox, or no-reply) is still to be decided.
 - Resend's delivery, bounce and complaint webhooks (signed with Svix) update the message status. A bounce shows "Email bounced" on the iPad and in admin, with **Fix email**.
 - Sending limits are enforced in the sweeper: at most 3 emails per address per day, and a daily total cap that pauses sending and alerts ops. There is no send window (an email doesn't wake anyone) and no country list.
@@ -433,13 +433,13 @@ The email is factual only and identifies Haier as the sender. It has no marketin
 
 > Subject: Your Haier Performance Lab photo
 >
-> Here is your photo from the Haier Performance Lab at the Australian Open, attached. You can also download or delete it here until 28 Feb: https://p.<domain>/Ab3dE9xQ
+> Your photo from the Haier Performance Lab at the Australian Open is ready. You can view, download or share it from this page until 28 February 2027: https://p.<domain>/Ab3dE9xQ
 
 **Download page (`p.<domain>/<token>`).**
 
 - The token is 16 random characters, stored hashed.
 - The image is streamed through the app from the private Vercel Blob store (`/p/<token>/image`), so the store is never public.
-- Buttons: Download, Share, **Delete my photo**, and **Not your photo?** (revokes the link and alerts ops). Both remove the cloud copy and kill the link; they cannot reach the copy attached to the email.
+- Buttons: Download, Share, **Delete my photo**, and **Not your photo?** (revokes the link and alerts ops). Both remove the photo and kill the link. Nothing is attached to the email, so no other copy exists unless the guest saved one.
 - It also shows Haier's name and privacy link and the expiry date.
 - **No marketing, offers or opt-ins**, because linked content can make the email a commercial message under the Spam Act.
 - No analytics pixels. Not indexed. A generic preview image, so link scanners never cache a face.
@@ -497,7 +497,7 @@ One policy for all four activations. Haier's legal team signs it off; this is no
 | Leaderboards and their backups | At teardown |
 | Everything | Deletion certificate from Rootech by 31 Mar 2027 |
 
-**Notices.** Haier owns a short on-screen privacy notice at each station, with the full text behind a button and a QR code to Haier's privacy policy. The policy itself must mention the activation, these deletion dates, that the photo is emailed as an attachment (so a sent copy cannot be recalled), and that email goes through Resend, an overseas processor.
+**Notices.** Haier owns a short on-screen privacy notice at each station, with the full text behind a button and a QR code to Haier's privacy policy. The policy itself must mention the activation, these deletion dates, that a link to the photo is emailed (the photo itself is not attached), and that email goes through Resend, an overseas processor.
 
 ## Data residency and security
 
@@ -514,8 +514,8 @@ The app refuses to run in production if its database is not in `ap-southeast-2`.
 
 **Where data leaves Australia or our control:**
 
-- **Resend** receives the guest's email address, the email text with the link, and the photo as an attachment. Resend has no Australian region, so these pass through an overseas processor, and the privacy policy must say so. Which Resend region is used, and how long Resend keeps message data, is to be confirmed in writing.
-- **The guest's mail provider** holds the delivered email and its attachment, outside our control.
+- **Resend** receives the guest's email address and the email text with the link. It does not receive the photo. Resend has no Australian region, so these pass through an overseas processor, and the privacy policy must say so. Which Resend region is used, and how long Resend keeps message data, is to be confirmed in writing.
+- **The guest's mail provider** holds the delivered email with its link, outside our control. The link stops working when it is revoked or expires.
 - **Vercel's edge network and logs.** Requests pass through Vercel's global edge (encrypted in transit). Runtime logs may be stored outside Sydney, so personal data is kept out of logs.
 - **CSV exports** sit on the downloader's computer. The final handover goes to one named Haier person.
 - **The tennis game** receives no guest data from the wrapper, only an anonymous session id. Whoever hosts it (PlayCanvas, Neon Badger or our own app) still sees ordinary web request data: the booth router's IP address, the browser's user agent and our wrapper's origin. What PlayCanvas's hosting logs or measures has not been checked; ask before choosing it.
@@ -544,7 +544,7 @@ The app refuses to run in production if its database is not in `ap-southeast-2`.
 - **Bump-in tests:**
   - 5G signal survey inside the closed container on both SIMs.
   - A power pull of the whole booth.
-  - Photo emails to Gmail, Outlook/Hotmail, iCloud, Yahoo and BigPond inboxes, checking they land in the inbox, not spam, with the attachment intact.
+  - Photo emails to Gmail, Outlook/Hotmail, iCloud, Yahoo and BigPond inboxes, checking they land in the inbox, not spam, and that the link opens the photo.
   - A 2-hour SIMs-out test with 50 photos.
   - A rehearsal where ambassadors handle injected faults using the runbook.
 
@@ -585,7 +585,7 @@ There is no slack, so the feature freeze is firm.
 | Item | Status | Why |
 |---|---|---|
 | Logins, pairing and a staff PIN on station pages; a separate bench network | Cut | The booth Wi-Fi is password-protected (client decision) |
-| SMS delivery of photos (ClickSend) | Cut on 30 Nov | Product owner decision: email only, with the photo attached |
+| SMS delivery of photos (ClickSend) | Cut on 30 Nov | Product owner decision: email only (with the photo attached at the time; a link only since 7 Dec) |
 | QR code on the photo iPad | Cut | Client decision: one delivery channel only |
 | Uploading the 12 MP original | Cut | Privacy, and no agreed use |
 | 3-shot burst and pick | Deferred | One shot plus retake is faster at peak |
@@ -626,7 +626,7 @@ There is no slack, so the feature freeze is firm.
 |---|---|---|
 | 5 Dec | Haier | Download domain |
 | 5 Dec | Haier and Taboo | Email sending domain, and whether replies go to a monitored inbox or no-reply |
-| 10 Dec | Haier privacy and legal | Sign off emailing photos as attachments, which cannot be recalled, especially photos with children; and Resend as an overseas processor |
+| 10 Dec | Haier privacy and legal | Sign off emailing a link to each photo (no attachment since 7 Dec), especially photos with children; confirm the consent wording still fits; and Resend as an overseas processor for the address and link |
 | 10 Dec | Haier legal | Sign off the [age and consent policy](#age-consent-and-data-policy), including "photos never used for marketing" |
 | 12 Dec | Haier | Retention dates, the named person who receives the export, admin users |
 | 17 Dec | Haier legal | Final wording: the station notices, the photo consent line, the photo email |
@@ -643,7 +643,7 @@ There is no slack, so the feature freeze is firm.
 | Neon Badger's PlayCanvas build crashes Safari or sends no `postMessage` messages | Mock and contract this week. The wrapper works without the messages (the iframe `load` counts as ready; the hard cap and staff reset end a game). 100-game soak by 5 Jan, reload after each game |
 | Tennis game hosting is not agreed, or its host refuses to be framed | Ask Neon Badger this week. The wrapper takes either another origin or a zip export served from the cloud app |
 | Photo quality depends on lighting | Get Taboo's lighting plan and a light reading at the chair early |
-| Mistyped email addresses send a photo to a stranger, and the attachment cannot be recalled | Guest types the address, typo suggestion, large read-back, "Not your photo?" link, bounce shown on the iPad, fix email |
+| Mistyped email addresses send the photo's link to a stranger | Guest types the address, typo suggestion, large read-back, "Not your photo?" link, bounce shown on the iPad, fix email |
 | Calendar: there is no slack | Feature freeze 18 Dec, code freeze 8 Jan |
 
 ## How disagreements were settled
@@ -657,7 +657,7 @@ There is no slack, so the feature freeze is firm.
 | Plasma firmware | Precision research: C. Delivery: MicroPython. Reliability: arduino-pico | MicroPython with the same commands, time-boxed to 11 Dec, then C if it looks steppy |
 | Read-only root filesystem | Delivery: skip it. Reliability: mandatory | Turned on at code freeze (8 Jan), so it doesn't slow development |
 | SQLite driver, UI framework, port | Research reports differed | `better-sqlite3`, React, port 8080 everywhere |
-| Delivery channel | Cloud research: SMS plus email for internationals. Delivery and reliability: one channel | One channel. SMS on 29 Nov; changed to email (attachment plus link) on 30 Nov by the product owner. ClickSend removed |
+| Delivery channel | Cloud research: SMS plus email for internationals. Delivery and reliability: one channel | One channel. SMS on 29 Nov; changed to email (attachment plus link) on 30 Nov by the product owner, then to a link only on 7 Dec. ClickSend removed |
 | 12 MP originals | Photo research: upload them later. Privacy: never | Never uploaded. Deleted from the Pi at close of day |
 | Wrapper offline mode | Wrapper research: service worker. Delivery: cut | No service worker. A connectivity check before each reload stops Safari error pages |
 | Fix email and resend | Photo research: queued on the Pi. Cloud research: in admin. Reliability: one writer only | The cloud is the only writer. The Pi relays commands; admin can do the same |

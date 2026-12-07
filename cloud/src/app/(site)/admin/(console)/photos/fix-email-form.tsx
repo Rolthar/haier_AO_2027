@@ -6,8 +6,8 @@ import { type ActionState, fixPhotoEmail } from "../../actions.ts";
 const initial: ActionState = { ok: false, message: null };
 
 /**
- * Fix email: revokes the old link and emails the photo, with a new link, to the corrected
- * address. A copy already emailed to the old address can't be recalled; its link stops working.
+ * Fix email: revokes the old link and emails a new link to the corrected address. The email
+ * never carries the photo, so the old address is left with a link that no longer works.
  */
 export function FixEmailForm({ photoId, bounced }: { photoId: string; bounced: boolean }) {
   const [open, setOpen] = useState(false);

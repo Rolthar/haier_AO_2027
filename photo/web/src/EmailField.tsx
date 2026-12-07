@@ -75,7 +75,7 @@ export function EmailField({
       {check && (
         <label className="readback">
           <span className="readback-email">{check.email}</span>
-          <span>
+          <span className="readback-confirm">
             <input
               type="checkbox"
               checked={confirmed}

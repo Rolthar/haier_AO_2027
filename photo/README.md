@@ -24,6 +24,21 @@ Then open http://127.0.0.1:8080/ (the iPad page), http://127.0.0.1:8080/status (
 
 For hot reload of the page, run `pnpm --filter @haier/photo-web dev` (port 5174, proxying the API to `PHOTO_PI_URL`, default http://127.0.0.1:8080).
 
+### The iPad page's look
+
+The page uses the same dark navy and red look as the other two booth iPad pages (`station/ui/src/styles.css`), through the same `--hpl-*` colour tokens. It is laid out for an iPad in either orientation and for a phone (tested at 412 x 915, a Pixel), so staff can also use it from a phone.
+
+| File in `web/src/` | What it styles |
+|---|---|
+| `styles.css` | Colour tokens, type, buttons, header and tabs, banners |
+| `flow.css` | Age questions, live preview, countdown, review |
+| `details.css` | Email entry, read-back, consent |
+| `status.css` | Status tab: photo list and delivery chips |
+
+- **No Haier logo file is in the repo**, so the header is a text wordmark. Put an official logo in `web/public/` and use it in `App.tsx` when one is supplied.
+- **One session for every screen.** The Pi holds a single photo session, so every open copy of the page shows the same step. Clicking through the page from a second device moves the first one too.
+- **Nothing loads from the internet.** Fonts are system fonts, so the page works with the booth offline.
+
 To use a real cloud, set `CLOUD_BASE_URL` and `DEVICE_TOKEN` (in the environment or a `.env` file in `photo/`, see `.env.example`). The Pi never sends email itself: only the cloud does.
 
 ## Tests and checks
@@ -58,7 +73,7 @@ The tests run the whole flow with the fake camera and the fake cloud in process.
 | Calibration | `calibrate.py`, `calibration.py` |
 | Fake cloud (development and tests only) | `fake_cloud.py` |
 
-**Guest flow.** A docent runs the station. Photos go by email only (the framed photo attached, plus a download link), so an email address is required, and only an adult gives one. The iPad asks "Are you 18 or over?". Yes: "Is anyone in the photo under 18?". No: the guest fetches the parent or guardian, who answers for the photo ("The adult is here"), so there is no dead end and every session is an adult's. Take photo starts a countdown that the Pi runs on its own clock and pushes to the iPad over SSE (`/api/events`, the full state on every change); the iPad beeps on each step. The Pi captures, frames the web copy and shows it. Retake drops it (takes never touch the disk). **Use this one** writes the web copy durably and inserts a `held` queue row. The guest (or the responsible adult, when a child is in the photo) types their email address. The Pi checks it as they type (`/api/email/check`: trimmed, lower case, a conservative ASCII pattern) and suggests a fix for a likely typo of a common domain ("Did you mean kim@gmail.com?"). The guest confirms the large read-back ("Yes, this is my email") and ticks the consent box. **Send my photo** releases the photo to the uploader and the iPad returns to a blank start screen.
+**Guest flow.** A docent runs the station. Photos go by email only (a download link; the photo is not attached), so an email address is required, and only an adult gives one. The iPad asks "Are you 18 or over?". Yes: "Is anyone in the photo under 18?". No: the guest fetches the parent or guardian, who answers for the photo ("The adult is here"), so there is no dead end and every session is an adult's. Take photo starts a countdown that the Pi runs on its own clock and pushes to the iPad over SSE (`/api/events`, the full state on every change); the iPad beeps on each step. The Pi captures, frames the web copy and shows it. Retake drops it (takes never touch the disk). **Use this one** writes the web copy durably and inserts a `held` queue row. The guest (or the responsible adult, when a child is in the photo) types their email address. The Pi checks it as they type (`/api/email/check`: trimmed, lower case, a conservative ASCII pattern) and suggests a fix for a likely typo of a common domain ("Did you mean kim@gmail.com?"). The guest confirms the large read-back ("Yes, this is my email") and ticks the consent box. **Send my photo** releases the photo to the uploader and the iPad returns to a blank start screen.
 
 Starting a new guest while a photo is in review or waiting for its address is refused (409) unless the iPad sends `discardCurrent: true`, which it does only after the docent confirms. A photo that reached "Use this one" but was never sent (the docent pressed Delete photo, or nobody pressed Send within `HELD_TIMEOUT_S`) is deleted and never uploaded.
 
@@ -120,11 +135,15 @@ Environment variables (or `photo/.env`). Names are case-insensitive.
 
 ## On the Pi
 
-Raspberry Pi OS Lite (Trixie, 64-bit), which ships Python 3.13. Picamera2 comes from apt and is reached through a venv with system site packages:
+Raspberry Pi OS (Trixie), which ships Python 3.13. The Photo Pi runs the **32-bit** desktop version (`dpkg --print-architecture` prints `armhf`); 64-bit and Lite work the same way. Getting a blank Pi to the point of SSH login is in [docs/PHOTO_PI_SETUP.md](../docs/PHOTO_PI_SETUP.md).
+
+Picamera2 comes from apt and is reached through a venv with system site packages. Pillow has no ready-made 32-bit wheel, so `uv sync` compiles it on the Pi (about a minute) and needs the four `-dev` packages (`libfreetype-dev` is only for the fake camera's text, which the tests use). On 64-bit they are not needed and do no harm.
 
 ```sh
 sudo apt install -y python3-picamera2 --no-install-recommends
-sudo useradd --system --groups video --home /opt/haier photo
+sudo apt install -y libjpeg-dev zlib1g-dev libfreetype-dev python3-dev   # to compile Pillow on 32-bit
+curl -LsSf https://astral.sh/uv/install.sh | sudo env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh
+sudo useradd --system -U --groups video --home /opt/haier photo
 # Copy the repo to /opt/haier (rsync from a laptop on the booth Wi-Fi), then as the photo user:
 cd /opt/haier/photo
 uv venv --python /usr/bin/python3 --system-site-packages
@@ -153,7 +172,9 @@ journalctl -u photo-station -f
 
 The unit is `Type=notify`. The watchdog (30 s) is fed while the camera loop keeps running (frames, or retries of a missing camera), so a camera driver that hangs restarts the service, while a missing camera does not cause a restart loop. It does not wait for `network-online.target`, so the booth works without internet. Set `RuntimeWatchdogSec=15` in `/etc/systemd/system.conf` for the Pi's hardware watchdog.
 
-**Calibrate** at bump-in and whenever the lighting changes, with a grey card on the chair:
+**Lock the camera** at bump-in and whenever the lighting or the camera position changes. The easy way is the iPad page: Status tab > **Focus and brightness** > Lock. Do it with someone (or a grey card) in the chair under the booth lights, after the preview has had a few seconds to settle. It freezes focus, exposure and white balance at what the camera sees, rounds the exposure to a 10 ms step, and saves the values to `CALIBRATION_PATH`, so they survive a restart. **Unlock** deletes the saved values and returns the camera to automatic. The setting belongs to the Pi, so every open page shows the same state. The API is `GET /api/camera` and `POST /api/camera/lock` or `/unlock`.
+
+The command-line tool does the same measurement with the service stopped, and is the only way to fix the focus at a chosen distance (`--lens-position`):
 
 ```sh
 sudo systemctl stop photo-station

@@ -44,5 +44,14 @@ class Camera(ABC):
     def capture_still(self) -> Image.Image:
         """The first full-resolution frame exposed after the call, rotated."""
 
+    def lock_settings(self) -> None:
+        """Freezes focus, exposure and white balance at what the running camera has settled on,
+        and saves them so they survive a restart. `calibrated` becomes True."""
+        raise RuntimeError("This camera can't lock its settings")
+
+    def unlock_settings(self) -> None:
+        """Back to automatic focus, exposure and white balance, and forgets the saved values."""
+        raise RuntimeError("This camera can't unlock its settings")
+
     def info(self) -> dict[str, Any]:
         return {"kind": type(self).__name__, "calibrated": self.calibrated}

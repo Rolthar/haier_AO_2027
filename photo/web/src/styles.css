@@ -1,25 +1,59 @@
+/* Photo station page: shared foundation. Same Haier Performance Lab theme as station/ui.
+   Sized for an iPad held in one hand: large text, 64 px touch targets for main actions. */
 :root {
-  --blue: #005ca9;
-  --blue-dark: #00457f;
-  --bg: #f4f6f8;
-  --text: #111;
-  --muted: #5b6470;
-  --red: #c62828;
-  --green: #1a7f43;
-  --amber: #b26a00;
-  font-family: -apple-system, system-ui, sans-serif;
-  color: var(--text);
-  background: var(--bg);
-  -webkit-text-size-adjust: 100%;
+  --hpl-bg: #0b1d3a;
+  --hpl-panel: #13294d;
+  --hpl-line: #24406e;
+  --hpl-text: #f4f7fb;
+  --hpl-muted: #a9b8d3;
+  --hpl-accent: #e31d2b;
+  --hpl-play: #1f9d55;
+  --hpl-abort: #c0392b;
+  --hpl-gold: #f5c542;
+  --hpl-ok: #3ccf7a;
+  --hpl-bad: #ff5d5d;
+
+  --hpl-radius: 16px;
+  --hpl-radius-sm: 12px;
+  --hpl-touch: 64px;
+
+  /* Tinted panels. --hpl-text and the matching bright colour both pass AA on these. */
+  --hpl-warn-bg: #3a2f10;
+  --hpl-bad-bg: #44161f;
+  --hpl-ok-bg: #0f3a2a;
+  --hpl-info-bg: #16356b;
+
+  /* Old names, kept as aliases until every component uses the --hpl-* tokens. */
+  --blue: var(--hpl-line);
+  --blue-dark: var(--hpl-text);
+  --bg: var(--hpl-bg);
+  --text: var(--hpl-text);
+  --muted: var(--hpl-muted);
+  --red: var(--hpl-bad);
+  --green: var(--hpl-ok);
+  --amber: var(--hpl-gold);
+
+  color-scheme: dark;
 }
 
 * {
   box-sizing: border-box;
 }
 
+html,
 body {
   margin: 0;
-  background: var(--bg);
+  background: var(--hpl-bg);
+  color: var(--hpl-text);
+  font-family:
+    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  line-height: 1.35;
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+
+body {
   -webkit-user-select: none;
   user-select: none;
 }
@@ -31,19 +65,86 @@ select {
   font: inherit;
 }
 
+/* Typography */
+h1 {
+  font-size: clamp(30px, 8vw, 44px);
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+  margin: 0;
+}
+
+h2 {
+  font-size: clamp(20px, 5.5vw, 24px);
+  font-weight: 700;
+  line-height: 1.2;
+  margin: 0;
+}
+
+p {
+  font-size: clamp(17px, 4.8vw, 20px);
+  margin: 0;
+}
+
+/* Buttons. Plain button (and .secondary) = panel with a line border; .primary = Haier red. */
 button {
   font: inherit;
   font-size: 18px;
-  border-radius: 14px;
-  border: 2px solid var(--blue);
-  background: #fff;
-  color: var(--blue);
-  padding: 12px 20px;
+  font-weight: 700;
+  min-height: 48px;
+  border-radius: var(--hpl-radius-sm);
+  border: 2px solid var(--hpl-line);
+  background: var(--hpl-panel);
+  color: var(--hpl-text);
+  padding: 10px 20px;
   cursor: pointer;
+  touch-action: manipulation;
 }
 
+button.primary {
+  background: var(--hpl-accent);
+  border-color: var(--hpl-accent);
+  color: #fff;
+}
+
+button.big {
+  font-size: 26px;
+  min-height: var(--hpl-touch);
+  padding: 16px 44px;
+  min-width: 220px;
+  border-radius: var(--hpl-radius);
+}
+
+button.link {
+  border-color: transparent;
+  background: none;
+  color: var(--hpl-text);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+button:not(:disabled):active {
+  transform: scale(0.98);
+  filter: brightness(0.85);
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 3px solid var(--hpl-gold);
+  outline-offset: 2px;
+}
+
+button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* Page frame */
 .app {
-  min-height: 100vh;
+  /* dvh needs iOS 15.4+ or Chrome 108+, which every booth device has. */
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
 }
@@ -51,16 +152,30 @@ button {
 header {
   display: flex;
   align-items: center;
-  gap: 16px;
-  padding: 12px 20px;
+  flex-wrap: wrap;
+  gap: 10px 24px;
+  padding: 12px max(20px, env(safe-area-inset-right)) 12px max(20px, env(safe-area-inset-left));
   padding-top: max(12px, env(safe-area-inset-top));
-  background: var(--blue);
-  color: #fff;
+  background: var(--hpl-bg);
+  border-bottom: 2px solid var(--hpl-line);
 }
 
 .brand {
-  font-weight: 700;
-  font-size: 24px;
+  display: flex;
+  flex-direction: column;
+  font-weight: 800;
+  font-size: 28px;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+.brand-label {
+  margin-top: 5px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--hpl-muted);
 }
 
 nav {
@@ -69,25 +184,31 @@ nav {
 }
 
 nav button {
-  background: transparent;
-  color: #fff;
-  border: 2px solid rgb(255 255 255 / 0.5);
+  min-height: 48px;
+  min-width: 104px;
+  padding: 8px 22px;
   border-radius: 999px;
-  padding: 8px 20px;
-  font-size: 17px;
+  background: transparent;
+  color: var(--hpl-text);
+  font-size: 18px;
+  font-weight: 600;
 }
 
 nav button.active {
-  background: #fff;
-  color: var(--blue);
+  background: var(--hpl-text);
+  border-color: var(--hpl-text);
+  color: var(--hpl-bg);
+  font-weight: 700;
 }
 
 .offline-pill {
   margin-left: auto;
-  background: var(--red);
+  background: var(--hpl-accent);
+  color: #fff;
   border-radius: 999px;
-  padding: 6px 14px;
-  font-size: 15px;
+  padding: 8px 16px;
+  font-size: 16px;
+  font-weight: 700;
 }
 
 main {
@@ -100,7 +221,8 @@ main {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  padding: 20px;
+  padding: 20px max(20px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom))
+    max(20px, env(safe-area-inset-left));
   max-width: 1100px;
   margin: 0 auto;
   width: 100%;
@@ -112,42 +234,6 @@ main {
   text-align: center;
 }
 
-h1 {
-  font-size: 44px;
-  margin: 0;
-}
-
-h2 {
-  font-size: 24px;
-  margin: 0;
-}
-
-p {
-  font-size: 20px;
-  margin: 0;
-}
-
-button:disabled {
-  opacity: 0.4;
-}
-
-button.primary {
-  background: var(--blue);
-  color: #fff;
-}
-
-button.big {
-  font-size: 28px;
-  padding: 22px 48px;
-  min-width: 220px;
-}
-
-button.link {
-  border: none;
-  background: none;
-  text-decoration: underline;
-}
-
 .actions {
   display: flex;
   gap: 16px;
@@ -155,158 +241,19 @@ button.link {
   flex-wrap: wrap;
 }
 
-.preview {
-  position: relative;
-  flex: 1;
-  display: flex;
-  justify-content: center;
-  background: #000;
-  border-radius: 16px;
-  overflow: hidden;
-  min-height: 50vh;
-}
-
-.preview img {
-  max-width: 100%;
-  max-height: 68vh;
-  object-fit: contain;
-}
-
-.preview-refresh {
-  position: absolute;
-  right: 12px;
-  bottom: 12px;
-  font-size: 14px;
-  padding: 6px 12px;
-  opacity: 0.8;
-}
-
-.countdown {
-  position: fixed;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 260px;
-  font-weight: 800;
-  color: #fff;
-  text-shadow: 0 0 40px rgb(0 0 0 / 0.6);
-  pointer-events: none;
-}
-
-.review {
-  max-height: 70vh;
-  max-width: 100%;
-  object-fit: contain;
-  align-self: center;
-  border-radius: 12px;
-}
-
-.details {
-  display: grid;
-  grid-template-columns: minmax(260px, 1fr) 1.4fr;
-  gap: 28px;
-  align-items: start;
-}
-
-@media (max-width: 800px) {
-  .details {
-    grid-template-columns: 1fr;
-  }
-}
-
-.thumb {
-  background: #fff;
-  border-radius: 16px;
-  padding: 12px;
-  text-align: center;
-}
-
-.thumb img {
-  width: 100%;
-  max-height: 60vh;
-  object-fit: contain;
-}
-
-.form {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.email-field {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.email-field input[type="email"] {
-  width: 100%;
-  font-size: 26px;
-  padding: 12px 14px;
-  border-radius: 12px;
-  border: 2px solid #b8c0c8;
-}
-
-.suggestion {
-  align-self: flex-start;
-  font-size: 22px;
-  padding: 12px 18px;
-  border-radius: 12px;
-  border: 2px solid var(--amber);
-  background: #fff1d6;
-  color: #111;
-}
-
-.fix-email {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.readback {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  background: #fff;
-  border: 3px solid var(--blue);
-  border-radius: 16px;
-  padding: 16px 20px;
-  font-size: 20px;
-}
-
-.readback-email {
-  font-size: 36px;
-  font-weight: 700;
-  overflow-wrap: anywhere;
-}
-
-.consent {
-  display: flex;
-  gap: 14px;
-  align-items: flex-start;
-  background: #fff;
-  border-radius: 14px;
-  padding: 16px;
-  font-size: 18px;
-}
-
-input[type="checkbox"] {
-  width: 30px;
-  height: 30px;
-  flex: none;
-}
-
+/* Messages */
 .error {
-  color: var(--red);
+  color: var(--hpl-bad);
+  font-weight: 600;
 }
 
 .ok {
-  color: var(--green);
+  color: var(--hpl-ok);
+  font-weight: 600;
 }
 
 .note {
-  color: var(--muted);
+  color: var(--hpl-muted);
 }
 
 .small {
@@ -314,94 +261,132 @@ input[type="checkbox"] {
 }
 
 .banner {
-  border-radius: 12px;
+  border-radius: var(--hpl-radius-sm);
+  border-left: 6px solid var(--hpl-line);
   padding: 14px 18px;
   font-weight: 600;
 }
 
 .banner-info {
-  background: #e3eefb;
+  background: var(--hpl-info-bg);
+  border-left-color: var(--hpl-muted);
+  color: var(--hpl-text);
 }
 
 .banner-warning {
-  background: #fff1d6;
-  color: var(--amber);
+  background: var(--hpl-warn-bg);
+  border-left-color: var(--hpl-gold);
+  color: var(--hpl-gold);
 }
 
 .banner-error,
 .banner-error.error {
-  background: #fde4e4;
-  border-radius: 12px;
-  padding: 12px 16px;
+  background: var(--hpl-bad-bg);
+  border-left: 6px solid var(--hpl-bad);
+  border-radius: var(--hpl-radius-sm);
+  padding: 14px 18px;
+  color: var(--hpl-bad);
 }
 
-.photo-list {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+/* Phones, portrait (360 to 430 px wide). The tablet look above is untouched:
+   the clamps on h1/h2/p only bite below about 550 px. */
+@media (max-width: 600px) {
+  header {
+    gap: 8px 12px;
+    padding: 8px max(14px, env(safe-area-inset-right)) 8px max(14px, env(safe-area-inset-left));
+    padding-top: max(8px, env(safe-area-inset-top));
+  }
+
+  .brand {
+    flex: 1 1 0;
+    min-width: 0;
+    font-size: 24px;
+  }
+
+  .brand-label {
+    margin-top: 3px;
+    font-size: 11px;
+    letter-spacing: 0.04em;
+  }
+
+  nav {
+    flex: none;
+    gap: 6px;
+  }
+
+  nav button {
+    min-height: 44px;
+    min-width: 0;
+    padding: 6px 14px;
+    font-size: 16px;
+  }
+
+  /* The pill drops to its own full-width row. */
+  .offline-pill {
+    flex: 1 0 100%;
+    margin-left: 0;
+    text-align: center;
+    font-size: 15px;
+  }
+
+  .screen {
+    gap: 14px;
+    padding: 14px max(14px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom))
+      max(14px, env(safe-area-inset-left));
+  }
+
+  .actions {
+    width: 100%;
+    gap: 12px;
+  }
+
+  button.big {
+    width: 100%;
+    min-width: 0;
+    font-size: 22px;
+    padding: 12px 20px;
+  }
 }
 
-.photo-list li {
-  background: #fff;
-  border-radius: 14px;
-  padding: 14px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
+/* Phones, landscape (about 915 x 412): height is the scarce side. */
+@media (max-height: 500px) {
+  header {
+    padding-top: max(6px, env(safe-area-inset-top));
+    padding-bottom: 6px;
+  }
 
-.photo-row {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  font-size: 20px;
-}
+  .brand {
+    font-size: 22px;
+  }
 
-.photo-row .email {
-  overflow-wrap: anywhere;
-}
+  .brand-label {
+    margin-top: 2px;
+    font-size: 11px;
+  }
 
-.chip {
-  margin-left: auto;
-  border-radius: 999px;
-  padding: 6px 14px;
-  font-size: 16px;
-  background: #e8ebee;
-}
+  nav button {
+    min-height: 44px;
+    padding: 6px 18px;
+    font-size: 16px;
+  }
 
-.chip-uploaded,
-.chip-queued,
-.chip-email_sent {
-  background: #e3eefb;
-  color: var(--blue-dark);
-}
+  .offline-pill {
+    padding: 6px 14px;
+    font-size: 15px;
+  }
 
-.chip-delivered {
-  background: #dff3e6;
-  color: var(--green);
-}
+  h1 {
+    font-size: 30px;
+  }
 
-.chip-bounced,
-.chip-email_failed,
-.chip-attention {
-  background: #fde4e4;
-  color: var(--red);
-}
+  .screen {
+    gap: 12px;
+    padding-top: 12px;
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+  }
 
-.chip-uploading {
-  background: #fff1d6;
-  color: var(--amber);
-}
-
-.row-actions {
-  display: flex;
-  gap: 10px;
-}
-
-.row-actions button {
-  font-size: 16px;
-  padding: 8px 16px;
+  button.big {
+    font-size: 22px;
+    padding: 12px 32px;
+  }
 }

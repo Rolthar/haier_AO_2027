@@ -147,6 +147,12 @@ class CloudClient:
     ) -> httpx.Response:
         headers = dict(kwargs.pop("headers", {}))
         if auth:
+            if not self.device_token:
+                # Say what is wrong: an empty token otherwise fails inside httpx as
+                # "Illegal header value b'Bearer '", which reads like a network fault.
+                message = "No device token set (DEVICE_TOKEN in /etc/photo-station.env)"
+                self.connectivity.failed(message)
+                raise CloudError(message, retryable=True, not_sent=True)
             headers["Authorization"] = f"Bearer {self.device_token}"
         try:
             response = self.http.request(

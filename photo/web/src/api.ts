@@ -71,6 +71,13 @@ export interface Recent {
   photos: RecentPhoto[];
 }
 
+/** Whether focus, brightness and colour are locked (photo_station/app.py, /api/camera). */
+export interface CameraSettings {
+  locked: boolean;
+  /** False when the camera is missing: nothing can be changed. */
+  open: boolean;
+}
+
 /** An error the docent should read: the Pi's own message, or a network failure. */
 export class ApiError extends Error {
   readonly status: number;
@@ -117,6 +124,9 @@ export const api = {
       consent,
     }),
   recent: () => call<Recent>("GET", "/api/photos/recent"),
+  camera: () => call<CameraSettings>("GET", "/api/camera"),
+  setCameraLock: (lock: boolean) =>
+    call<CameraSettings>("POST", `/api/camera/${lock ? "lock" : "unlock"}`),
   fixEmail: (photoId: string, email: string) =>
     call<{ result: string; emailMasked: string | null }>(
       "POST",

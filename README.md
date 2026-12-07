@@ -1,6 +1,6 @@
 # Haier Performance Lab, Australian Open 2027
 
-Software for the Haier Performance Lab booth: two game stations (Precision and Rally), the photo moment that emails each guest their photo (attached, plus a download link), the bench iPad wrapper that hosts the PlayCanvas tennis game, and the cloud app with admin and data export. Only the photo moment sends or stores guest information in the cloud, and the game stations never talk to the cloud: each keeps its leaderboard and play counts on its own machine.
+Software for the Haier Performance Lab booth: two game stations (Precision and Rally), the photo moment that emails each guest a download link to their photo, the bench iPad wrapper that hosts the PlayCanvas tennis game, and the cloud app with admin and data export. Only the photo moment sends or stores guest information in the cloud, and the game stations never talk to the cloud: each keeps its leaderboard and play counts on its own machine.
 
 The plan is in [docs/PLAN.md](docs/PLAN.md). The architecture diagrams in [docs/ARCHITECTURE.pdf](docs/ARCHITECTURE.pdf) predate the switch from SMS to email (30 November 2026) and the 2 December 2026 changes that left the photo moment as the only activation collecting guest data and cut the game stations off from the cloud, so they still show SMS delivery, a tennis lead form with entries and a heartbeat from the game stations; where they differ, PLAN.md is current. The guest experience is in [docs/ACTIVATIONS.md](docs/ACTIVATIONS.md) and the hardware in [docs/HARDWARE.md](docs/HARDWARE.md).
 
@@ -13,10 +13,16 @@ The plan is in [docs/PLAN.md](docs/PLAN.md). The architecture diagrams in [docs/
 | `station/ui/` | `@haier/station-ui`: React ambassador page, leaderboard and settings page |
 | `precision/` | `@haier/precision`: Precision station config, button reader, Plasma link and TV page. `precision/firmware/` is the MicroPython LED firmware |
 | `rally/` | `@haier/rally`: Rally station config and Windows service files. `rally/unity/` is the C# client for Unity |
-| `photo/` | Photo station service in Python (uv). `photo/web/` is `@haier/photo-web`, the photo iPad page in React |
+| `photo/` | Photo station service in Python (uv). `photo/web/` is `@haier/photo-web`, the photo iPad page in React (it also works on a phone). Building a Photo Pi from a blank SD card: [docs/PHOTO_PI_SETUP.md](docs/PHOTO_PI_SETUP.md) |
 | `tennis-wrapper/` | `@haier/tennis-wrapper`: the bench iPad kiosk page that hosts Neon Badger's PlayCanvas tennis game and resets for the next guest. It collects no data |
 | `cloud/` | `@haier/cloud`: Next.js 16 app (device API, photo download page, `/play` tennis wrapper, admin, cron). `cloud/migrations/` holds the database migrations (Neon Postgres) |
-| `docs/` | Plan, activations, hardware and planning notes |
+| `docs/` | Plan, activations, hardware, the Photo Pi setup guide and planning notes |
+
+## What is running (7 December 2026)
+
+- **Cloud:** live at https://haier-ao-2027.vercel.app. Details and the admin sign-in are in [cloud/README.md](cloud/README.md) under "The live deployment".
+- **Photo Pi:** built and running on the bench, with the real camera, starting by itself at power-on. It is connected to the cloud and has uploaded a test photo. The camera's focus and brightness can be locked and unlocked from the page's Status tab; it has not been locked under the booth lights yet. See [docs/PHOTO_PI_SETUP.md](docs/PHOTO_PI_SETUP.md).
+- **Precision and Rally stations:** not built yet.
 
 ## Set up
 

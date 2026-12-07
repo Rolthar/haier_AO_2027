@@ -13,7 +13,7 @@ import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 from fastapi import FastAPI, Request
@@ -386,6 +386,30 @@ def create_app(
             raise FlowError("This photo can't be retried.", 409)
         st.uploader.wake()
         return {"photoId": photo_id, "state": "saved"}
+
+    # --- Camera settings (the Status tab's lock and unlock) ------------------------------------
+
+    def camera_settings() -> dict[str, Any]:
+        return {"locked": st.camera.calibrated, "open": st.pump.camera_open}
+
+    @app.get("/api/camera")
+    def camera_get() -> dict[str, Any]:
+        return camera_settings()
+
+    @app.post("/api/camera/{action}")
+    def camera_set(action: Literal["lock", "unlock"]) -> dict[str, Any]:
+        """Lock freezes focus, exposure and white balance at what the camera sees now (do it with
+        someone in the chair under the booth lights). Unlock goes back to automatic."""
+        if not st.pump.camera_open:
+            raise FlowError("The camera isn't running, so its settings can't be changed.", 409)
+        try:
+            if action == "lock":
+                st.camera.lock_settings()
+            else:
+                st.camera.unlock_settings()
+        except (RuntimeError, KeyError, OSError) as exc:
+            raise FlowError(f"Couldn't {action} the camera settings: {exc}", 409) from exc
+        return camera_settings()
 
     # --- Live preview --------------------------------------------------------------------------
 

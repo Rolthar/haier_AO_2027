@@ -5,7 +5,7 @@ Everything physical in the Haier Performance Lab activation (Australian Open 202
 The build is plug and play. Nothing is soldered. Every part plugs in or screws into a terminal with a small screwdriver.
 
 - How each experience works for a guest: see [ACTIVATIONS.md](ACTIVATIONS.md)
-- Status: design agreed 27 November 2026, parts not yet ordered. Items still to confirm are listed at the end. The software plan proposes a few cheap additions (spare router, EDID emulators, RTC batteries, high-endurance SD cards, external antennas) that are not in these lists yet: see [PLAN.md](PLAN.md#changes-to-the-agreed-design).
+- Status: design agreed 27 November 2026. The Photo Pi parts (Pi 5 8GB, Active Cooler, Camera Module 3) had arrived by 7 December 2026 and are set up on the bench: see [PHOTO_PI_SETUP.md](PHOTO_PI_SETUP.md). The rest is not confirmed as ordered. Items still to confirm are listed at the end. The software plan proposes a few cheap additions (spare router, EDID emulators, RTC batteries, high-endurance SD cards, external antennas) that are not in these lists yet: see [PLAN.md](PLAN.md#changes-to-the-agreed-design).
 
 ## Contents
 
@@ -167,7 +167,7 @@ A fixed camera takes a photo of the guest sitting on the replica umpire's chair.
 |---|---|---|
 | 1 | [Raspberry Pi 5 8GB starter bundle](https://core-electronics.com.au/raspberry-pi-5-8gb-starter-bundle.html) | Runs the camera and sends the photos out |
 | 1 | [Raspberry Pi Camera Module 3 Wide](https://core-electronics.com.au/raspberry-pi-camera-v3-wide-angle.html) | 12 megapixels, autofocus, 102 degree view. Likely the one used, because the camera sits close to a tall chair |
-| 1 | [Raspberry Pi Camera Module 3, standard lens](https://core-electronics.com.au/raspberry-pi-camera-3.html) | Narrower view. Bought as well so the choice can be made on site |
+| 1 | [Raspberry Pi Camera Module 3, standard lens](https://core-electronics.com.au/raspberry-pi-camera-3.html) | Narrower view. Bought as well so the choice can be made on site. This is the one fitted on the bench on 7 December 2026: the Pi reports `imx708`, and the Wide reports `imx708_wide` |
 | 2 | [Pi 5 camera cable, 500 mm](https://core-electronics.com.au/raspberry-pi-camera-fpc-adapter-cable-500mm.html) | The cameras ship with a cable that does not fit the Pi 5. One spare |
 | 1 | [Tripod mount plate for Pi camera modules](https://core-electronics.com.au/tripod-mount-raspberry-pi-camera-modules.html) | Holds the camera board and screws to Taboo's bracket |
 

@@ -106,7 +106,7 @@ describe("complete", () => {
 
   it("creates one link and one email, and repeats make no duplicates and no second email", async () => {
     const device = await makeDevice(db.sql, "photo");
-    const { req, completed, file } = await uploadPhoto(ctx, device);
+    const { req, completed } = await uploadPhoto(ctx, device);
     expect(completed.status).toMatchObject({
       photo: "uploaded",
       delivery: "queued",
@@ -134,12 +134,8 @@ describe("complete", () => {
     expect(sent[0]?.subject).toBe("Your Haier Performance Lab photo");
     expect(sent[0]?.text).toContain(`https://p.haierlab.com.au/${req.linkToken}`);
     expect(sent[0]?.text).toContain("until 28 February 2027");
-    // The framed photo itself is attached, read from storage at send time.
-    expect(sent[0]?.attachments).toHaveLength(1);
-    expect(sent[0]?.attachments?.[0]?.filename).toBe("haier-performance-lab.jpg");
-    expect(Buffer.from(sent[0]?.attachments?.[0]?.content ?? []).equals(Buffer.from(file))).toBe(
-      true,
-    );
+    // The photo is never attached: the email carries only the link.
+    expect(sent[0]?.attachments ?? []).toHaveLength(0);
     const [status] = await getPhotoStatuses(db.sql, [req.photoId], ctx.now());
     expect(status?.delivery).toBe("sent");
     // The plain-text token is gone from the photo row once it is in the email.

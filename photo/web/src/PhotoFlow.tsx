@@ -58,8 +58,10 @@ export function PhotoFlow({ state, config }: { state: BoothState; config: Config
   if (state.paused) {
     return (
       <div className="screen centered">
-        <h1>Photos are paused</h1>
-        <p>{state.pausedMessage ?? "Back in a moment."}</p>
+        <div className="flow-card flow-card--paused">
+          <h1>Photos are paused</h1>
+          <p>{state.pausedMessage ?? "Back in a moment."}</p>
+        </div>
       </div>
     );
   }
@@ -68,8 +70,10 @@ export function PhotoFlow({ state, config }: { state: BoothState; config: Config
     if (sent) {
       return (
         <div className="screen centered">
-          <h1>All done!</h1>
-          <p>Your photo is on its way by email. It may take a minute or two.</p>
+          <div className="flow-card flow-card--done">
+            <h1>All done!</h1>
+            <p>Your photo is on its way by email. It may take a minute or two.</p>
+          </div>
         </div>
       );
     }
@@ -80,67 +84,81 @@ export function PhotoFlow({ state, config }: { state: BoothState; config: Config
     case "ready":
     case "error":
       return (
-        <div className="screen">
-          <LivePreview streamMaxS={config.streamMaxS} />
-          {session.error && <p className="error">{session.error}</p>}
-          {errorBox}
-          <div className="actions">
-            <button
-              type="button"
-              className="secondary"
-              onClick={() => run(() => api.discard(session.id))}
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              className="primary big"
-              disabled={busy}
-              onClick={() => {
-                unlockAudio();
-                void run(() => api.shoot(session.id));
-              }}
-            >
-              Take photo
-            </button>
+        <div className={`screen flow flow--live flow--${session.phase}`}>
+          <div className="flow-stage">
+            <LivePreview streamMaxS={config.streamMaxS} />
+          </div>
+          <div className="flow-side">
+            {session.error && <p className="error banner-error">{session.error}</p>}
+            {errorBox}
+            <div className="actions flow-actions">
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => run(() => api.discard(session.id))}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="primary big"
+                disabled={busy}
+                onClick={() => {
+                  unlockAudio();
+                  void run(() => api.shoot(session.id));
+                }}
+              >
+                Take photo
+              </button>
+            </div>
           </div>
         </div>
       );
     case "countdown":
     case "capturing":
       return (
-        <div className="screen">
-          <LivePreview streamMaxS={config.streamMaxS} />
-          <div className="countdown">
-            {session.phase === "countdown" ? session.count : "Smile!"}
+        // Same tree shape as the screen above, so LivePreview stays mounted across the switch.
+        <div className={`screen flow flow--shooting flow--${session.phase}`}>
+          <div className="flow-stage">
+            <LivePreview streamMaxS={config.streamMaxS} />
+            <div className={`countdown countdown--${session.phase}`}>
+              {/* The key restarts the pop animation on every step. */}
+              <span key={session.phase === "countdown" ? session.count : "smile"}>
+                {session.phase === "countdown" ? session.count : "Smile!"}
+              </span>
+            </div>
           </div>
         </div>
       );
     case "review":
     case "saving":
       return (
-        <div className="screen">
-          {session.take && (
-            <img className="review" src={session.take.previewUrl} alt="Just taken, framed" />
-          )}
-          {errorBox}
-          <div className="actions">
-            <button
-              type="button"
-              className="secondary big"
-              disabled={busy || session.phase === "saving"}
-              onClick={() => run(() => api.retake(session.id))}
-            >
-              Retake
-            </button>
-            <button
-              type="button"
-              className="primary big"
-              disabled={busy || session.phase === "saving"}
-              onClick={() => run(() => api.use(session.id))}
-            >
-              {session.phase === "saving" ? "Saving…" : "Use this one"}
-            </button>
+        <div className={`screen flow flow--review flow--${session.phase}`}>
+          <div className="flow-stage">
+            {session.take && (
+              <img className="review" src={session.take.previewUrl} alt="Just taken, framed" />
+            )}
+          </div>
+          <div className="flow-side">
+            {errorBox}
+            <div className="actions flow-actions">
+              <button
+                type="button"
+                className="secondary big"
+                disabled={busy || session.phase === "saving"}
+                onClick={() => run(() => api.retake(session.id))}
+              >
+                Retake
+              </button>
+              <button
+                type="button"
+                className="primary big"
+                disabled={busy || session.phase === "saving"}
+                onClick={() => run(() => api.use(session.id))}
+              >
+                {session.phase === "saving" ? "Saving…" : "Use this one"}
+              </button>
+            </div>
           </div>
         </div>
       );
@@ -171,16 +189,18 @@ function AgeQuestion({
   if (step === "age") {
     return (
       <div className="screen centered">
-        <h1>Are you 18 or over?</h1>
-        <p>Ask the guest who will get the photo by email.</p>
-        {error}
-        <div className="actions">
-          <button type="button" className="primary big" onClick={() => setStep("minor")}>
-            Yes
-          </button>
-          <button type="button" className="secondary big" onClick={() => setStep("fetch-adult")}>
-            No
-          </button>
+        <div className="flow-card">
+          <h1>Are you 18 or over?</h1>
+          <p>Ask the guest who will get the photo by email.</p>
+          {error}
+          <div className="actions">
+            <button type="button" className="primary big" onClick={() => setStep("minor")}>
+              Yes
+            </button>
+            <button type="button" className="secondary big" onClick={() => setStep("fetch-adult")}>
+              No
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -188,54 +208,58 @@ function AgeQuestion({
   if (step === "fetch-adult") {
     return (
       <div className="screen centered">
-        <h1>We need a parent or guardian</h1>
-        <p>
-          Under 18s can be in the photo, but the adult responsible for them gets it by email. Ask
-          them to come over.
-        </p>
+        <div className="flow-card">
+          <h1>We need a parent or guardian</h1>
+          <p>
+            Under 18s can be in the photo, but the adult responsible for them gets it by email. Ask
+            them to come over.
+          </p>
+          {error}
+          <div className="actions">
+            <button
+              type="button"
+              className="primary big"
+              disabled={busy}
+              onClick={() => onStart(true)}
+            >
+              The adult is here
+            </button>
+          </div>
+          <button type="button" className="link" onClick={() => setStep("age")}>
+            Back
+          </button>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="screen centered">
+      <div className="flow-card">
+        <h1>Is anyone in the photo under 18?</h1>
+        <p>If so, it's your email we use, as the adult responsible for them.</p>
         {error}
         <div className="actions">
           <button
             type="button"
-            className="primary big"
+            className="secondary big"
             disabled={busy}
             onClick={() => onStart(true)}
           >
-            The adult is here
+            Yes
+          </button>
+          <button
+            type="button"
+            className="primary big"
+            disabled={busy}
+            onClick={() => onStart(false)}
+          >
+            No
           </button>
         </div>
         <button type="button" className="link" onClick={() => setStep("age")}>
           Back
         </button>
       </div>
-    );
-  }
-  return (
-    <div className="screen centered">
-      <h1>Is anyone in the photo under 18?</h1>
-      <p>If so, it's your email we use, as the adult responsible for them.</p>
-      {error}
-      <div className="actions">
-        <button
-          type="button"
-          className="secondary big"
-          disabled={busy}
-          onClick={() => onStart(true)}
-        >
-          Yes
-        </button>
-        <button
-          type="button"
-          className="primary big"
-          disabled={busy}
-          onClick={() => onStart(false)}
-        >
-          No
-        </button>
-      </div>
-      <button type="button" className="link" onClick={() => setStep("age")}>
-        Back
-      </button>
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ApiError, api, type Recent, type RecentPhoto } from "./api.ts";
+import { ApiError, api, type CameraSettings, type Recent, type RecentPhoto } from "./api.ts";
 import { type EmailEntry, EmailField } from "./EmailField.tsx";
 
 /** The last hour's photos with masked addresses and their state, refreshed every 5 s. */
@@ -28,16 +28,79 @@ export function StatusTab() {
       {recent?.banner && (
         <p className={`banner banner-${recent.banner.level}`}>{recent.banner.text}</p>
       )}
-      {recent && recent.photos.length === 0 && <p className="note">No photos in the last hour.</p>}
+      {recent && recent.photos.length === 0 && (
+        <p className="note status-empty">No photos in the last hour.</p>
+      )}
+      {!recent && !loadError && (
+        <ul className="photo-list status-loading" aria-hidden="true">
+          <li />
+          <li />
+          <li />
+        </ul>
+      )}
       <ul className="photo-list">
         {recent?.photos.map((photo) => (
           <PhotoRow key={photo.photoId} photo={photo} onChanged={load} />
         ))}
       </ul>
-      <p className="note">
+      <CameraLock />
+      <p className="note status-footer">
         <a href="/status">Booth status page</a>
       </p>
     </div>
+  );
+}
+
+/** Lock or unlock the camera's focus, brightness and colour. Shared by every open page. */
+function CameraLock() {
+  const [camera, setCamera] = useState<CameraSettings | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const load = () => api.camera().then(setCamera, () => undefined);
+    void load();
+    const timer = window.setInterval(load, 5000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  if (!camera) return null;
+  const toggle = async () => {
+    if (
+      camera.locked &&
+      !window.confirm("Unlock? The camera goes back to automatic until you lock it again.")
+    ) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      setCamera(await api.setCameraLock(!camera.locked));
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="camera-lock">
+      <div className="camera-lock-head">
+        <h2>Focus and brightness</h2>
+        <span className={`chip ${camera.locked ? "chip-delivered" : "chip-uploading"}`}>
+          {camera.locked ? "Locked" : "Automatic"}
+        </span>
+      </div>
+      <p className="note small">
+        {camera.locked
+          ? "Every photo uses the same focus, brightness and colour. Unlock if the lighting or the camera position changes, then lock again."
+          : "The camera adjusts itself for every photo. With someone in the chair under the booth lights, wait a few seconds, then lock."}
+      </p>
+      {error && <p className="error small">{error}</p>}
+      <button type="button" disabled={busy || !camera.open} onClick={toggle}>
+        {camera.locked ? "Unlock" : "Lock focus and brightness"}
+      </button>
+    </section>
   );
 }
 
@@ -69,7 +132,7 @@ function PhotoRow({ photo, onChanged }: { photo: RecentPhoto; onChanged: () => v
   });
 
   return (
-    <li>
+    <li className={`photo-item photo-item-${photo.state}`}>
       <div className="photo-row">
         <span className="time">{time}</span>
         <span className="email">{photo.emailMasked ?? "Address deleted"}</span>

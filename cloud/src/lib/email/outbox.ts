@@ -4,8 +4,8 @@
  * anything still due with `FOR UPDATE SKIP LOCKED`, so two sweeps never send the same row.
  *
  * A message row holds the address (`to_address`) and the download link (`body`); the email
- * itself (text, HTML and the photo attached) is built at send time, with the photo read from
- * storage. The link holds the token, so `body` is cleared once the message is final.
+ * itself (text and HTML, with the link; the photo is never attached) is built at send time.
+ * The link holds the token, so `body` is cleared once the message is final.
  *
  * Retries back off from 30 s, doubling, up to 2 h, for up to 24 h (`give_up_at`); then the
  * message is `failed` and shows in admin with Resend and Fix email. `give_up_at` holds for
@@ -27,7 +27,7 @@ import type { AppContext } from "../context.ts";
 import type { Db } from "../db.ts";
 import { describeError, logError } from "../log.ts";
 import { alertOps } from "../ops-alerts.ts";
-import { buildPhotoEmail, PHOTO_ATTACHMENT_FILENAME } from "./message.ts";
+import { buildPhotoEmail } from "./message.ts";
 import type { EmailSendResult } from "./types.ts";
 
 export const RETRY_BASE_S = 30;
@@ -212,10 +212,13 @@ async function retryOrFail(
   return "retry";
 }
 
-type Attachment = { ok: true; data: Uint8Array; expiresAt: Date } | { ok: false; error: string };
+type PhotoForEmail = { ok: true; expiresAt: Date } | { ok: false; error: string };
 
-/** The photo file and the link's expiry, read at send time. */
-async function loadPhoto(ctx: AppContext, message: ClaimedMessage): Promise<Attachment | null> {
+/**
+ * The link's expiry, read at send time. The photo file is not attached, but it is still read to
+ * check it exists, so nobody is emailed a link to a photo that is gone. Null if it is gone.
+ */
+async function loadPhoto(ctx: AppContext, message: ClaimedMessage): Promise<PhotoForEmail | null> {
   if (!message.photo_id) return { ok: false, error: "no_photo" };
   const [row] = await ctx.sql<
     { storage_path: string; delete_after: Date; expires_at: Date | null; status: string }[]
@@ -225,14 +228,14 @@ async function loadPhoto(ctx: AppContext, message: ClaimedMessage): Promise<Atta
     where p.id = ${message.photo_id}
   `;
   if (!row || row.status === "deleted") return null;
-  let data: Uint8Array | null;
   try {
-    data = await ctx.storage.getObject(row.storage_path);
+    // ponytail: reads the whole file (about 500 KB) just to see it exists; add a head/exists
+    // call to the storage drivers if email volume ever makes this matter.
+    if (!(await ctx.storage.getObject(row.storage_path))) return null;
   } catch (error) {
     return { ok: false, error: `storage: ${describeError(error).slice(0, 80)}` };
   }
-  if (!data) return null;
-  return { ok: true, data, expiresAt: row.expires_at ?? row.delete_after };
+  return { ok: true, expiresAt: row.expires_at ?? row.delete_after };
 }
 
 /** Checks the limits and sends one claimed message. */
@@ -281,7 +284,6 @@ async function sendClaimed(ctx: AppContext, message: ClaimedMessage): Promise<Se
     result = await ctx.email.send({
       to: message.to_address,
       ...content,
-      attachments: [{ filename: PHOTO_ATTACHMENT_FILENAME, content: photo.data }],
       idempotencyKey: emailIdempotencyKey(message.id),
       tags: [{ name: "kind", value: "photo" }],
     });

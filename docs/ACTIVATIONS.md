@@ -179,7 +179,7 @@ The chair is about 2.6 m tall, in a space 2.89 m high.
 - They climb onto the umpire's chair in front of a stadium crowd mural.
 - An ambassador triggers the photo from an iPad, and the guest picks the shot or retakes it.
 - The guest (or the adult responsible for a child in the photo) types their email address on the iPad. If the domain looks like a typo, the iPad asks "Did you mean gmail.com?", then reads the address back in large type to confirm. They tick one box to agree to the photo being emailed. There is no marketing opt-in.
-- The photo arrives by email, attached, with a link to a Haier download page (Download, Share, Delete my photo, Not your photo?).
+- The photo arrives by email as a link to a Haier download page (Download, Share, Delete my photo, Not your photo?).
 
 ### Flow
 
@@ -194,7 +194,7 @@ sequenceDiagram
     Pi-->>A: Preview
     A->>Pi: Guest's email, checked and confirmed
     Pi->>C: Upload framed photo (5G)
-    C->>G: Email with the photo attached + download link
+    C->>G: Email with the download link (no attachment)
 ```
 
 ### How it works
@@ -204,12 +204,12 @@ sequenceDiagram
 - **The iPad is only the remote control.** It sends the trigger, the two age answers, the email address and the consent tick to the Pi over the booth Wi-Fi, and keeps nothing itself. The Pi checks the address and suggests a fix for a likely typo.
 - **Focus and exposure are locked in software,** so every guest's photo looks the same.
 - **Photos are saved on the Pi first, then sent.** If the 5G link drops, photos queue and go out when it returns. A dropout delays an email but does not lose a photo.
-- **The cloud stores the photo and emails it,** as an attachment plus a download link, using a private Vercel Blob store and Resend.
+- **The cloud stores the photo and emails a link to it,** using a private Vercel Blob store and Resend. The photo is not attached to the email.
 - **The iPad shows each photo's status,** including "Email bounced" with **Fix email** if the address was refused.
 
 ### Things to know
 
-- **An emailed photo cannot be recalled.** Delete my photo and Not your photo? remove the cloud copy and stop the link working, but the attached copy stays in the inbox. A mistyped address sends the photo to a stranger, which is why the address is read back before the photo is sent.
+- **A link can be withdrawn; an attachment could not.** The email carries only the link, so Delete my photo and Not your photo? remove the only copy, and Fix email kills a link sent to a mistyped address. Until then that link works for whoever received it, which is why the address is read back before the photo is sent.
 - Resend has no Australian region, so guest email addresses and photos pass through an overseas processor. Haier's privacy policy must say so.
 - The Pi deletes the photo and the address 24 hours after the cloud confirms it has them. The cloud keeps the photo, the address and the download link until the proposed date of 28 February 2027 (see [PLAN.md](PLAN.md#age-consent-and-data-policy)).
 - Photo quality depends on Taboo's photo lighting on the chair. A Pi camera does not do the automatic clean-up a phone does.
@@ -307,7 +307,7 @@ Start-up behaviour: both Pis and the mini PC should boot straight into their app
 
 - **5G signal in the container.** Two activations now depend on it. Test early at bump-in, and ask Taboo whether a venue network line is available as a fallback.
 - **Tennis game hosting.** Confirm how Neon Badger publishes the PlayCanvas build: on another website (which must let our wrapper show it in a frame), or as an exported zip that our cloud app serves. Nobody has checked yet whether PlayCanvas's own hosting allows that. Also confirm whether the game tells the wrapper when a game has finished, and how big the build is, which sets how much 5G data the bench uses.
-- **Consent and privacy.** Only the photo moment collects guest information: email addresses and photos, some of children, and no phone numbers. Photos are emailed as attachments, which cannot be recalled. The games keep a display name on their own machine only, and the tennis game collects nothing. Haier's privacy and legal contact to sign off the photo moment, supply its consent wording and decide how long photos and email addresses are kept. See [PLAN.md](PLAN.md#age-consent-and-data-policy).
+- **Consent and privacy.** Only the photo moment collects guest information: email addresses and photos, some of children, and no phone numbers. Photos are emailed as a link only, with nothing attached, so a link can be cancelled. The games keep a display name on their own machine only, and the tennis game collects nothing. Haier's privacy and legal contact to sign off the photo moment, supply its consent wording and decide how long photos and email addresses are kept. See [PLAN.md](PLAN.md#age-consent-and-data-policy).
 - **Email sending domain** and whether replies go to a monitored inbox or no-reply. Haier and Taboo to choose.
 - **Leaderboard names.** Decide between a profanity filter and ambassador approval.
 - **Light speed and target size** for the Precision Game, and the **difficulty curve** for Rally. Both are tuned on the bench.

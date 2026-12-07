@@ -144,3 +144,6 @@ blob-report/
 # Claude Code agent worktrees (local only)
 .claude/worktrees/
 .vercel
+
+# Credentials for the live systems. Never commit: this repo is public.
+*.local.md

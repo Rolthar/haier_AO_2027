@@ -25,7 +25,10 @@ export function App() {
   return (
     <div className="app">
       <header>
-        <span className="brand">Haier</span>
+        <span className="brand">
+          Haier
+          <span className="brand-label">Performance Lab · Photo</span>
+        </span>
         <nav>
           <button
             type="button"

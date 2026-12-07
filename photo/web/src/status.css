@@ -1,0 +1,260 @@
+/* Status tab: photo list, delivery chips, row actions. Tokens come from styles.css. */
+.photo-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.photo-list:empty {
+  display: none;
+}
+
+/* One photo: a panel with a state-coloured edge, like the station page's live panel. */
+.photo-list li {
+  background: var(--hpl-panel);
+  border-left: 10px solid var(--hpl-line);
+  border-radius: var(--hpl-radius);
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.photo-list .photo-item-uploading {
+  border-left-color: var(--hpl-gold);
+}
+
+.photo-list .photo-item-delivered {
+  border-left-color: var(--hpl-ok);
+}
+
+.photo-list .photo-item-bounced,
+.photo-list .photo-item-email_failed,
+.photo-list .photo-item-attention {
+  border-left-color: var(--hpl-bad);
+}
+
+.photo-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  font-size: 22px;
+}
+
+.photo-row .time {
+  flex: none;
+  min-width: 5.5ch;
+  color: var(--hpl-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.photo-row .email {
+  flex: 1 1 12ch;
+  min-width: 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+/* Delivery chips. The glyph differs as well as the colour: dot = waiting, ring = in progress,
+   tick = done, "!" = needs a person. */
+.chip {
+  flex: none;
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 999px;
+  border: 2px solid var(--hpl-line);
+  padding: 8px 16px;
+  font-size: 18px;
+  font-weight: 700;
+  max-width: 100%;
+  white-space: nowrap;
+  color: var(--hpl-text);
+}
+
+.chip::before {
+  content: "\25CF";
+  color: var(--hpl-muted);
+}
+
+/* Neutral: in the cloud, waiting on the email. */
+.chip-uploaded,
+.chip-queued,
+.chip-email_sent {
+  background: var(--hpl-info-bg);
+}
+
+/* In progress. */
+.chip-uploading {
+  background: var(--hpl-warn-bg);
+  border-color: var(--hpl-gold);
+}
+
+.chip-uploading::before {
+  content: "\25CC";
+  color: var(--hpl-gold);
+  animation: status-pulse 1.2s ease-in-out infinite alternate;
+}
+
+/* Success. */
+.chip-delivered {
+  background: var(--hpl-ok-bg);
+  border-color: var(--hpl-ok);
+}
+
+.chip-delivered::before {
+  content: "\2713";
+  color: var(--hpl-ok);
+}
+
+/* Problem. */
+.chip-bounced,
+.chip-email_failed,
+.chip-attention {
+  background: var(--hpl-bad-bg);
+  border-color: var(--hpl-bad);
+}
+
+.chip-bounced::before,
+.chip-email_failed::before,
+.chip-attention::before {
+  content: "!";
+  color: var(--hpl-bad);
+  font-weight: 900;
+}
+
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.row-actions:empty {
+  display: none;
+}
+
+.row-actions button {
+  min-height: var(--hpl-touch);
+}
+
+/* Per-row result and error messages: tinted panels, light text. */
+.photo-list .error,
+.photo-list .ok {
+  border-radius: var(--hpl-radius-sm);
+  padding: 10px 14px;
+  color: var(--hpl-text);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.photo-list .error {
+  background: var(--hpl-bad-bg);
+  border: 2px solid var(--hpl-bad);
+}
+
+.photo-list .ok {
+  background: var(--hpl-ok-bg);
+  border: 2px solid var(--hpl-ok);
+}
+
+/* Nothing in the last hour. */
+.status-empty {
+  border: 2px dashed var(--hpl-line);
+  border-radius: var(--hpl-radius);
+  padding: 56px 24px;
+  text-align: center;
+  font-size: 22px;
+}
+
+/* First load: three placeholder rows, no wording. */
+.status-loading li {
+  min-height: 84px;
+  animation: status-pulse 0.9s ease-in-out infinite alternate;
+}
+
+@keyframes status-pulse {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status-loading li,
+  .chip-uploading::before {
+    animation: none;
+  }
+}
+
+.status-footer {
+  margin-top: auto;
+  text-align: center;
+}
+
+.status-footer a {
+  display: inline-block;
+  padding: 18px 24px;
+  color: var(--hpl-muted);
+}
+
+/* Phones (360 to 430 px wide, portrait): each row stacks. Email on its own line, then time and
+   chip, then full-width actions. */
+@media (max-width: 480px) {
+  .photo-list li {
+    border-left-width: 6px;
+    padding: 14px;
+  }
+
+  .photo-row {
+    font-size: 19px;
+  }
+
+  .photo-row .email {
+    order: -1;
+    flex: 1 1 100%;
+  }
+
+  .chip {
+    font-size: 16px;
+    padding: 6px 12px;
+    white-space: normal;
+  }
+
+  .row-actions button {
+    flex: 1 1 auto;
+    min-height: 48px;
+  }
+
+  .status-empty {
+    padding: 36px 16px;
+    font-size: 19px;
+  }
+}
+
+
+/* Camera lock: one settings panel under the photo list. */
+.camera-lock {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 8px;
+  padding: 16px;
+  background: var(--hpl-panel);
+  border: 1px solid var(--hpl-line);
+  border-radius: var(--hpl-radius);
+}
+
+.camera-lock-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}

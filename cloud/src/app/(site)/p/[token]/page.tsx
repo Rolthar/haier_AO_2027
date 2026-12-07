@@ -115,8 +115,8 @@ export default async function DownloadPage({
             Available until {formatExpiryDate(view.expiresAt)}, then deleted.
           </p>
           <p className="notice">
-            We also emailed you a copy of this photo. Deleting it here removes the online copy and
-            this link, but not the copy in your email.
+            This link is the only copy we sent you. Save the photo to keep it. Deleting it here
+            removes the photo and this link for good.
           </p>
         </div>
         <RemoveButtons token={token} />

@@ -3,7 +3,7 @@
     age question → ready → countdown (on the Pi's clock) → capturing → review
         → retake (back to ready) or use → saving → details (email, read-back, consent) → sent
 
-Photos go by email only (the photo attached, plus a download link), so an address is required,
+Photos go by email only (a download link; the photo is never attached), so an address is required,
 and only an adult gives one: the guest, or the adult responsible for a child in the photo.
 Every session is therefore an adult's.
 

@@ -100,8 +100,9 @@ Every consent the Photo Pi records must be on file in `consent_texts`, with the 
 
 ## How the email outbox behaves
 
-- The email has the framed photo attached (`haier-performance-lab.jpg`, read from storage at
-  send time, about 500 KB) and a link to the download page, with "available until <date>", the
+- The email has a link to the download page and no attachment (changed 7 December 2026, so a
+  wrong address can be put right and deleting a photo deletes every copy). The photo file is
+  still read at send time, only to check it exists. The email also has "available until <date>", the
   privacy policy and a note about "Not your photo?". It is factual only (no offers, no opt-ins),
   so it stays outside the Spam Act's commercial-message rules. `src/lib/email/message.ts`.
 - Sent straight after upload; swept every minute (`FOR UPDATE SKIP LOCKED`). Retries back off
@@ -120,9 +121,9 @@ Every consent the Photo Pi records must be on file in `consent_texts`, with the 
 - Webhooks: `email.delivered` → delivered; `email.bounced` and `email.complained` → bounced
   ("Email bounced" on the iPad and in admin, with Fix email); `email.delivery_delayed` is only
   logged. Matched on Resend's email id.
-- The Resend button and Fix email make a new link and revoke the old one. A copy already emailed (to a
-  wrong address, say) can't be recalled: only its link stops working. The download page says
-  so: deleting there removes the online copy and the link, not the emailed copy.
+- The Resend button and Fix email make a new link and revoke the old one. The email
+  never carries the photo, so a wrong address is left with a link that no longer works. The
+  download page says that the link is the only copy sent, and that deleting there is final.
 - The message row holds the link (with its token), so it is cleared once a message is sent,
   failed or cancelled; only the token's hash (the download link) is kept.
 - A message cancelled by Fix email while it was being sent stays `cancelled` (its `sent_at` is
@@ -131,10 +132,30 @@ Every consent the Photo Pi records must be on file in `consent_texts`, with the 
 ## Data location
 
 The database and photos stay in Sydney. Resend has no Australian region: each photo email (the
-address, the photo attached and the link) is processed and kept for a while by Resend outside
+address and the link, not the photo) is processed and kept for a while by Resend outside
 Australia (choose the region closest to Australia when creating the account, and set the
 shortest data retention Resend offers). Haier's privacy policy and the consent wording must
-cover sending the photo by email through an overseas provider.
+cover emailing the link through an overseas provider.
+
+## The live deployment
+
+Set up on 7 December 2026. This is the deployment the Photo Pi points at.
+
+| | |
+|---|---|
+| Address | https://haier-ao-2027.vercel.app (the only domain so far; `admin.`, `p.` and `play.` domains are not set up) |
+| Vercel project | `haier-ao-2027`, team "Rolthar's projects", deploys from `main` |
+| Admin sign-in | https://haier-ao-2027.vercel.app/admin/login |
+| First admin | Dominic, role `admin` (email and password are in `docs/CREDENTIALS.local.md`, which is not in git) |
+| Health check | https://haier-ao-2027.vercel.app/api/v1/health returns `{"ok":true}` |
+
+- **Sign-in is by email address.** There are no usernames: the login form and the accounts code only accept an email.
+- **No credentials are written here.** This repo is public on GitHub. The admin email, the password and the Photo Pi's device token are in `docs/CREDENTIALS.local.md`, which git ignores, on Dominic's PC. To change the password, an admin uses the Users screen.
+- **Two-step sign-in is required.** The first sign-in shows a QR code to scan into an authenticator app.
+- **Already done on this deployment:** migrations (`db:migrate` reports "Database is up to date") and the consent wording for `photo-delivery-v2`.
+- **Photo Pi connected:** a device was added under Admin > Devices on 7 December 2026 and its token is on the Pi as `DEVICE_TOKEN` (see [docs/PHOTO_PI_SETUP.md](../docs/PHOTO_PI_SETUP.md)). The first photo uploaded the same day.
+
+`BETTER_AUTH_SECRET` is stored in Vercel as a sensitive variable, so it cannot be read back from the dashboard or the API. `admin:create` does not need the real one: it only hashes the password, which does not use the secret, so any placeholder value of 32 or more characters works there. The database URL can be read from Vercel (Storage > the Neon database, or the `DATABASE_URL` variable).
 
 ## Setup on Vercel
 
@@ -194,7 +215,7 @@ laptop with this repo checked out (`pnpm install` done), and step 9, in Resend.
      `email.delivered`, `email.bounced`, `email.complained` and `email.delivery_delayed`. Copy
      its signing secret (`whsec_…`) into `RESEND_WEBHOOK_SECRET` and redeploy.
    - **Before go-live:** send a test photo to a Gmail, an Outlook and an iCloud address; check it
-     arrives in the inbox (not spam) with the photo attached, that "show original" says SPF,
+     arrives in the inbox (not spam) and its link opens the photo, that "show original" says SPF,
      DKIM and DMARC pass, and that admin shows it as delivered. Send one to
      `bounced@resend.dev` and check admin shows "Email bounced".
 10. **The tennis game.** If `TENNIS_GAME_URL` is on another origin, that host must allow

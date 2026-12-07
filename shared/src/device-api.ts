@@ -97,7 +97,7 @@ export const PhotoBytesSchema = z.number().int().positive().max(PHOTO_MAX_BYTES)
 /**
  * POST /api/v1/device/photos. Safe to repeat: the cloud inserts the photo only if it is new.
  *
- * Photos are delivered by email only (the photo attached, plus a download link), so every photo
+ * Photos are delivered by email only (a download link; the photo is never attached), so every photo
  * has an address, and only an adult gives one: the guest, or the responsible adult when a child
  * is in the photo (`minorInPhoto`). The address is normalised by `parseEmail` (lower case).
  */
@@ -182,8 +182,8 @@ export type PhotoCompleteResponse = z.infer<typeof PhotoCompleteResponseSchema>;
  * relays the ambassador's Fix email and Resend.
  *
  * `fix_email` revokes the old download link (including the token the Pi made) and the cloud
- * mints the replacement link token itself; the Pi never learns it. A copy already emailed to the
- * wrong address cannot be recalled; only its link stops working.
+ * mints the replacement link token itself; the Pi never learns it. The email carries only the
+ * link, so the wrong address is left with a link that no longer works.
  * Only an adult can give an address, so the command must carry `adultConfirmed: true`.
  */
 export const PhotoCommandRequestSchema = z.discriminatedUnion("type", [

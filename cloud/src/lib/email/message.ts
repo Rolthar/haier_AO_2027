@@ -1,12 +1,13 @@
 /**
- * The photo email: the framed photo attached, plus the download page link. Factual only (no
+ * The photo email: a link to the download page. The photo is never attached, so a copy sent to
+ * a wrong address can be withdrawn by revoking the link, and deleting the photo deletes every
+ * copy. Factual only (no
  * offers, no marketing, no opt-ins), so it stays a transactional message outside the Spam Act's
  * commercial-message rules. Plain text plus simple inline-styled HTML; everything interpolated
  * into the HTML is escaped.
  */
 
 export const PHOTO_EMAIL_SUBJECT = "Your Haier Performance Lab photo";
-export const PHOTO_ATTACHMENT_FILENAME = "haier-performance-lab.jpg";
 
 /** `28 February 2027`, in Melbourne time. Also used by the download page. */
 export function formatExpiryDate(date: Date): string {
@@ -67,12 +68,12 @@ export function buildPhotoEmail({ url, expiresAt, privacyPolicyUrl }: PhotoEmail
   const text = [
     "Hi,",
     "",
-    "Here is your photo from the Haier Performance Lab at the Australian Open. It is attached to this email.",
+    "Your photo from the Haier Performance Lab at the Australian Open is ready.",
     "",
-    `You can also download or share it from this page until ${until}:`,
+    `You can view, download or share it from this page until ${until}:`,
     url,
     "",
-    "After that date the online copy and the link are deleted.",
+    "After that date the photo and the link are deleted.",
     "",
     'Not your photo? Open the link and choose "Not your photo?". We will delete it.',
     "",
@@ -91,11 +92,11 @@ export function buildPhotoEmail({ url, expiresAt, privacyPolicyUrl }: PhotoEmail
 <div style="max-width:560px;margin:0 auto;padding:24px 16px">
 <p style="margin:0 0 24px;font-size:20px;font-weight:bold;color:#005aaa">Haier Performance Lab</p>
 <p ${p}>Hi,</p>
-<p ${p}>Here is your photo from the Haier Performance Lab at the Australian Open. It is attached to this email.</p>
-<p ${p}>You can also download or share it from this page until ${e(until)}:</p>
+<p ${p}>Your photo from the Haier Performance Lab at the Australian Open is ready.</p>
+<p ${p}>You can view, download or share it from this page until ${e(until)}:</p>
 <p style="margin:0 0 24px"><a href="${e(url)}" style="display:inline-block;padding:12px 20px;background:#005aaa;color:#ffffff;text-decoration:none;border-radius:6px;font-size:16px">Open your photo</a></p>
 <p ${small}>Or copy this link: <a href="${e(url)}" style="color:#005aaa">${e(url)}</a></p>
-<p ${p}>After that date the online copy and the link are deleted.</p>
+<p ${p}>After that date the photo and the link are deleted.</p>
 <p ${p}>Not your photo? Open the link and choose &quot;Not your photo?&quot;. We will delete it.</p>
 <hr style="border:none;border-top:1px solid #dddddd;margin:24px 0">
 <p ${small}>Haier Australia</p>

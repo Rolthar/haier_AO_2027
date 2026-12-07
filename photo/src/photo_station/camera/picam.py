@@ -8,13 +8,14 @@ from __future__ import annotations
 
 import logging
 import threading
+from datetime import datetime
 from typing import Any
 
 from libcamera import controls  # type: ignore[import-not-found]
 from picamera2 import Picamera2  # type: ignore[import-not-found]
 from PIL import Image
 
-from ..calibration import load_calibration
+from ..calibration import Calibration, load_calibration, lock_exposure, save_calibration
 from ..config import Settings
 from .base import Camera, rotate
 
@@ -74,6 +75,43 @@ class PicameraCamera(Camera):
                 self._picam.stop()
                 self._picam.close()
                 self._picam = None
+
+    def lock_settings(self) -> None:
+        """The same measurement as photo-calibrate, taken from the running camera: it has been
+        on auto, so its current values are already settled on the scene in front of it."""
+        with self._lock:
+            if self._picam is None:
+                raise RuntimeError("camera is not running")
+            metadata = self._picam.capture_metadata()
+            exposure, gain = lock_exposure(metadata["ExposureTime"], metadata["AnalogueGain"])
+            calibration = Calibration(
+                exposure_time_us=exposure,
+                analogue_gain=gain,
+                colour_gains=tuple(round(g, 4) for g in metadata["ColourGains"]),
+                lens_position=round(metadata.get("LensPosition", 0.3), 3),
+                measured_at=datetime.now().astimezone().isoformat(timespec="seconds"),
+            )
+            save_calibration(self.settings.calibration_path, calibration)
+            locked = {**calibration.controls(), "AfMode": controls.AfModeEnum.Manual}
+            self._picam.set_controls(locked)
+            self._controls.update(locked)
+            self.calibrated = True
+        log.info("Camera settings locked: %s", calibration.model_dump())
+        if gain > 4.0:
+            log.warning("Gain above 4 means noisy photos. Ask for more light on the chair")
+
+    def unlock_settings(self) -> None:
+        with self._lock:
+            if self._picam is None:
+                raise RuntimeError("camera is not running")
+            self.settings.calibration_path.unlink(missing_ok=True)
+            auto = {"AeEnable": True, "AwbEnable": True, "AfMode": controls.AfModeEnum.Continuous}
+            self._picam.set_controls(auto)
+            for name in Calibration().controls():
+                self._controls.pop(name, None)
+            self._controls.update(auto)
+            self.calibrated = False
+        log.info("Camera settings unlocked: back to automatic")
 
     def grab_preview(self, want_image: bool) -> Image.Image | None:
         with self._lock:
