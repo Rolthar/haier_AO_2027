@@ -3,7 +3,7 @@ import type { StationState } from "@haier/shared/station-protocol";
 
 /** Precision: error in ms. Rally: rally length in seconds. */
 export function formatScore(station: StationId, score: number): string {
-  return station === "precision" ? `${score.toFixed(1)} ms` : `${(score / 1000).toFixed(1)} s`;
+  return station === "precision" ? `${score.toFixed(2)} ms` : `${(score / 1000).toFixed(1)} s`;
 }
 
 export const STATION_NAMES: Record<StationId, string> = {
@@ -26,8 +26,9 @@ export function settingLabel(key: string): string {
     Mm: "mm",
     Hz: "Hz",
     HzPerS: "Hz/s",
+    Deg: "degrees clockwise",
   };
-  const match = /(HzPerS|Ms|Mps|Mm|Hz)$/.exec(key);
+  const match = /(HzPerS|Ms|Mps|Mm|Hz|Deg)$/.exec(key);
   const base = match ? key.slice(0, -match[0].length) : key;
   const words = base.replace(/([A-Z])/g, " $1").toLowerCase();
   const label = words.charAt(0).toUpperCase() + words.slice(1);

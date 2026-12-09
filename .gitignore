@@ -147,3 +147,6 @@ blob-report/
 
 # Credentials for the live systems. Never commit: this repo is public.
 *.local.md
+
+# Scratch recordings and work in progress
+/wip/

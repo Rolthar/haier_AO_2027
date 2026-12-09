@@ -28,8 +28,11 @@ fi
 echo "== Packages"
 apt-get update
 # build-essential and python3 compile better-sqlite3 on 32-bit (install-release.sh). The 32-bit
-# Node binary needs libatomic1.
-apt-get install -y --no-install-recommends gpiod chromium curl kanshi rsync sqlite3 xz-utils   build-essential python3 libatomic1
+# Node binary needs libatomic1. PipeWire is the audio server: Chromium plays the TV page's sound
+# through pipewire-pulse, and a Pi 5 has no audio output but HDMI. The desktop image has it
+# already; naming it here covers a Lite image.
+apt-get install -y --no-install-recommends gpiod chromium curl kanshi rsync sqlite3 xz-utils   build-essential python3 libatomic1 \
+  pipewire pipewire-pulse pipewire-alsa wireplumber
 
 echo "== Node ${NODE_VERSION}"
 if [[ "$(/opt/node/bin/node --version 2>/dev/null || true)" != "${NODE_VERSION}" ]]; then

@@ -9,6 +9,9 @@ type Draft = Record<string, string>;
 /** Settings edited as dates (`YYYY-MM-DD`); empty means none. */
 const DATE_KEYS = ["eventStartDate"];
 
+/** Settings picked from a list. Precision only; absent means the first choice. */
+const CHOICES: Record<string, number[]> = { displayRotationDeg: [0, 90, 180, 270] };
+
 function toDraft(settings: StationSettings): Draft {
   const draft: Draft = {};
   for (const [key, value] of Object.entries(settings)) {
@@ -17,6 +20,9 @@ function toDraft(settings: StationSettings): Draft {
   for (const key of DATE_KEYS) {
     const value = (settings as Record<string, unknown>)[key];
     draft[key] = typeof value === "string" ? value : "";
+  }
+  if (settings.station === "precision") {
+    for (const [key, choices] of Object.entries(CHOICES)) draft[key] ??= String(choices[0]);
   }
   return draft;
 }
@@ -83,13 +89,28 @@ export function SettingsPage({ view }: { view: UseStation }) {
       </header>
       <form className="hpl-settings" onSubmit={save}>
         {Object.keys(draft).map((key) => (
-          <label key={key} className="hpl-settings__field">
+          <label key={key} className="hpl-settings__field" htmlFor={`setting-${key}`}>
             <span>{settingLabel(key)}</span>
-            <input
-              {...(DATE_KEYS.includes(key) ? { type: "date" } : { inputMode: "decimal" as const })}
-              value={draft[key]}
-              onChange={(e) => setDraft({ ...draft, [key]: e.target.value })}
-            />
+            {CHOICES[key] ? (
+              <select
+                id={`setting-${key}`}
+                value={draft[key]}
+                onChange={(e) => setDraft({ ...draft, [key]: e.target.value })}
+              >
+                {CHOICES[key].map((choice) => (
+                  <option key={choice}>{choice}</option>
+                ))}
+              </select>
+            ) : (
+              <input
+                id={`setting-${key}`}
+                {...(DATE_KEYS.includes(key)
+                  ? { type: "date" }
+                  : { inputMode: "decimal" as const })}
+                value={draft[key]}
+                onChange={(e) => setDraft({ ...draft, [key]: e.target.value })}
+              />
+            )}
           </label>
         ))}
         {problem ? <p className="hpl-error">{problem}</p> : null}

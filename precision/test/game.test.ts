@@ -5,7 +5,7 @@
 import type { PrecisionSettings } from "@haier/shared";
 import { createStation, type Station } from "@haier/station-server";
 import pino from "pino";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { TestClient } from "../../station/server/test/ws-client.ts";
 import { createPrecisionGame, type PrecisionGameApp } from "../src/app.ts";
 import { MockButton } from "../src/button.ts";
@@ -93,6 +93,16 @@ function nextLine(plasma: MockPlasmaLink, prefix: string): Promise<string> {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 describe("Precision game against the station server (mock hardware)", () => {
+  it("turns the TV page when the display rotation setting changes", async () => {
+    const { amb, tv } = await start();
+    expect((await tv()).rotationDeg).toBe(0);
+    amb.send({
+      type: "settings.set",
+      settings: { ...settings, displayRotationDeg: 180 },
+    });
+    await vi.waitFor(async () => expect((await tv()).rotationDeg).toBe(180));
+  });
+
   it("plays a game: poll, start, launch, press, result, leaderboard", async () => {
     const { station, button, plasma, amb, tv, play } = await start();
 
@@ -174,12 +184,12 @@ describe("Precision game against the station server (mock hardware)", () => {
     expect(scored).toHaveLength(2);
     expect(result.lastResult).toMatchObject({ outcome: "scored", score: Math.min(...scored) });
 
-    // Every try got its own zone place in the middle of the strip, and a countdown flash.
+    // Every try got its own zone place in the lower 70% of the strip, and a countdown flash.
     const zones = plasma.sent.filter((l) => l.startsWith("ZONE ")).map((l) => Number(l.slice(5)));
     expect(zones).toHaveLength(3);
     for (const z of zones) {
-      expect(z).toBeGreaterThanOrEqual(58);
-      expect(z).toBeLessThanOrEqual(208);
+      expect(z).toBeGreaterThanOrEqual(0);
+      expect(z).toBeLessThanOrEqual(179);
     }
     expect(plasma.sent.filter((l) => l.startsWith("COUNT "))).toHaveLength(3);
     expect(plasma.sent.find((l) => l.startsWith("COUNT "))).toMatch(/^COUNT \d+ 100$/);

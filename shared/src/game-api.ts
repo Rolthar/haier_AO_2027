@@ -53,6 +53,8 @@ export type GameSessionQuery = z.infer<typeof GameSessionQuerySchema>;
 /** `GET /game/session` */
 export const GameSessionResponseSchema = z.object({
   session: GameSessionSchema.nullable(),
+  /** The station's current settings, for what applies between games (the TV rotation). */
+  settings: StationSettingsSchema.optional(),
   /** Today's top 10, best first. */
   leaderboard: LeaderboardSchema,
 });

@@ -5,8 +5,8 @@
 | Command | Effect |
 |---|---|
 | `LAUNCH <speed mm/s> <zone mm>` | Start a run: the light starts at the top LED and moves down on the board's own clock. The zone is drawn at the bottom as `zone_leds(zone_mm)` LEDs, and the Pi's perfect hit is the centre of exactly those LEDs |
-| `ATTRACT <n>` | Attract pattern: 0 off, 1 a playlist of patterns 3 to 9 (12 s each), 2 a breathing zone, 3 a bouncing comet, 4 a rainbow river, 5 a sliding two-colour gradient, 6 two crossing comets, 7 sparkle, 8 a gradient bar that fills and drains, 9 rolling waves of one colour |
-| `RESULT <ms>` | Flash the zone: gold up to 10 ms, green up to 50 ms, orange above, red for `-1` (too early or missed) |
+| `ATTRACT <n>` | Attract pattern: 0 off, 1 a playlist of the moving patterns 3, 6, 7, 8 and 9 (12 s each), 2 a breathing zone, 3 a bouncing comet, 4 a rainbow river, 5 a sliding two-colour gradient, 6 two crossing comets, 7 sparkle, 8 a gradient bar that fills and drains, 9 rolling waves of one colour |
+| `RESULT <ms>` | Flash the zone: gold up to 10 ms, green up to 50 ms, orange above, red for `-1` (too early or missed). A hit also sends waves out from the zone both ways (`BURSTS` in `logic.py`): gold, four rainbow waves to both ends of the strip plus twinkles; green, three waves of 160 LEDs; orange, two waves of 80 LEDs. The longest burst (gold) ends about 2.2 s after the result, inside the 2.5 s a try's result shows |
 | `ZONE <first LED>` | Moves the zone: it is drawn upward from this LED (0 is the bottom LED, and the default). The Pi sends it before each `IDLE` |
 | `COUNT <ms left> <beat ms>` | The countdown: the zone, plus as many LEDs as the zone at the top flashing once per beat until the time is up (3 flashes for `COUNT 3000 1000`). Sent after `IDLE` |
 | `IDLE` | The zone only. Sent at the start of every countdown, so the firmware runs the garbage collector then, never during a run |

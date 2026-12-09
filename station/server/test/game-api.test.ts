@@ -67,7 +67,11 @@ describe("game API", () => {
 
     const empty = await call("GET", gameApiPaths.session);
     expect(empty.status).toBe(200);
-    expect(GameSessionResponseSchema.parse(empty.body)).toEqual({ session: null, leaderboard: [] });
+    expect(GameSessionResponseSchema.parse(empty.body)).toMatchObject({
+      session: null,
+      settings: { station: "precision" },
+      leaderboard: [],
+    });
 
     const id = await queueAndPlay("Sam");
     const waiting = GameSessionResponseSchema.parse((await call("GET", gameApiPaths.session)).body);

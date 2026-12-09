@@ -71,6 +71,8 @@ export interface TvState {
   leaderboard: LeaderboardEntry[];
   highlightEntryId: string | null;
   stationReachable: boolean;
+  /** The station's `displayRotationDeg` setting: the TV page turns itself this far clockwise. */
+  rotationDeg: number;
 }
 
 interface Run {
@@ -113,6 +115,7 @@ export class PrecisionGame {
     leaderboard: [],
     highlightEntryId: null,
     stationReachable: false,
+    rotationDeg: 0,
   };
   /** Sessions this game has finished or been refused; never started again. */
   private readonly done = new Set<string>();
@@ -192,6 +195,9 @@ export class PrecisionGame {
       });
       const body = GameSessionResponseSchema.parse(await res.json());
       this.tv.stationReachable = true;
+      if (body.settings?.station === "precision") {
+        this.tv.rotationDeg = body.settings.displayRotationDeg ?? 0;
+      }
       if (this.tv.phase !== "result" && this.tv.phase !== "leaderboard") {
         this.tv.leaderboard = body.leaderboard;
       }

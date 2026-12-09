@@ -168,7 +168,8 @@ input {
 }
 
 .hpl-name input,
-.hpl-settings input {
+.hpl-settings input,
+.hpl-settings select {
   flex: 1;
   min-height: 64px;
   font-size: 1.8rem;
@@ -282,7 +283,8 @@ input {
   font-size: 1.2rem;
 }
 
-.hpl-settings__field input {
+.hpl-settings__field input,
+.hpl-settings__field select {
   font-size: 1.4rem;
   min-height: 56px;
 }

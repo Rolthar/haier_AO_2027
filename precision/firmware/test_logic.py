@@ -246,6 +246,43 @@ class AttractPatternsTest(unittest.TestCase):
                 self.assertLessEqual(show.r.shown_current_ma(), logic.CURRENT_LIMIT_MA, pattern)
             self.assertTrue(any(c != BLACK for c in show.r.shown), pattern)
 
+    def test_better_hits_burst_further_and_misses_do_not_burst(self):
+        def burst(score_ms):
+            show = Show(Renderer())
+            show.command(("ZONE", 100), 0)
+            show.command(("RESULT", score_ms), 0)
+            lit = set()
+            for t in range(0, 2_500_000, 20_000):
+                show.command(("HB",), t)
+                show.tick(t)
+                self.assertLessEqual(show.r.shown_current_ma(), logic.CURRENT_LIMIT_MA)
+                lit |= {i for i, c in enumerate(show.r.shown) if c != BLACK}
+            return len(lit)
+
+        zone = logic.zone_leds(150)
+        self.assertEqual(burst(-1), zone)
+        self.assertTrue(zone < burst(200) < burst(30) < burst(5))
+        self.assertEqual(burst(5), NUM_LEDS)
+
+    def test_playlist_fades_to_dark_where_two_patterns_meet(self):
+        cycle = logic.ATTRACT_CYCLE_US
+        for step in range(len(logic.PLAYLIST)):
+            show = Show(Renderer())
+            show.command(("ATTRACT", 1), 0)
+            sums = []
+            for t in (step * cycle, step * cycle + cycle // 2):
+                frame = {}
+
+                def put(i, r, g, b):
+                    frame[i] = r + g + b
+
+                show.last_draw = None
+                show.command(("HB",), t)
+                show.tick(t, put)
+                sums.append(sum(frame.values()) + sum(sum(c) for c in show.r.shown))
+            self.assertEqual(sums[0], 0, step)
+            self.assertGreater(sums[1], 0, step)
+
     def test_playlist_moves_on_and_survives_the_rebase(self):
         show = Show(Renderer())
         show.command(("ATTRACT", 1), 0)

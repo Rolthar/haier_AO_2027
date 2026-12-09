@@ -5,8 +5,30 @@
  * players must watch the strip.
  */
 import { formatScore, Leaderboard } from "@haier/station-ui";
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { TvState } from "../src/game.ts";
+import attractUrl from "./sounds/attract.mp3";
+import clapUrl from "./sounds/clap.mp3";
+import failUrl from "./sounds/fail.ogg";
+import goUrl from "./sounds/go.ogg";
+import hitUrl from "./sounds/hit.mp3";
+import tickUrl from "./sounds/tick.ogg";
+import { type Sound, soundsFor } from "./sounds.ts";
+
+const SOUND_URLS: Record<Sound, string> = {
+  tick: tickUrl,
+  go: goUrl,
+  hit: hitUrl,
+  fail: failUrl,
+  clap: clapUrl,
+};
+/** How loud the attract music is against the game sounds (0 to 1). Tune it on the booth's TV. */
+const MUSIC_VOLUME = 0.4;
+/** Fade out when a game starts, and back in after it. */
+const MUSIC_FADE_MS = 1500;
+/** Overlap of the end of the track with its start when it loops. */
+const MUSIC_CROSSFADE_S = 3;
+const MUSIC_TICK_MS = 50;
 
 const STAGE_W = 1080;
 const STAGE_H = 1920;
@@ -14,15 +36,18 @@ const POLL_MS = 100;
 /** If the game was unreachable this long, reload the page once it answers (a new build, say). */
 const RELOAD_AFTER_DOWN_MS = 10_000;
 
-function useStageScale(): number {
+/** Fits the stage to the screen; turned 90 or 270 degrees, its width and height swap. */
+function useStageScale(rotationDeg: number): number {
   const [scale, setScale] = useState(1);
   useLayoutEffect(() => {
-    const fitStage = () =>
-      setScale(Math.min(window.innerWidth / STAGE_W, window.innerHeight / STAGE_H));
+    const sideways = rotationDeg % 180 !== 0;
+    const w = sideways ? STAGE_H : STAGE_W;
+    const h = sideways ? STAGE_W : STAGE_H;
+    const fitStage = () => setScale(Math.min(window.innerWidth / w, window.innerHeight / h));
     fitStage();
     window.addEventListener("resize", fitStage);
     return () => window.removeEventListener("resize", fitStage);
-  }, []);
+  }, [rotationDeg]);
   return scale;
 }
 
@@ -75,6 +100,73 @@ function useGameState(): { state: TvState | null; online: boolean } {
     return () => clearInterval(timer);
   }, []);
   return { state, online };
+}
+
+/**
+ * Plays the sounds for each change of state through the TV's speakers. The kiosk's Chromium runs
+ * with `--autoplay-policy=no-user-gesture-required`; in a normal browser the page stays silent
+ * until it is clicked.
+ */
+function useSounds(state: TvState | null): void {
+  const prev = useRef<TvState | null>(null);
+  const players = useRef<Partial<Record<Sound, HTMLAudioElement>>>({});
+  // Fetch the files up front, so the first countdown tick is not late.
+  useEffect(() => {
+    for (const [name, url] of Object.entries(SOUND_URLS) as [Sound, string][]) {
+      const player = new Audio(url);
+      player.preload = "auto";
+      players.current[name] = player;
+    }
+  }, []);
+  useEffect(() => {
+    if (!state) return;
+    for (const name of soundsFor(prev.current, state)) {
+      const player = players.current[name];
+      if (!player) continue;
+      player.currentTime = 0;
+      void player.play().catch(() => {});
+    }
+    prev.current = state;
+  }, [state]);
+}
+
+/**
+ * Loops the attract music while nobody is playing (attract and the leaderboard). It fades out for
+ * a game and back in after it, picking up where it stopped, and crossfades into itself at the loop.
+ */
+function useAttractMusic(phase: TvState["phase"] | undefined): void {
+  const wanted = useRef(false);
+  wanted.current = phase === "attract" || phase === "leaderboard";
+  useEffect(() => {
+    // Two players of the same file: near the end of one, the other starts, and they crossfade.
+    const tracks = [new Audio(attractUrl), new Audio(attractUrl)];
+    let active = 0;
+    let master = 0; // 0 to 1: fades the music in and out around a game
+    const timer = setInterval(() => {
+      const step = MUSIC_TICK_MS / MUSIC_FADE_MS;
+      master = Math.min(1, Math.max(0, master + (wanted.current ? step : -step)));
+      if (master === 0) {
+        for (const t of tracks) t.pause();
+        return;
+      }
+      const left = (t: HTMLAudioElement) => (t.duration || Infinity) - t.currentTime;
+      let cur = tracks[active] as HTMLAudioElement;
+      if (left(cur) <= MUSIC_CROSSFADE_S) {
+        active = 1 - active;
+        cur = tracks[active] as HTMLAudioElement;
+        cur.currentTime = 0;
+      }
+      if (cur.paused) void cur.play().catch(() => {});
+      for (const t of tracks) {
+        const level = Math.min(1, t.currentTime / MUSIC_CROSSFADE_S, left(t) / MUSIC_CROSSFADE_S);
+        t.volume = MUSIC_VOLUME * master * Math.max(0, level);
+      }
+    }, MUSIC_TICK_MS);
+    return () => {
+      clearInterval(timer);
+      for (const t of tracks) t.pause();
+    };
+  }, []);
 }
 
 function Attract({ state }: { state: TvState }) {
@@ -192,10 +284,13 @@ function Screen({ state }: { state: TvState }) {
 export function Display() {
   const { state, online } = useGameState();
   useSpaceBarButton();
-  const scale = useStageScale();
+  useSounds(state);
+  useAttractMusic(state?.phase);
+  const rotationDeg = state?.rotationDeg ?? 0;
+  const scale = useStageScale(rotationDeg);
   return (
     <div className="tv-viewport">
-      <div className="tv-stage" style={{ transform: `scale(${scale})` }}>
+      <div className="tv-stage" style={{ transform: `rotate(${rotationDeg}deg) scale(${scale})` }}>
         <header className="tv-header">
           <span>HAIER PERFORMANCE LAB</span>
           <span className="tv-header__game">PRECISION</span>

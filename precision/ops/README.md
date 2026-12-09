@@ -29,6 +29,7 @@ The game polls the station's game API on `127.0.0.1:8080/game/*`, exactly like R
 2. Copy this folder over and run `sudo ./provision.sh`.
 3. Log in on the desktop as `haier`, rotate the display to portrait in Screen Configuration (1080p60, not 4K) and save. This writes `~/.config/kanshi/config`, which the labwc autostart applies with `kanshi &` at every login.
 4. **Rotation check:** reboot with the TV connected, then switch the TV off and on again. The TV page must come back in portrait both times. With the EDID emulator fitted, also check after unplugging the HDMI cable. If it comes up landscape, open Screen Configuration again, save, and check `~/.config/kanshi/config` names the HDMI output.
+   If the TV is mounted the other way up on site, no keyboard is needed: on the iPad, **Settings › Display rotation** turns the TV page by 90, 180 or 270 degrees on top of the desktop's rotation, within a second of saving. It also rescues a TV that came up landscape (choose 90 or 270).
 5. Put the app version in `/etc/haier/precision.env`:
 
    ```sh
@@ -76,6 +77,11 @@ The code is the same on both. The test suites pass on Node 22 and Node 24.
 - `curl http://127.0.0.1:8080/health`: the station. `health.gameConnected` is true while the game polls; `clockSynced` should be true once online.
 - `curl http://127.0.0.1:8081/health`: the game. `buttonConnected` and `plasmaConnected` should be true; `stationReachable` too.
 - `journalctl -u precision-station -f` and `journalctl -u precision-game -f`; `journalctl --user -u precision-kiosk` for Chromium.
+- **Sound on the TV.** The TV page plays the attract music and game sounds through Chromium, PipeWire and the HDMI cable (a Pi 5 has no other audio output). As `haier` on the Pi:
+  - `wpctl status` must list an HDMI output under Sinks, marked `*` as the default. Only "Dummy Output" means PipeWire found no HDMI audio: check the TV is on and on the Pi's `HDMI0` port, then `systemctl --user restart wireplumber pipewire pipewire-pulse`.
+  - `pw-play /usr/share/sounds/alsa/Front_Center.wav` plays a test voice without the browser. Silent here is the Pi or the TV; sound here but none from the page is Chromium (`journalctl --user -u precision-kiosk`).
+  - The kiosk sets the output to full volume at start, so loudness is set with the TV's remote. The music's level against the game sounds is `MUSIC_VOLUME` in `precision/display/Display.tsx`.
+  - **Check again with the EDID emulator fitted.** The emulator answers for the TV, so one that does not report audio support may leave the TV silent. Not yet tested on this Pi.
 - gpiomon finds the button by its line name `GPIO21`. If that fails it falls back to `gpiochip0` line 21; `gpiodetect` should list `gpiochip0 [pinctrl-rp1]`. Override with `BUTTON_LINE_NAME`, `BUTTON_CHIP` and `BUTTON_LINE` in `/etc/haier/precision-game.env`; `PLASMA_PATH` (default `/dev/plasma`) too.
 - Kill Chromium (`pkill chromium`): the kiosk must come back within a few seconds.
 - If the game restarts mid-game (crash or deploy), it finds the session still playing and runs it again from the countdown: the player gets a fresh go. The game logs "session was already playing; starting it again".

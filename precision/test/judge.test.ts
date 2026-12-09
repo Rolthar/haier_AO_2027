@@ -59,17 +59,17 @@ describe("judging", () => {
   const launch = 10_000_000_000n;
   const target = targetTimeNs(launch, settings);
 
-  it("scores the absolute error in ms, to 0.1 ms", () => {
+  it("scores the absolute error in ms, to 0.01 ms", () => {
     expect(judgePress(target, launch, settings)).toEqual({ outcome: "scored", errorMs: 0 });
-    expect(judgePress(target + ms(4.74), launch, settings)).toEqual({
+    expect(judgePress(target + ms(4.744), launch, settings)).toEqual({
       outcome: "scored",
-      errorMs: 4.7,
+      errorMs: 4.74,
     });
-    expect(judgePress(target - ms(12.36), launch, settings)).toEqual({
+    expect(judgePress(target - ms(12.356), launch, settings)).toEqual({
       outcome: "scored",
-      errorMs: 12.4,
+      errorMs: 12.36,
     });
-    expect(errorMs(ms(100), ms(99.95))).toBe(0.1);
+    expect(errorMs(ms(100), ms(99.995))).toBe(0.01);
   });
 
   it("calls a press before launch, or with no launch, too early", () => {
@@ -95,10 +95,10 @@ describe("random pause", () => {
 });
 
 describe("random zone place", () => {
-  it("keeps the whole zone in the middle 60% of the strip", () => {
-    // 150 mm is 22 LEDs; the middle 60% of 288 LEDs is LED 58 up to LED 230.
-    expect(randomZoneStartLed(STRIP, 150, () => 0)).toBe(58);
-    expect(randomZoneStartLed(STRIP, 150, () => 0.9999999)).toBe(230 - 22);
+  it("keeps the whole zone in the lower 70% of the strip", () => {
+    // 150 mm is 22 LEDs; the lower 70% of 288 LEDs is LED 0 up to LED 201.
+    expect(randomZoneStartLed(STRIP, 150, () => 0)).toBe(0);
+    expect(randomZoneStartLed(STRIP, 150, () => 0.9999999)).toBe(201 - 22);
   });
 
   it("moves the perfect hit earlier by the zone's height above the bottom", () => {

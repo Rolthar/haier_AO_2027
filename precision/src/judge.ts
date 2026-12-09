@@ -3,13 +3,13 @@
  * same clock as `gpiomon --event-clock=monotonic`).
  *
  * The light starts at the top LED and runs down the strip at `speedMps`. The target zone is
- * `zoneMm` long, drawn as whole LEDs upward from `zoneStartLed` (a new random place in the middle
- * of the strip for every attempt), and a perfect hit is the light at the centre of the drawn zone:
+ * `zoneMm` long, drawn as whole LEDs upward from `zoneStartLed` (a new random place in the lower
+ * 70% of the strip for every attempt), and a perfect hit is the light at the centre of the drawn zone:
  *
  *   target = launch + calibration offset + distance / speed
  *
  * where `distance` runs from the top LED to the zone centre. The score is |press − target| in
- * ms, lower is better. The firmware (`firmware/logic.py`) draws the same motion.
+ * ms to 0.01 ms, lower is better. The firmware (`firmware/logic.py`) draws the same motion.
  */
 import type { PrecisionSettings } from "@haier/shared";
 
@@ -53,21 +53,20 @@ export function targetDistanceMm(g: StripGeometry, zoneMm: number, zoneStartLed 
   return runLengthMm(g) - zoneStartLed * pitchMm(g) - zoneCentreMm(g, zoneMm);
 }
 
-/** The zone stays out of this fraction of the strip at each end. */
-export const ZONE_MARGIN = 0.2;
+/** The zone stays in this fraction of the strip, measured up from the bottom LED. */
+export const ZONE_TOP = 0.7;
 
 /**
- * A random first LED for the zone, so that the whole zone lies in the middle of the strip
- * (between `ZONE_MARGIN` and 1 - `ZONE_MARGIN` of its length).
+ * A random first LED for the zone, so that the whole zone lies in the lower `ZONE_TOP` of the
+ * strip. It can sit right at the bottom.
  */
 export function randomZoneStartLed(
   g: StripGeometry,
   zoneMm: number,
   random: () => number = Math.random,
 ): number {
-  const min = Math.ceil(g.leds * ZONE_MARGIN);
-  const max = Math.max(min, Math.floor(g.leds * (1 - ZONE_MARGIN)) - zoneLeds(g, zoneMm));
-  return Math.min(max, min + Math.floor(random() * (max - min + 1)));
+  const max = Math.max(0, Math.floor(g.leds * ZONE_TOP) - zoneLeds(g, zoneMm));
+  return Math.min(max, Math.floor(random() * (max + 1)));
 }
 
 /** mm divided by m/s gives ms. */
@@ -103,10 +102,10 @@ export function missDeadlineNs(
   return launchNs + msToNs(ms);
 }
 
-/** |press − target| in ms, rounded to 0.1 ms. */
+/** |press − target| in ms, rounded to 0.01 ms. */
 export function errorMs(pressNs: bigint, targetNs: bigint): number {
   const diff = pressNs > targetNs ? pressNs - targetNs : targetNs - pressNs;
-  return Math.round(Number(diff) / (NS_PER_MS / 10)) / 10;
+  return Math.round(Number(diff) / (NS_PER_MS / 100)) / 100;
 }
 
 export type Judgement = { outcome: "scored"; errorMs: number } | { outcome: "too_early" };

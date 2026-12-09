@@ -272,6 +272,7 @@ export class StationCore {
             settings: this.store.getSettings(s.settingsVersion) ?? this.settingsVersion.settings,
           }
         : null,
+      settings: this.settingsVersion.settings,
       leaderboard: this.leaderboardToday(),
     };
   }

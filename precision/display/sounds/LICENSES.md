@@ -1,0 +1,6 @@
+# Sound licences
+
+| File | What | Source | Licence |
+| --- | --- | --- | --- |
+| attract.mp3 | Attract music, "Happy Dance" by HoliznaCC0 (instrumental), from the album Power Pop! | [Free Music Archive](https://freemusicarchive.org/music/holiznacc0/power-pop/happy-dance-2/), downloaded 2026-12-09 (sha256 of the download `75d7247e…cf3851a`), silent tail cut at 152 s and re-encoded at 128k | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/): public domain dedication. Any use including commercial, no credit needed |
+| tick.ogg, go.ogg, hit.mp3, fail.ogg, clap.mp3 | Countdown, "watch the light", result sounds | Copied from `playcanvas/public/assets/Audio/Tennis` (`click_001.ogg`, `select_004.ogg`, `Success.mp3`, `error_007.ogg`, `ClapLight_01.mp3`) | Cleared with the tennis game's audio (confirmed by Dominic, 2026-12-09) |

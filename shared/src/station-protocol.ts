@@ -119,6 +119,13 @@ export const PrecisionSettingsSchema = z
     pauseMaxMs: z.number().int().nonnegative(),
     /** Measured on the bench with a 240 fps video. */
     calibrationOffsetMs: z.number().min(-50).max(50),
+    /**
+     * Turns the TV page, clockwise, on top of whatever rotation the Pi's desktop has. For a TV
+     * mounted the other way up on site. Absent: 0.
+     */
+    displayRotationDeg: z
+      .union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)])
+      .optional(),
   })
   .refine((s) => s.pauseMinMs <= s.pauseMaxMs, {
     message: "pauseMinMs must not exceed pauseMaxMs",

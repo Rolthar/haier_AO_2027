@@ -39,7 +39,7 @@ TAIL = ((120, 120, 120), (50, 50, 50), (15, 15, 15))
 # Attract patterns. `ATTRACT 1` plays PLAYLIST, each pattern for ATTRACT_CYCLE_US; `ATTRACT 2`
 # to `ATTRACT 9` hold one pattern. Attract frames are drawn at most every ATTRACT_FRAME_US: they
 # repaint the whole strip, and nothing is being timed while they run.
-PLAYLIST = (3, 4, 6, 5, 7, 8, 9)
+PLAYLIST = (3, 6, 7, 8, 9)
 # Patterns that light every LED. Through the renderer they reach about 9 frames a second on the
 # board, so `Show.tick` paints them straight to the strip instead (`paint_full`). That skips the
 # current cap, so their brightness (FULL_LEVEL) is chosen to stay under it; a test checks this.
@@ -47,8 +47,18 @@ FULL_PATTERNS = (4, 5, 8, 9)
 FULL_LEVEL = 150
 ATTRACT_CYCLE_US = 12000000
 ATTRACT_FRAME_US = 20000
+# In the playlist each pattern fades up from dark over this long and fades out again at its end,
+# so one never cuts straight to the next.
+ATTRACT_FADE_US = 700000
 RESULT_FLASH_US = 1200000
 RESULT_BLINK_US = 200000
+# The burst after a hit: waves run out from the zone both ways. One row per grade, best first:
+# (worst error in ms, waves, how far they reach in LEDs, twinkles over the whole strip).
+# The best grade is drawn in rainbow colours, the others in the grade's own colour.
+BURSTS = ((10, 4, NUM_LEDS, 30), (50, 3, 160, 0), (99999, 2, 80, 0))
+BURST_US_PER_LED = 4000
+BURST_GAP_US = 350000
+BURST_TAIL = 24
 
 
 # ---------------------------------------------------------------------------------------------
@@ -283,13 +293,20 @@ class Show:
             return {}
         t = self._clock(now)
         if mode == "attract":
-            return self._attract(t)
+            lit = self._attract(t)
+            level = self._fade(t)
+            if level < 255:
+                lit = {i: dim(c, level) for i, c in lit.items()}
+            return lit
         lit = {}
         zone_colour = ZONE_COLOUR
         if mode == "result":
             zone_colour = result_colour(self.result_ms)
             if t < RESULT_FLASH_US and (t // RESULT_BLINK_US) % 2 == 1:
                 zone_colour = BLACK
+            if self.result_ms >= 0:
+                centre = self.zone_start + zone_leds(self.zone_mm) // 2
+                lit = result_burst(self.result_ms, t, centre)
         if zone_colour != BLACK:
             first = self.zone_start
             for i in range(first, min(NUM_LEDS, first + zone_leds(self.zone_mm))):
@@ -324,6 +341,14 @@ class Show:
         if self.pattern != 1:
             return self.pattern
         return PLAYLIST[(self.attract_steps + t // ATTRACT_CYCLE_US) % len(PLAYLIST)]
+
+    def _fade(self, t):
+        """The playlist's brightness at time t, 0..255: down to 0 where two patterns meet."""
+        if self.pattern != 1:
+            return 255
+        x = t % ATTRACT_CYCLE_US
+        edge = min(x, ATTRACT_CYCLE_US - x)
+        return 255 if edge >= ATTRACT_FADE_US else edge * 255 // ATTRACT_FADE_US
 
     def _attract(self, t):
         pattern = self._attract_pattern(t)
@@ -376,7 +401,14 @@ class Show:
                             self.r.set(i, BLACK)
                         self.lit = {}
                         self.r.flush()
-                    paint_full(pattern, t, put)
+                    level = self._fade(t)
+                    if level < 255:
+                        def faded(i, r, g, b):
+                            put(i, r * level // 255, g * level // 255, b * level // 255)
+
+                        paint_full(pattern, t, faded)
+                    else:
+                        paint_full(pattern, t, put)
                     self.direct = True
                     return []
         if self.direct:
@@ -514,6 +546,34 @@ def attract_frame(pattern, t):
             slot = clock // 900
             j = (k * 73 + slot * 151 + (k + 1) * slot * 29) % NUM_LEDS
             lit[j] = dim(wheel(k * 61 + slot * 97), tri(clock % 900, 900))
+    return lit
+
+
+def result_burst(score_ms, t, centre):
+    """The lit pixels of the burst for a hit `score_ms` off, `t` microseconds after the result."""
+    for worst, waves, reach, twinkles in BURSTS:
+        if score_ms <= worst:
+            break
+    colour = result_colour(score_ms)
+    lit = {}
+    for w in range(waves):
+        front = (t - w * BURST_GAP_US) // BURST_US_PER_LED
+        for k in range(BURST_TAIL):
+            dist = front - k
+            if 0 <= dist < reach:
+                # Fades along the tail and as the wave nears the end of its reach.
+                level = (BURST_TAIL - k) * (reach - dist) * 255 // (BURST_TAIL * reach)
+                c = dim(wheel(dist * 5 + w * 256) if twinkles else colour, level)
+                if centre + dist < NUM_LEDS:
+                    lit[centre + dist] = c
+                if centre - dist >= 0:
+                    lit[centre - dist] = c
+    ms = t // 1000
+    for k in range(twinkles):
+        clock = ms + k * 97
+        slot = clock // 400
+        j = (k * 73 + slot * 151 + (k + 1) * slot * 29) % NUM_LEDS
+        lit[j] = dim(wheel(k * 61 + slot * 97), tri(clock % 400, 400))
     return lit
 
 

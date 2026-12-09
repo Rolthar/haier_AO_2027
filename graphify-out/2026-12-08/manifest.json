@@ -850,18 +850,18 @@
     "semantic_hash": ""
   },
   "precision/firmware/logic.py": {
-    "mtime": 1796681791.050719,
-    "ast_hash": "dc6aed336e2487436398d73cb927efd9",
+    "mtime": 1796682254.5509982,
+    "ast_hash": "756b7e7ec0e1100e5421bf0d8c412b88",
     "semantic_hash": ""
   },
   "precision/firmware/main.py": {
-    "mtime": 1796679894.121981,
-    "ast_hash": "a01ecc9520debe935e60d1bfb353cf59",
+    "mtime": 1796682254.5509982,
+    "ast_hash": "b91e22b0ff83545cfb6f2f2c43e268be",
     "semantic_hash": ""
   },
   "precision/firmware/test_logic.py": {
-    "mtime": 1796681800.0197463,
-    "ast_hash": "9149e19d3aadbf8d3f071b1c928a27d6",
+    "mtime": 1796682254.5519986,
+    "ast_hash": "de3ae0b6507c64775ba3df776a23945b",
     "semantic_hash": ""
   },
   "precision/ops/provision.sh": {
@@ -2015,8 +2015,8 @@
     "semantic_hash": ""
   },
   "precision/firmware/README.md": {
-    "mtime": 1796681791.0597703,
-    "ast_hash": "d76f2292a2253f8169ba3f5052600680",
+    "mtime": 1796682125.8917258,
+    "ast_hash": "b4e7ba161410ccc775b0b9fd213c53c7",
     "semantic_hash": ""
   },
   "precision/mock/index.html": {
