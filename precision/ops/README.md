@@ -1,5 +1,7 @@
 # Precision Pi: provisioning, deploys and runbook
 
+> **Name:** the guest-facing name of this game is **"Heat Zone"**. "Precision" is the internal name used in code, folders, hostnames and these docs.
+
 The Pi runs two services and a kiosk:
 
 | What | Port | Code |

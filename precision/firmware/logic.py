@@ -33,30 +33,52 @@ MAX_LINE = 64
 
 BLACK = (0, 0, 0)
 WHITE = (255, 255, 255)
-ZONE_COLOUR = (60, 0, 0)
+ZONE_COLOUR = (120, 0, 0)
 ATTRACT_COLOUR = (20, 80, 255)
 TAIL = ((120, 120, 120), (50, 50, 50), (15, 15, 15))
-# Attract patterns. `ATTRACT 1` plays PLAYLIST, each pattern for ATTRACT_CYCLE_US; `ATTRACT 2`
-# to `ATTRACT 9` hold one pattern. Attract frames are drawn at most every ATTRACT_FRAME_US: they
-# repaint the whole strip, and nothing is being timed while they run.
-PLAYLIST = (3, 6, 7, 8, 9)
+# The zone swells gently while it waits for a hit: from full down to ZONE_PULSE_MIN / 255 and
+# back, once every ZONE_PULSE_US (which must divide REBASE_US, so the swell never jumps).
+ZONE_PULSE_MIN = 60
+# During a run the swell moves in steps of this many (of 255), about one every 25 ms.
+ZONE_RUN_STEP = 16
+# When the Pi moves the zone (`ZONE`), it slides to its new place over this long.
+ZONE_MOVE_US = 1000000
+# The zone is brightest at its centre, the perfect hit, and fades evenly to ZONE_EDGE / 255 at
+# both ends.
+ZONE_EDGE = 90
+ZONE_PULSE_US = 600000
+# `ATTRACT 1` is the demo: a pretend game on a loop, sped up. Each round is a quick countdown,
+# the light falling one LED every DEMO_STEP_US, and the result shown for DEMO_RESULT_US. The
+# pretend player stops the light this many ms early, round after round.
+# One of each grade: red, green, orange, gold. The red round sits on the lowest zone so the
+# light still has room to fall before its early stop.
+DEMO_SCORES = (210, 25, 120, 2)
+# The first LED of the demo's zone in each of those rounds.
+DEMO_ZONES = (30, 150, 80, 190)
+DEMO_BEATS = 3
+DEMO_BEAT_US = 350000
+DEMO_STEP_US = 1500
+DEMO_RESULT_US = 2500000
+# `ATTRACT 2` to `ATTRACT 9` hold one pattern. Their frames are drawn at most every
+# ATTRACT_FRAME_US: they repaint the whole strip, and nothing is being timed while they run.
 # Patterns that light every LED. Through the renderer they reach about 9 frames a second on the
 # board, so `Show.tick` paints them straight to the strip instead (`paint_full`). That skips the
 # current cap, so their brightness (FULL_LEVEL) is chosen to stay under it; a test checks this.
 FULL_PATTERNS = (4, 5, 8, 9)
 FULL_LEVEL = 150
-ATTRACT_CYCLE_US = 12000000
 ATTRACT_FRAME_US = 20000
-# In the playlist each pattern fades up from dark over this long and fades out again at its end,
-# so one never cuts straight to the next.
-ATTRACT_FADE_US = 700000
 RESULT_FLASH_US = 1200000
 RESULT_BLINK_US = 200000
+# A hit this close (in ms) is perfect: a gold zone and rainbow waves.
+PERFECT_MS = 3
+# Up to GREEN_MS off is green and up to ORANGE_MS orange. Anything further is red, like a miss.
+GREEN_MS = 40
+ORANGE_MS = 200
 # The burst after a hit: waves run out from the zone both ways. One row per grade, best first:
-# (worst error in ms, waves, how far they reach in LEDs, twinkles over the whole strip).
-# The best grade is drawn in rainbow colours, the others in the grade's own colour.
-BURSTS = ((10, 4, NUM_LEDS, 30), (50, 3, 160, 0), (99999, 2, 80, 0))
-BURST_US_PER_LED = 4000
+# (worst error in ms, waves, how far they reach in LEDs). A perfect hit's waves are rainbow,
+# the others are the grade's own colour. A red result has no burst.
+BURSTS = ((PERFECT_MS, 4, NUM_LEDS), (GREEN_MS, 3, 160), (ORANGE_MS, 2, 80))
+BURST_US_PER_LED = 5000
 BURST_GAP_US = 350000
 BURST_TAIL = 24
 
@@ -147,6 +169,23 @@ def zone_leds(zone_mm):
     return max(1, min(NUM_LEDS, count))
 
 
+def slide(a, b, d, span):
+    """The place between a and b, `d` of `span` into a slide: slow away, fast through the
+    middle, slow to a stop."""
+    f = d * 256 // span
+    eased = f * f * (768 - 2 * f) // 65536
+    return a + (b - a) * eased // 256
+
+
+def zone_gradient(colour, n):
+    """The colours of a zone of n LEDs, bottom first: `colour` at the centre, fading evenly to
+    ZONE_EDGE / 255 of it at both ends."""
+    if n < 2:
+        return [colour] * n
+    # Distance from the centre in half LEDs, 0 or 1 at the middle and n - 1 at each end.
+    return [dim(colour, 255 - abs(2 * k - (n - 1)) * (255 - ZONE_EDGE) // (n - 1)) for k in range(n)]
+
+
 # ---------------------------------------------------------------------------------------------
 # Current cap
 
@@ -234,15 +273,26 @@ class Show:
         self.last_hb = None
         self.zone_mm = 150
         self.zone_start = 0
+        # Where a sliding zone set off from and when (move_since is None once it has arrived).
+        self.zone_from = 0
+        self.move_since = None
+        # Where the zone was last drawn, and where it was when the demo began.
+        self.zone_shown = 0
+        self.demo_from = 0
         self.count_us = 0
         self.beat_us = 1000000
         self.step_us = us_per_led(3000)
         self.pattern = 0
         self.result_ms = -1
         self.lit = {}
-        # Playlist steps already played before the last rebase, and when attract last drew.
-        self.attract_steps = 0
+        # How far into its loop the demo was at the last rebase, and when attract last drew.
+        self.demo_carry = 0
         self.last_draw = None
+        # When the zone's swell began (None until the zone is first drawn).
+        self.pulse_since = None
+        # The zone's colours, LED by LED, for the colour `zone_key`.
+        self.zone_key = None
+        self.zone_cache = ()
         # True while a full pattern is painted straight to the strip, past the renderer.
         self.direct = False
 
@@ -254,15 +304,22 @@ class Show:
             return
         if name == "ZONE":
             # Moves the zone only: the mode and its clock carry on.
+            # It slides from wherever it was last drawn, which may be the demo's place.
+            self.zone_from = self.zone_shown
             self.zone_start = cmd[1]
+            self.move_since = now if cmd[1] != self.zone_shown else None
             return
         self.since = now
         self.last_draw = None
+        self.demo_carry = 0
         if name == "LAUNCH":
+            # The zone must be in its place for a run.
+            self.move_since = None
             self.mode = "launch"
             self.step_us = us_per_led(cmd[1])
             self.zone_mm = cmd[2]
         elif name == "ATTRACT":
+            self.demo_from = self.zone_shown
             self.pattern = cmd[1]
             self.mode = "attract" if cmd[1] else "blank"
         elif name == "RESULT":
@@ -293,33 +350,47 @@ class Show:
             return {}
         t = self._clock(now)
         if mode == "attract":
-            lit = self._attract(t)
-            level = self._fade(t)
-            if level < 255:
-                lit = {i: dim(c, level) for i, c in lit.items()}
-            return lit
+            return self._demo(t, now) if self.pattern == 1 else self._attract(t)
+        return self._game(mode, t, now, self._zone_first(now), self.result_ms, self.count_us,
+                          self.beat_us, self.step_us)
+
+    def _game(self, mode, t, now, first, result_ms, count_us, beat_us, step_us):
+        """The pixels of one game mode ("idle", "count", "launch" or "result") `t` into it, with
+        the zone drawn upward from LED `first`."""
         lit = {}
-        zone_colour = ZONE_COLOUR
+        self.zone_shown = first
         if mode == "result":
-            zone_colour = result_colour(self.result_ms)
+            zone_colour = result_colour(result_ms)
             if t < RESULT_FLASH_US and (t // RESULT_BLINK_US) % 2 == 1:
                 zone_colour = BLACK
-            if self.result_ms >= 0:
-                centre = self.zone_start + zone_leds(self.zone_mm) // 2
-                lit = result_burst(self.result_ms, t, centre)
+            if result_ms >= 0:
+                centre = first + zone_leds(self.zone_mm) // 2
+                lit = result_burst(result_ms, t, centre)
+        else:
+            level = self._pulse(now)
+            if mode == "launch":
+                # Coarser steps during a run: each step repaints the whole zone, and the loop
+                # must stay fast while the light is being timed.
+                level = 255 - (255 - level) // ZONE_RUN_STEP * ZONE_RUN_STEP
+            zone_colour = dim(ZONE_COLOUR, level)
         if zone_colour != BLACK:
-            first = self.zone_start
-            for i in range(first, min(NUM_LEDS, first + zone_leds(self.zone_mm))):
-                lit[i] = zone_colour
+            n = zone_leds(self.zone_mm)
+            if zone_colour != self.zone_key or n != len(self.zone_cache):
+                # Worked out again only when the colour changes, not on every frame of a run.
+                self.zone_key = zone_colour
+                self.zone_cache = zone_gradient(zone_colour, n)
+            cache = self.zone_cache
+            for k in range(min(n, NUM_LEDS - first)):
+                lit[first + k] = cache[k]
         if mode == "count":
             # One flash at the start of each beat, counted back from the end of the countdown.
-            left = self.count_us - t
+            left = count_us - t
             # As many LEDs as the zone, at the top where the light will start.
-            if left > 0 and (left - 1) % self.beat_us >= self.beat_us // 2:
+            if left > 0 and (left - 1) % beat_us >= beat_us // 2:
                 for i in range(NUM_LEDS - zone_leds(self.zone_mm), NUM_LEDS):
                     lit[i] = WHITE
         if mode == "launch":
-            head = light_index(t, self.step_us)
+            head = light_index(t, step_us)
             if head is not None:
                 lit[head] = WHITE
                 for k in range(len(TAIL)):
@@ -333,25 +404,81 @@ class Show:
         t = self.diff(now, self.since)
         if t >= REBASE_US and self.mode != "launch":
             self.since = now
-            self.attract_steps += REBASE_US // ATTRACT_CYCLE_US
+            # The demo carries on from where it was; the other patterns start again.
+            self.demo_carry = (self.demo_carry + t) % self._demo_rounds()[1]
             t = 0
         return t
 
-    def _attract_pattern(self, t):
-        if self.pattern != 1:
-            return self.pattern
-        return PLAYLIST[(self.attract_steps + t // ATTRACT_CYCLE_US) % len(PLAYLIST)]
+    def _zone_first(self, now):
+        """The zone's first LED now: `zone_start`, or on the way there while it slides (slow
+        away, fast through the middle, slow to a stop)."""
+        if self.move_since is None:
+            return self.zone_start
+        d = self.diff(now, self.move_since)
+        if d < 0 or d >= ZONE_MOVE_US:
+            self.move_since = None
+            return self.zone_start
+        return slide(self.zone_from, self.zone_start, d, ZONE_MOVE_US)
 
-    def _fade(self, t):
-        """The playlist's brightness at time t, 0..255: down to 0 where two patterns meet."""
-        if self.pattern != 1:
-            return 255
-        x = t % ATTRACT_CYCLE_US
-        edge = min(x, ATTRACT_CYCLE_US - x)
-        return 255 if edge >= ATTRACT_FADE_US else edge * 255 // ATTRACT_FADE_US
+    def _pulse(self, now):
+        """The zone's brightness now, 0..255: full, gently down to ZONE_PULSE_MIN and back. It
+        runs on its own clock, so it does not jump when the mode changes."""
+        if self.pulse_since is None:
+            self.pulse_since = now
+        p = self.diff(now, self.pulse_since)
+        if p < 0 or p >= REBASE_US:
+            self.pulse_since = now
+            p = 0
+        return 255 - tri(p, ZONE_PULSE_US) * (255 - ZONE_PULSE_MIN) // 255
+
+    def _demo_first(self, k):
+        """The first LED of the demo's zone in round k (k may be -1, the round before round 0)."""
+        return min(DEMO_ZONES[k], NUM_LEDS - zone_leds(self.zone_mm))
+
+    def _demo_rounds(self):
+        """Where the demo's light stops in each round, and how long the whole loop lasts."""
+        half = zone_leds(self.zone_mm) // 2
+        stops = [min(NUM_LEDS - 1, self._demo_first(k) + half + DEMO_SCORES[k] * 1000 // DEMO_STEP_US)
+                 for k in range(len(DEMO_SCORES))]
+        total = 0
+        for stop in stops:
+            total += (ZONE_MOVE_US + DEMO_BEATS * DEMO_BEAT_US + (NUM_LEDS - 1 - stop) * DEMO_STEP_US
+                      + DEMO_RESULT_US)
+        return stops, total
+
+    def _demo(self, t, now):
+        """`ATTRACT 1`: countdown, falling light, result, drawn exactly as the game draws them.
+        The zone has a new place each round and slides there before the countdown starts."""
+        stops, total = self._demo_rounds()
+        raw = t + self.demo_carry
+        t = raw % total
+        count_us = DEMO_BEATS * DEMO_BEAT_US
+        for k in range(len(stops)):
+            first = self._demo_first(k)
+            if t < ZONE_MOVE_US:
+                # The very first slide sets off from wherever the zone was last drawn.
+                start = self.demo_from if raw < ZONE_MOVE_US else self._demo_first(k - 1)
+                return self._game("idle", t, now, slide(start, first, t, ZONE_MOVE_US), -1,
+                                  count_us, DEMO_BEAT_US, DEMO_STEP_US)
+            t -= ZONE_MOVE_US
+            if t < count_us:
+                return self._game("count", t, now, first, -1, count_us, DEMO_BEAT_US, DEMO_STEP_US)
+            t -= count_us
+            fall_us = (NUM_LEDS - 1 - stops[k]) * DEMO_STEP_US
+            if t < fall_us:
+                return self._game("launch", t, now, first, -1, count_us, DEMO_BEAT_US, DEMO_STEP_US)
+            t -= fall_us
+            if t < DEMO_RESULT_US:
+                lit = self._game("result", t, now, first, DEMO_SCORES[k], count_us, DEMO_BEAT_US,
+                                 DEMO_STEP_US)
+                # The stopped light stays where the pretend player caught it.
+                lit[stops[k]] = WHITE
+                return lit
+            t -= DEMO_RESULT_US
+        return {}
 
     def _attract(self, t):
-        pattern = self._attract_pattern(t)
+        pattern = self.pattern
         if pattern in FULL_PATTERNS:
             lit = {}
 
@@ -387,13 +514,14 @@ class Show:
 
         `put(i, r, g, b)` writes one LED at once. With it, the patterns that light every LED are
         painted straight to the strip and nothing is returned for them."""
-        if self.mode == "attract":
+        # The demo is sparse and its light moves every DEMO_STEP_US, so it is not throttled.
+        if self.mode == "attract" and self.pattern != 1:
             if self.last_draw is not None and 0 <= self.diff(now, self.last_draw) < ATTRACT_FRAME_US:
                 return []
             self.last_draw = now
             if put is not None and self.online(now):
                 t = self._clock(now)
-                pattern = self._attract_pattern(t)
+                pattern = self.pattern
                 if pattern in FULL_PATTERNS:
                     if self.lit:
                         # Blank what the renderer drew, so its record of the strip stays all dark.
@@ -401,14 +529,7 @@ class Show:
                             self.r.set(i, BLACK)
                         self.lit = {}
                         self.r.flush()
-                    level = self._fade(t)
-                    if level < 255:
-                        def faded(i, r, g, b):
-                            put(i, r * level // 255, g * level // 255, b * level // 255)
-
-                        paint_full(pattern, t, faded)
-                    else:
-                        paint_full(pattern, t, put)
+                    paint_full(pattern, t, put)
                     self.direct = True
                     return []
         if self.direct:
@@ -551,10 +672,13 @@ def attract_frame(pattern, t):
 
 def result_burst(score_ms, t, centre):
     """The lit pixels of the burst for a hit `score_ms` off, `t` microseconds after the result."""
-    for worst, waves, reach, twinkles in BURSTS:
+    for worst, waves, reach in BURSTS:
         if score_ms <= worst:
             break
+    else:
+        return {}
     colour = result_colour(score_ms)
+    rainbow = score_ms <= PERFECT_MS
     lit = {}
     for w in range(waves):
         front = (t - w * BURST_GAP_US) // BURST_US_PER_LED
@@ -563,17 +687,11 @@ def result_burst(score_ms, t, centre):
             if 0 <= dist < reach:
                 # Fades along the tail and as the wave nears the end of its reach.
                 level = (BURST_TAIL - k) * (reach - dist) * 255 // (BURST_TAIL * reach)
-                c = dim(wheel(dist * 5 + w * 256) if twinkles else colour, level)
+                c = dim(wheel(dist * 5 + w * 256) if rainbow else colour, level)
                 if centre + dist < NUM_LEDS:
                     lit[centre + dist] = c
                 if centre - dist >= 0:
                     lit[centre - dist] = c
-    ms = t // 1000
-    for k in range(twinkles):
-        clock = ms + k * 97
-        slot = clock // 400
-        j = (k * 73 + slot * 151 + (k + 1) * slot * 29) % NUM_LEDS
-        lit[j] = dim(wheel(k * 61 + slot * 97), tri(clock % 400, 400))
     return lit
 
 
@@ -598,10 +716,10 @@ class LoopStats:
 
 
 def result_colour(ms):
-    if ms < 0:
+    if ms < 0 or ms > ORANGE_MS:
         return (255, 0, 0)
-    if ms <= 10:
+    if ms <= PERFECT_MS:
         return (255, 190, 0)
-    if ms <= 50:
+    if ms <= GREEN_MS:
         return (0, 255, 0)
     return (255, 80, 0)

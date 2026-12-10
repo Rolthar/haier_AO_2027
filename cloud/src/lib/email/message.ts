@@ -83,6 +83,8 @@ export function buildPhotoEmail({ url, expiresAt, privacyPolicyUrl }: PhotoEmail
   ].join("\n");
 
   const e = escapeHtml;
+  // The white AO + Haier lockup (cloud/public), served from the download link's own host.
+  const lockupUrl = new URL("/haier-ao-lockup.png", url).href;
   const p = 'style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1a1a1a"';
   const small = 'style="margin:0 0 8px;font-size:13px;line-height:1.5;color:#555555"';
   const html = `<!doctype html>
@@ -90,6 +92,7 @@ export function buildPhotoEmail({ url, expiresAt, privacyPolicyUrl }: PhotoEmail
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${e(PHOTO_EMAIL_SUBJECT)}</title></head>
 <body style="margin:0;padding:0;background:#ffffff;font-family:Arial,Helvetica,sans-serif">
 <div style="max-width:560px;margin:0 auto;padding:24px 16px">
+<p style="margin:0 0 24px;padding:8px 0;background:#005aaa;border-radius:6px;text-align:center"><img src="${e(lockupUrl)}" width="280" alt="Haier, Official TV &amp; Home Appliances Partner of the Australian Open" style="display:inline-block;width:280px;max-width:100%;height:auto;border:0;color:#ffffff;font-size:16px;font-weight:bold"></p>
 <p style="margin:0 0 24px;font-size:20px;font-weight:bold;color:#005aaa">Haier Performance Lab</p>
 <p ${p}>Hi,</p>
 <p ${p}>Your photo from the Haier Performance Lab at the Australian Open is ready.</p>

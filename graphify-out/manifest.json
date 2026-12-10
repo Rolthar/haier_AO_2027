@@ -390,8 +390,8 @@
     "semantic_hash": ""
   },
   "cloud/src/lib/email/message.ts": {
-    "mtime": 1796605169.19495,
-    "ast_hash": "44789555b87cde738bcadf9a0ab5e476",
+    "mtime": 1796853246.476756,
+    "ast_hash": "fd12b58fe0e86a42d83460b40d2e2669",
     "semantic_hash": ""
   },
   "cloud/src/lib/email/outbox.ts": {
@@ -475,8 +475,8 @@
     "semantic_hash": ""
   },
   "cloud/src/proxy.ts": {
-    "mtime": 1796328162.7635741,
-    "ast_hash": "dc62ecb5117b248c585b18aca758d327",
+    "mtime": 1796853246.476756,
+    "ast_hash": "1cf3bf5369d6b66aa30cd9f53e7a0bec",
     "semantic_hash": ""
   },
   "cloud/test/admin-sessions.test.ts": {
@@ -505,8 +505,8 @@
     "semantic_hash": ""
   },
   "cloud/test/email.test.ts": {
-    "mtime": 1796605169.1984591,
-    "ast_hash": "55e7d976b25d4ef3eaa19dbf25a0303a",
+    "mtime": 1796853246.4847553,
+    "ast_hash": "edc35b9b3d5a67deb17068266b6c2161",
     "semantic_hash": ""
   },
   "cloud/test/helpers.ts": {
@@ -645,8 +645,8 @@
     "semantic_hash": ""
   },
   "photo/src/photo_station/config.py": {
-    "mtime": 1796618891.715259,
-    "ast_hash": "9a8f9f8803d1a60d0323e838627b9f03",
+    "mtime": 1796853204.1317937,
+    "ast_hash": "d952fc1a34a5756bc06de04b19548075",
     "semantic_hash": ""
   },
   "photo/src/photo_station/db.py": {
@@ -670,8 +670,8 @@
     "semantic_hash": ""
   },
   "photo/src/photo_station/imaging.py": {
-    "mtime": 1796328070.7859511,
-    "ast_hash": "b7cbf2d939dc4d3cb888027abc9511fa",
+    "mtime": 1796853233.8698468,
+    "ast_hash": "dbfcd46ecdde191c4cca710a9dc975f4",
     "semantic_hash": ""
   },
   "photo/src/photo_station/models.py": {
@@ -840,8 +840,8 @@
     "semantic_hash": ""
   },
   "precision/display/Display.tsx": {
-    "mtime": 1796784186.7061079,
-    "ast_hash": "89e9c89031e26b6f05e2ca5388ce1f32",
+    "mtime": 1796853246.4827552,
+    "ast_hash": "09b50697b96c35353d5f06b7bcc8f278",
     "semantic_hash": ""
   },
   "precision/display/main.tsx": {
@@ -850,8 +850,8 @@
     "semantic_hash": ""
   },
   "precision/firmware/logic.py": {
-    "mtime": 1796777699.0541372,
-    "ast_hash": "6257ac6709ddb8c4c98ab1c1ecdc6eec",
+    "mtime": 1796872331.9975996,
+    "ast_hash": "068afb3f1d997e12d8b3fd5abcb3d109",
     "semantic_hash": ""
   },
   "precision/firmware/main.py": {
@@ -860,8 +860,8 @@
     "semantic_hash": ""
   },
   "precision/firmware/test_logic.py": {
-    "mtime": 1796760071.273116,
-    "ast_hash": "890cee65c8c01d2cb823ddd4d0d60ac2",
+    "mtime": 1796872331.9981468,
+    "ast_hash": "1a862009bd0fe8bde1856f0ec806bd49",
     "semantic_hash": ""
   },
   "precision/ops/provision.sh": {
@@ -875,8 +875,8 @@
     "semantic_hash": ""
   },
   "precision/src/app.ts": {
-    "mtime": 1796681791.0623398,
-    "ast_hash": "d81c8b877f86ba32a356867ff077bfab",
+    "mtime": 1796857324.3949866,
+    "ast_hash": "62523847e47224705982f8e43d916624",
     "semantic_hash": ""
   },
   "precision/src/button.ts": {
@@ -890,8 +890,8 @@
     "semantic_hash": ""
   },
   "precision/src/game.ts": {
-    "mtime": 1796762545.3119273,
-    "ast_hash": "1e0f9052bbed6565237ef783ba5d9130",
+    "mtime": 1796873589.861769,
+    "ast_hash": "d3e21ccb5395274e70f1231960915cb5",
     "semantic_hash": ""
   },
   "precision/src/gpiomon.ts": {
@@ -920,8 +920,8 @@
     "semantic_hash": ""
   },
   "precision/test/game.test.ts": {
-    "mtime": 1796774668.301606,
-    "ast_hash": "0f8b96ab902ab48d4178bef7b9f288fa",
+    "mtime": 1796873589.8627694,
+    "ast_hash": "1853b52cd6a03c0d30beedd73a427cfb",
     "semantic_hash": ""
   },
   "precision/test/gpiomon.test.ts": {
@@ -1920,13 +1920,13 @@
     "semantic_hash": ""
   },
   "CLAUDE.md": {
-    "mtime": 1796329827.372826,
-    "ast_hash": "8a6643a420fdad6bfb583523bc6cef16",
+    "mtime": 1796853204.1206286,
+    "ast_hash": "de1780a9f09bf1a68e41c11e7bdfb88f",
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1796619142.1291635,
-    "ast_hash": "0441d7e78eba5d3d235d57cfec479cfd",
+    "mtime": 1796853204.1216273,
+    "ast_hash": "fdb9fc5838b0a70815a72eae65bf7415",
     "semantic_hash": ""
   },
   "cloud/README.md": {
@@ -1935,18 +1935,18 @@
     "semantic_hash": ""
   },
   "docs/ACTIVATIONS.md": {
-    "mtime": 1796619142.1301637,
-    "ast_hash": "c447d1c0dc295982bc0ef440d3b29b05",
+    "mtime": 1796853204.1256287,
+    "ast_hash": "b15a51cd00bff00857d0e57d0e755dc7",
     "semantic_hash": ""
   },
   "docs/HARDWARE.md": {
-    "mtime": 1796622787.2396467,
-    "ast_hash": "92e4e8873b3992b8bc9f50975c8d92ca",
+    "mtime": 1796853204.127134,
+    "ast_hash": "66ae3e9995947715c53dd16aa8b2441c",
     "semantic_hash": ""
   },
   "docs/PLAN.md": {
-    "mtime": 1796681791.0633445,
-    "ast_hash": "904254167bedb8519436127043b4c7a7",
+    "mtime": 1796853204.1276531,
+    "ast_hash": "161167c796c7118529577d8ed566dcc3",
     "semantic_hash": ""
   },
   "docs/planning/panel/A-reliability.md": {
@@ -1995,8 +1995,8 @@
     "semantic_hash": ""
   },
   "photo/README.md": {
-    "mtime": 1796619136.3378851,
-    "ast_hash": "00c0256906b10984ad0893e07ddbb689",
+    "mtime": 1796853204.1297877,
+    "ast_hash": "9ecb74c0faeea50f49e2c8b55128193e",
     "semantic_hash": ""
   },
   "photo/web/index.html": {
@@ -2015,8 +2015,8 @@
     "semantic_hash": ""
   },
   "precision/firmware/README.md": {
-    "mtime": 1796777699.0551374,
-    "ast_hash": "89b61c258bd5b4110879c49826f89c34",
+    "mtime": 1796871991.6283255,
+    "ast_hash": "9435fb1764cb4859cbd13491fe5ff3b9",
     "semantic_hash": ""
   },
   "precision/mock/index.html": {
@@ -2025,8 +2025,8 @@
     "semantic_hash": ""
   },
   "precision/ops/README.md": {
-    "mtime": 1796777160.2562597,
-    "ast_hash": "59f1e25694f5d5455031722a6ccda82a",
+    "mtime": 1796853204.1357963,
+    "ast_hash": "1a3417566251cffe91d806fdffe81850",
     "semantic_hash": ""
   },
   "rally/README.md": {
@@ -2070,8 +2070,8 @@
     "semantic_hash": ""
   },
   "photo/src/photo_station/assets/frame-placeholder.png": {
-    "mtime": 1796328070.7764468,
-    "ast_hash": "d8b59991ad85a1d22534881d45d57feb",
+    "mtime": 1796853204.1307938,
+    "ast_hash": "e47836854357a828775f273c0a06aa7f",
     "semantic_hash": ""
   },
   "station/ui/public/apple-touch-icon.png": {
@@ -3727,6 +3727,21 @@
   "precision/display/sounds/tick.ogg": {
     "mtime": 1796775972.5882847,
     "ast_hash": "594234cc27bcfb903fdafc49cb728bc9",
+    "semantic_hash": ""
+  },
+  "cloud/public/haier-ao-lockup.png": {
+    "mtime": 1796853118.4186375,
+    "ast_hash": "d6ce000f623565abf293b4cf9fa6dc63",
+    "semantic_hash": ""
+  },
+  "photo/src/photo_station/assets/lockup.png": {
+    "mtime": 1796853118.3959231,
+    "ast_hash": "d6ce000f623565abf293b4cf9fa6dc63",
+    "semantic_hash": ""
+  },
+  "precision/display/lockup.svg": {
+    "mtime": 1796853118.3735683,
+    "ast_hash": "673aa638acf638040ce079ba81e5d45e",
     "semantic_hash": ""
   }
 }

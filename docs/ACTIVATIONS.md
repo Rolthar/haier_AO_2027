@@ -81,6 +81,8 @@ How the pieces talk:
 
 ## 1. Precision Game
 
+> **Name:** the guest-facing name of this game is **"Heat Zone"**. "Precision" is the internal name used in code, folders, hostnames and these docs.
+
 Taboo's brief: "A light races down a floor-to-ceiling LED strip at the speed of a professional tennis serve. Players must slam the big button at exactly the moment it reaches the target zone. A leaderboard screen displays the best times from recent players."
 
 ### What the guest sees

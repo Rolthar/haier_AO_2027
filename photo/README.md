@@ -60,7 +60,7 @@ The tests run the whole flow with the fake camera and the fake cloud in process.
 | Camera interface, Picamera2 (Pi only, imported only when chosen) and `FakeCamera` | `src/photo_station/camera/` |
 | Frame pump: reads low-res frames all the time (for the watchdog), JPEG-encodes only while someone watches `/stream.mjpg` or asks for `/snapshot.jpg` | `preview.py` |
 | Shoot flow: session with the "18 or over?" answer, countdown on the Pi's clock, capture, retake or use, details | `shoot.py` |
-| Framed 2048 px web copy (JPEG quality 85); placeholder frame | `imaging.py`, `assets/frame-placeholder.png` |
+| Framed 2048 px web copy (JPEG quality 85); placeholder frame with the AO + Haier lockup | `imaging.py`, `assets/frame-placeholder.png`, `assets/lockup.png` |
 | Photo UUID and 16-character base62 link token, made at capture | `ids.py` |
 | Durable writes (`.tmp`, fsync, `os.replace`, fsync dir) and the SQLite queue (WAL, `synchronous=FULL`) with start-up reconcile | `storage.py`, `db.py` |
 | Uploader: one thread, register → PUT → complete, backoff with jitter capped at 5 min | `uploader.py`, `backoff.py`, `cloud.py` |
@@ -110,7 +110,7 @@ Environment variables (or `photo/.env`). Names are case-insensitive.
 | `LORES_WIDTH`, `LORES_HEIGHT` | `768`, `432` | Preview stream size (before rotation) |
 | `FAKE_STILL_WIDTH`, `FAKE_STILL_HEIGHT` | `2304`, `1296` | Fake camera still size |
 | `FRAME_PATH` | bundled placeholder | Frame PNG with alpha, the size of the web copy (1152×2048 portrait) |
-| `FRAME_VERSION` | `placeholder-1` | Sent with each photo |
+| `FRAME_VERSION` | `placeholder-2` | Sent with each photo |
 | `WEB_LONG_EDGE`, `WEB_QUALITY` | `2048`, `85` | The uploaded copy |
 | `ORIGINAL_QUALITY` | `92` | The full-resolution original, kept on the Pi only |
 | `PREVIEW_QUALITY` | `70` | MJPEG frames |

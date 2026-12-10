@@ -32,7 +32,8 @@ function origin(url: string | undefined): string | null {
   }
 }
 
-const PASS_THROUGH = /^\/(_next|api|p|opengraph-image[\w-]*|favicon\.ico)(\/|$)/;
+const PASS_THROUGH =
+  /^\/(_next|api|p|opengraph-image[\w-]*|favicon\.ico|haier-ao-lockup\.png)(\/|$)/;
 const PATH_BASE = "https://path.invalid";
 
 /**

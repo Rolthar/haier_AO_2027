@@ -8,8 +8,9 @@
  *   (`judge.ts`), using the kernel timestamp of the press.
  * - A game is `TRIES` tries (3), each with its own countdown, zone place and launch. The best
  *   (lowest) score of the tries is the result. The top LEDs flash the countdown.
- * - A press before launch is too early and uses up that try, as does no press before the light
- *   has left the strip (a miss). With no scored try, the result is the last try's outcome.
+ * - A press before the light is moving is ignored: it does not use up the try. No press before
+ *   the light has left the strip is a miss. With no scored try, the result is the last try's
+ *   outcome.
  * - Between tries the strip flashes that try's result and presses are ignored (`TRY_RESULT_MS`).
  * - If the session disappears from `GET /game/session` (the docent aborted or replaced it), the
  *   run stops and nothing is posted.
@@ -45,6 +46,11 @@ export const POLL_MS = 500;
 export const TRIES = 3;
 /** How long a try's result shows before the next try (the firmware's flash lasts 1.2 s). */
 export const TRY_RESULT_MS = 2500;
+/**
+ * How long the zone takes to slide to a try's place, before the countdown starts. The same as
+ * `ZONE_MOVE_US` in precision/firmware/logic.py.
+ */
+export const ZONE_MOVE_MS = 1000;
 /** The countdown flashes this many times on the strip (3, 2, 1). */
 const COUNT_BEATS = 3;
 /** The button reader reports a press after its lockout; the miss timer waits that long too. */
@@ -100,6 +106,7 @@ export interface PrecisionGameOptions {
   pollMs?: number;
   tries?: number;
   tryResultMs?: number;
+  zoneMoveMs?: number;
 }
 
 export class PrecisionGame {
@@ -133,6 +140,7 @@ export class PrecisionGame {
       pollMs: POLL_MS,
       tries: TRIES,
       tryResultMs: TRY_RESULT_MS,
+      zoneMoveMs: ZONE_MOVE_MS,
       ...options,
     };
   }
@@ -262,13 +270,20 @@ export class PrecisionGame {
   // -------------------------------------------------------------------------------------------
   // The game
 
+  /** The zone slides to a new place for this try; the countdown starts once it is there. */
   private beginAttempt(run: Run): void {
-    run.phase = "countdown";
+    // "between": a press while the zone moves is ignored, and no countdown flash is sent yet.
+    run.phase = "between";
     run.launchNs = null;
     run.deadlineNs = null;
-    run.countdownEndsAt = Date.now() + run.settings.countdownMs;
-    // A new place for the zone every try.
     run.zoneStartLed = randomZoneStartLed(this.o.geometry, run.settings.zoneMm, this.o.random);
+    this.sendIdle();
+    this.after(this.o.zoneMoveMs, () => this.beginCountdown(run));
+  }
+
+  private beginCountdown(run: Run): void {
+    run.phase = "countdown";
+    run.countdownEndsAt = Date.now() + run.settings.countdownMs;
     this.tv.attempt = run.attempt;
     this.tv.result = null;
     this.setPhase("countdown");
@@ -305,18 +320,22 @@ export class PrecisionGame {
   private onButton(event: ButtonEvent): void {
     const run = this.run;
     if (event.type !== "press" || !run) return;
-    if (run.phase === "posting" || run.phase === "between") return;
+    // A press before the light is moving (countdown, pause, between tries) is ignored.
+    if (run.phase !== "running") return;
 
-    if (run.phase === "running" && run.deadlineNs !== null && event.tsNs > run.deadlineNs) {
+    if (run.deadlineNs !== null && event.tsNs > run.deadlineNs) {
       this.endTry(run, "missed", null);
       return;
     }
-    const judgement =
-      run.phase === "running"
-        ? judgePress(event.tsNs, run.launchNs, run.settings, this.o.geometry, run.zoneStartLed)
-        : ({ outcome: "too_early" } as const);
+    const judgement = judgePress(
+      event.tsNs,
+      run.launchNs,
+      run.settings,
+      this.o.geometry,
+      run.zoneStartLed,
+    );
+    // Not scored: the press was timestamped just before launch, so it is ignored too.
     if (judgement.outcome === "scored") this.endTry(run, "scored", judgement.errorMs);
-    else this.endTry(run, "too_early", null);
   }
 
   /** One try is over: show it and start the next, or finish the game with the best try. */
@@ -325,17 +344,26 @@ export class PrecisionGame {
     this.clearTimer();
     run.scores.push(score);
     this.tv.tries = [...run.scores];
-    if (run.attempt >= this.o.tries) {
-      const scored = run.scores.filter((s): s is number => s !== null);
-      if (scored.length > 0) void this.finish(run, "scored", Math.min(...scored));
-      else void this.finish(run, outcome, null);
+    const last = run.attempt >= this.o.tries;
+    const scored = run.scores.filter((s): s is number => s !== null);
+    const best = scored.length > 0 ? Math.min(...scored) : null;
+    const finish = () => void this.finish(run, best === null ? outcome : "scored", best);
+    // The last try is the game's result when it is the best one (or nothing scored at all).
+    if (last && score === best) {
+      finish();
       return;
     }
+    // Otherwise the player first sees how this try went: a last try that was missed or worse
+    // than an earlier one must not flash the colour of the best try as if it were its own.
     run.phase = "between";
     void this.o.plasma.send({ type: "result", errorMs: score });
     this.tv.result = { outcome, score, rank: null };
     this.setPhase("result");
     this.after(this.o.tryResultMs, () => {
+      if (last) {
+        finish();
+        return;
+      }
       run.attempt += 1;
       this.beginAttempt(run);
     });

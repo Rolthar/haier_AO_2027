@@ -184,6 +184,7 @@ describe("photo email content", () => {
       privacyPolicyUrl: "https://www.haier.com.au/privacy/",
     });
     expect(email.subject).toBe("Your Haier Performance Lab photo");
+    expect(email.html).toContain('src="https://p.haierlab.com.au/haier-ao-lockup.png"');
     for (const part of [email.text, email.html]) {
       expect(part).toContain("Haier Australia");
       expect(part).not.toContain("attached");

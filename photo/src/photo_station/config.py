@@ -53,7 +53,7 @@ class Settings(BaseSettings):
 
     # Image
     frame_path: Path = DEFAULT_FRAME
-    frame_version: str = "placeholder-1"
+    frame_version: str = "placeholder-2"
     web_long_edge: int = 2048
     web_quality: int = 85
     original_quality: int = 92

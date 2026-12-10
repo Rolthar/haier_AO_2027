@@ -220,6 +220,8 @@ Deletion clears the personal fields and sets `deleted_at`, but keeps the row id.
 
 ## 1. Precision Game
 
+> **Name:** the guest-facing name of this game is **"Heat Zone"**. "Precision" is the internal name used in code, folders, hostnames and these docs.
+
 **Stack:** Raspberry Pi OS Trixie (32-bit desktop, the same as the Photo Pi) running two services: the station server, and the Precision game program (button, LEDs, judging, and the TV page it serves to a Chromium kiosk, which polls it for state). Plus the Plasma firmware.
 
 **Button timing.** The Pi reads GPIO 21 through libgpiod v2's `gpiomon` with kernel timestamps on the same monotonic clock as Node. It takes the first edge and ignores the next 80 ms; kernel debounce is not used because it makes every press look late. Expected jitter is under 0.1 ms. The hit is judged on the Pi.

@@ -8,7 +8,7 @@ import logging
 from dataclasses import dataclass
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
 
 log = logging.getLogger(__name__)
 
@@ -68,27 +68,23 @@ class Framer:
 
 
 def draw_placeholder_frame(size: tuple[int, int] = (1152, 2048)) -> Image.Image:
-    """A plain Haier-blue border with "Haier" and "Performance Lab" text, until the real artwork
-    arrives. Transparent in the middle."""
+    """A plain Haier-blue border with the AO + Haier lockup (assets/lockup.png, white) in the
+    bottom band, until the real frame artwork arrives. Transparent in the middle."""
     width, height = size
     frame = Image.new("RGBA", size, (0, 0, 0, 0))
     draw = ImageDraw.Draw(frame)
     border = width // 28
-    band = height // 9
+    band = height // 8
     draw.rectangle([0, 0, width, border], HAIER_BLUE)
     draw.rectangle([0, 0, border, height], HAIER_BLUE)
     draw.rectangle([width - border, 0, width, height], HAIER_BLUE)
     draw.rectangle([0, height - band, width, height], HAIER_BLUE)
-    title = ImageFont.load_default(size=band // 2)
-    subtitle = ImageFont.load_default(size=band // 5)
-    draw.text((width // 2, height - band * 0.58), "Haier", "white", title, anchor="mm")
-    draw.text(
-        (width // 2, height - band * 0.2),
-        "PERFORMANCE LAB",
-        "white",
-        subtitle,
-        anchor="mm",
+    lockup = Image.open(Path(__file__).parent / "assets" / "lockup.png").convert("RGBA")
+    # The lockup carries its own clear space, so it fills the band's height.
+    lockup = lockup.resize(
+        (round(band * lockup.width / lockup.height), band), Image.Resampling.LANCZOS
     )
+    frame.alpha_composite(lockup, ((width - lockup.width) // 2, height - band))
     return frame
 
 

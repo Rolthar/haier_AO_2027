@@ -86,6 +86,8 @@ Key points:
 
 ## Precision Game hardware
 
+> **Name:** the guest-facing name of this game is **"Heat Zone"**. "Precision" is the internal name used in code, folders, hostnames and these docs.
+
 A light races down a 2 m LED strip and the player hits a big button when it reaches the target zone. The target zone is the bottom section of the same strip, drawn in software. There is no separate target light.
 
 | Qty | Part | What it does |

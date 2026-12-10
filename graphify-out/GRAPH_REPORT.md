@@ -1,16 +1,16 @@
-# Graph Report - haier_AO_2027  (2026-12-09)
+# Graph Report - haier_AO_2027  (2026-12-10)
 
 ## Corpus Check
-- 504 files · ~1,281,692 words
+- 504 files · ~1,288,078 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
-- 16027 nodes · 31965 edges · 788 communities (557 shown, 231 thin omitted)
-- Extraction: 93% EXTRACTED · 7% INFERRED · 0% AMBIGUOUS · INFERRED: 2098 edges (avg confidence: 0.6)
+- 16044 nodes · 32002 edges · 833 communities (578 shown, 255 thin omitted)
+- Extraction: 93% EXTRACTED · 7% INFERRED · 0% AMBIGUOUS · INFERRED: 2103 edges (avg confidence: 0.6)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `4db4b6ad`
+- Built from commit: `d9248e29`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -328,6 +328,7 @@
 - hb
 - F
 - Vn
+- oA
 - game/assets/draco.js/draco.wasm.js
 - fO
 - De
@@ -392,6 +393,7 @@
 - O
 - ExceptionInfo
 - she
+- RF
 - Hle
 - .fromGeometry
 - wy
@@ -446,6 +448,7 @@
 - vB
 - xB
 - .frameUpdate
+- aR
 - gce
 - q9
 - j5
@@ -465,7 +468,6 @@
 - clearShaders
 - CL
 - Dg
-- g_
 - kw
 - pz
 - qM
@@ -477,8 +479,8 @@
 - seedrandom
 - iR
 - seedrandom.js
+- rO
 - uk
-- vF
 - cB
 - pC
 - tC
@@ -490,12 +492,15 @@
 - yn
 - Tp
 - UB
+- Ww
 - start-C35wHewR.js
 - abort
 - kB
+- aC
 - KA
 - init
 - Y
+- YB
 - Lpe
 - qhe
 - Rle
@@ -503,38 +508,53 @@
 - xg
 - jC
 - kB
+- pB
 - KA
 - SA
 - yB
 - YB
+- FU
 - rC
+- start.js
 - Dg
 - ._walkContacts
+- aC
 - cB
+- cw
+- my
 - getBinary
 - xfe
 - zB
+- xg
 - game/manifest.json
 - kB
+- aC
 - public/manifest.json
+- yB
 - QF
 - r7
+- .addShadowCasters
 - T7
 - 0006_haier_ato_2027
+- rC
 - ak
+- gB
 - .step
 - seedrandom.js
 - fre
+- Br
 - Nte
 - o7
+- .rebuildGraphs
 - uk
 - KA
-- yB
 - wk
+- .__init__
 - emscripten_realloc_buffer
 - intArrayFromString
 - Y
-- fN
+- .layersDirty
+- projectReturn
 - VignetteEffect
 - aV
 - Bb
@@ -544,30 +564,54 @@
 - jF
 - abort
 - lhe
-- yx
+- .update
 - O3
-- jC
+- Ya
+- .restoreScreenShake
 - rk
 - sO
 - sR
 - qu
+- .onEnable
 - wle
 - Tween
 - Tween
 - yx
 - bN
-- uH
+- rne
+- cap_scale
 - install-release.sh
+- .perform_Play_Random_Sound
 - $q
 - KA
-- u4
-- callRuntimeCallbacks
-- ue
-- type
-- emscripten_realloc_buffer
-- intArrayFromString
-- Lce
-- printChar
+- g2
+- @haier/shared
+- .update
+- fie
+- ._sync
+- ure
+- bN
+- @haier/tennis-wrapper
+- .reflow
+- kA
+- lie
+- Dr
+- kysely
+- Bt
+- eQ
+- f8
+- FV
+- hk
+- jy
+- Kee
+- Lte
+- nk
+- OV
+- sk
+- tM
+- xH
+- xx
+- yH
 - @haier/tennis-wrapper
 
 ## God Nodes (most connected - your core abstractions)
@@ -591,45 +635,45 @@
   playcanvas/public/assets/draco.js/draco.js → cloud/public/game/assets/index-DKRA-F4I.js
 - `ma()` --indirect_call--> `kh()`  [INFERRED]
   playcanvas/public/assets/draco.js/draco.js → cloud/public/game/assets/index-DKRA-F4I.js
-- `q()` --indirect_call--> `fa`  [INFERRED]
-  playcanvas/public/assets/draco.js/draco.wasm.js → cloud/public/game/assets/index-DKRA-F4I.js
+- `ma()` --indirect_call--> `Nb`  [INFERRED]
+  playcanvas/public/assets/draco.js/draco.js → cloud/public/game/assets/index-DKRA-F4I.js
 
 ## Import Cycles
 - None detected.
 
-## Communities (788 total, 231 thin omitted)
+## Communities (833 total, 255 thin omitted)
 
 ### Community 0 - "CloudClient"
 Cohesion: 0.05
-Nodes (61): CloudClient, CloudError, Connectivity, Any, BaseModel, Exception, HeartbeatResponse, PhotoRegisterRequest (+53 more)
+Nodes (48): backoff_delay(), Exponential backoff with jitter, capped at 5 minutes., Delay before the next try after `failures` failures in a row (1 = the first fail, CloudClient, CloudError, Connectivity, Any, BaseModel (+40 more)
 
 ### Community 1 - "Renderer"
 Cohesion: 0.18
-Nodes (8): cap_scale(), current_ma(), Estimated strip current for a frame whose r + g + b values add up to channel_sum, The fraction of SCALE_ONE that all colours are multiplied by to keep the frame u, Holds the wanted frame and the frame on the strip. `flush` returns only the pixe, Returns [(i, r, g, b), ...] to write to the strip., Renderer, CurrentCapTest
+Nodes (9): Holds the wanted frame and the frame on the strip. `flush` returns only the pixe, Turns commands and time into pixels. `tick` draws only the pixels whose colour c, Renderer, Show, AttractPatternsTest, CountdownTest, Desktop tests for the firmware's pure logic. Run from this folder:      python3, ShowTest (+1 more)
 
 ### Community 2 - "mock-unity.ts"
-Cohesion: 0.09
-Nodes (55): JSONResponse, Outcome, create_fake_cloud_app(), _error(), FakeCloud, FakePhoto, main(), FastAPI (+47 more)
+Cohesion: 0.06
+Nodes (90): Outcome, FakeCloud, The next `times` calls to `route` (register, put, complete, command, status,, finish(), FlakyClient, http(), Runs the iPad flow up to the details screen and returns the session snapshot., Send: the address, its read-back confirmed, and the consent tick. (+82 more)
 
 ### Community 3 - "photos.ts"
-Cohesion: 0.05
-Nodes (45): RFC-5321, ApiError, ApiErrorCodeSchema, ApiErrorSchema, DeliveryState, DeliveryStateSchema, deviceApiPaths, DeviceCommand (+37 more)
+Cohesion: 0.04
+Nodes (69): GET(), newLinkToken(), AuthedDevice, downloadUrl(), applyPhotoCommand(), CommandActor, CommandResult, CompleteResult (+61 more)
 
 ### Community 4 - "Database"
 Cohesion: 0.06
-Nodes (17): Connection, Database, Any, Path, Row, Call only after web.jpg is durably on disk. Only adults give an address, so ever, The guest pressed Send: queue the photo for upload. False unless it was held., Changes the address on the Pi only if no register call can have reached the clou (+9 more)
+Nodes (18): Connection, Path, Database, Any, Path, Row, Call only after web.jpg is durably on disk. Only adults give an address, so ever, The guest pressed Send: queue the photo for upload. False unless it was held. (+10 more)
 
 ### Community 5 - "Settings"
 Cohesion: 0.04
 Nodes (48): ABC, A fake camera outside dev mode means guests would get a test pattern: CAMERA=aut, main(), Camera calibration, run at bump-in and whenever the lighting changes. Pi only., Calibration, load_calibration(), lock_exposure(), Any (+40 more)
 
 ### Community 6 - "errors.ts"
-Cohesion: 0.12
-Nodes (35): GET(), GET(), POST(), POST(), POST(), PUT(), POST(), GET() (+27 more)
+Cohesion: 0.08
+Nodes (48): GET(), GET(), POST(), POST(), POST(), PUT(), POST(), POST() (+40 more)
 
 ### Community 7 - "app.py"
-Cohesion: 0.05
-Nodes (51): BaseSettings, create_app(), EmailBody, FinishBody, FlashBody, BaseModel, FastAPI, The FastAPI app: the iPad API, live preview, status and the built iPad page. (+43 more)
+Cohesion: 0.13
+Nodes (10): Any, The docent's Flash toggle. It applies from the next photo., Starts a new guest. Refused while another guest's photo is in progress, unless t, Saves the framed web copy durably and queues it as held, waiting for the address, Send: the address is required, must have been read back and confirmed, and the, Ends the session. A photo that was used but never finished is deleted., Drops a stalled session, and photos used but never finished within the timeout., Periodic clean-up of photo folders with no queue row. (+2 more)
 
 ### Community 8 - "properties"
 Cohesion: 0.04
@@ -637,27 +681,27 @@ Nodes (48): appVersion, cameraOk, kind, lastCaptureAt, oldestPendingAgeS, queueD
 
 ### Community 9 - "cloud/test/helpers.ts"
 Cohesion: 0.08
-Nodes (43): GET(), Auth, blankToUndefined(), databaseRegionProblem(), EmailProviderName, Env, intVar(), loadConfig() (+35 more)
+Nodes (46): GET(), AppConfig, blankToUndefined(), databaseRegionProblem(), EmailProviderName, Env, intVar(), loadConfig() (+38 more)
 
 ### Community 10 - "ui/src/index.ts"
-Cohesion: 0.12
-Nodes (29): StationId, LeaderboardEntry, CoreHooks, AmbassadorPage(), ConnectionBanner(), LiveState(), outcomeText(), App() (+21 more)
+Cohesion: 0.05
+Nodes (23): _buildAccessors(), bw, eie(), ey(), getTexturesShaderDeclaration(), getUniformShaderDeclaration(), J8(), jie() (+15 more)
 
 ### Community 11 - "enum"
 Cohesion: 0.04
 Nodes (47): upload, enum, type, type, bounced, deleted, delivered, delivery (+39 more)
 
 ### Community 13 - "StationCore"
-Cohesion: 0.05
-Nodes (37): newUuid(), GameResultRequest, GameSessionQuery, GameSessionResponse, todayKey(), LastResult, Player, Session (+29 more)
+Cohesion: 0.09
+Nodes (27): newUuid(), GameError, GameResultRequest, GameResultResponse, GameSessionQuery, GameSessionQuerySchema, GameSessionResponse, todayKey() (+19 more)
 
 ### Community 14 - "devDependencies"
 Cohesion: 0.05
 Nodes (45): jsdom, @playwright/test, dependencies, @haier/shared, devDependencies, jsdom, @playwright/test, react (+37 more)
 
 ### Community 15 - "FakeCloud"
-Cohesion: 0.07
-Nodes (56): finish(), Runs the iPad flow up to the details screen and returns the session snapshot., Send: the address, its read-back confirmed, and the consent tick., shoot_and_use(), wait_for(), fix(), MonkeyPatch, Station (+48 more)
+Cohesion: 0.10
+Nodes (24): durable_write(), fsync_dir(), make_dir_durable(), PhotoFiles, Path, Power-cut-safe file writes: `.tmp`, fsync, os.replace, fsync the directory., After this returns, `path` holds exactly `data`, even across a power cut. A cras, Creates `path` (one level) and makes its directory entry durable. (+16 more)
 
 ### Community 16 - "enum"
 Cohesion: 0.04
@@ -665,7 +709,7 @@ Nodes (44): enum, type, type, bounced, deleted, delivered, delivery, emailMasked
 
 ### Community 17 - "accounts.ts"
 Cohesion: 0.05
-Nodes (101): sql, { values }, GET, handler(), POST, ActionState, addUserAction(), authOrNull() (+93 more)
+Nodes (95): GET, handler(), POST, ActionState, addUserAction(), authOrNull(), createDeviceAction(), createExportAction() (+87 more)
 
 ### Community 18 - "dependencies"
 Cohesion: 0.05
@@ -674,10 +718,6 @@ Nodes (43): dependencies, fastify, @fastify/static, @haier/shared, @haier/statio
 ### Community 19 - "compilerOptions"
 Cohesion: 0.05
 Nodes (41): compilerOptions, allowImportingTsExtensions, allowJs, erasableSyntaxOnly, esModuleInterop, forceConsistentCasingInFileNames, incremental, isolatedModules (+33 more)
-
-### Community 20 - "email_address.py"
-Cohesion: 0.03
-Nodes (7): calculateSortDistance(), eR, o5, onSetEnabled(), _updateScale(), wF, yI
 
 ### Community 21 - "dependencies"
 Cohesion: 0.05
@@ -692,12 +732,12 @@ Cohesion: 0.05
 Nodes (40): allOf, type, pattern, type, properties, required, type, displayName (+32 more)
 
 ### Community 24 - "shared/src/index.ts"
-Cohesion: 0.07
-Nodes (59): adminEmail, admins, devices, sql, GET(), buildDataset(), consumeExportLink(), countsDataset() (+51 more)
+Cohesion: 0.03
+Nodes (25): aie, ane, dne(), extract(), fne, fp, JD(), JJ() (+17 more)
 
 ### Community 25 - "test_api.py"
 Cohesion: 0.00
-Nodes (383): __, _0(), _0e, $1, _4, _6, _9, a4 (+375 more)
+Nodes (326): __, _0(), _0e, $1, _4, _6, _9, a4 (+318 more)
 
 ### Community 26 - "properties"
 Cohesion: 0.05
@@ -709,19 +749,19 @@ Nodes (37): allOf, type, anyOf, pattern, type, properties, required, type (+29 m
 
 ### Community 28 - "AppContext"
 Cohesion: 0.07
-Nodes (57): GET(), PRIVATE_HEADERS, DownloadPage(), metadata, PhotoActions(), RemoveButtons(), POST(), getOverview() (+49 more)
+Nodes (58): GET(), PRIVATE_HEADERS, DownloadPage(), metadata, PhotoActions(), RemoveButtons(), POST(), getOverview() (+50 more)
 
 ### Community 29 - "server/src/index.ts"
 Cohesion: 0.07
-Nodes (34): Rally, createRallyStation(), findUiDir(), RallyOptions, RallyDifficulty, RallyEnd, RallyTick, StepCounter (+26 more)
+Nodes (35): log, Rally, createRallyStation(), findUiDir(), RallyOptions, RallyDifficulty, RallyEnd, RallyTick (+27 more)
 
 ### Community 30 - "station-protocol.ts"
-Cohesion: 0.07
-Nodes (22): create(), log(), mock, speed, { values }, DEFAULT_BACKOFF_MS, MockPhase, MockUnity (+14 more)
+Cohesion: 0.06
+Nodes (3): o5, _updateScale(), yI
 
 ### Community 31 - "PhotoFiles"
-Cohesion: 0.11
-Nodes (18): dtime, last_close_of_day(), datetime, Deletes personal data from the Pi (docs/PLAN.md, "Age, consent and data policy"), The most recent close-of-day time at or before `now`, in the booth's time zone., Returns (photos purged, originals deleted)., durable_write(), fsync_dir() (+10 more)
+Cohesion: 0.12
+Nodes (6): am, BJ(), I6, kg(), OJ(), VJ()
 
 ### Community 32 - "rally/package.json"
 Cohesion: 0.06
@@ -731,13 +771,9 @@ Nodes (34): esbuild, dependencies, @haier/shared, @haier/station-server, @haier/
 Cohesion: 0.12
 Nodes (22): api, ApiError, BoothState, CameraSettings, Config, EmailCheck, Phase, PhotoState (+14 more)
 
-### Community 34 - "Hub"
-Cohesion: 0.04
-Nodes (6): addCullLayer(), Gs, IL, M7, op, Ur
-
 ### Community 35 - "tennis-contract.ts"
-Cohesion: 0.05
-Nodes (49): ConsentVersionSchema, DisplayNameSchema, IsoDateTime, IsoDateTimeSchema, StationIdSchema, Uuid, DeviceStatusSchema, gameApiPaths (+41 more)
+Cohesion: 0.12
+Nodes (30): IsoDateTime, StationId, Uuid, CoreHooks, AmbassadorPage(), ConnectionBanner(), LiveState(), outcomeText() (+22 more)
 
 ### Community 36 - "properties"
 Cohesion: 0.06
@@ -752,16 +788,12 @@ Cohesion: 0.06
 Nodes (31): dependencies, @haier/shared, react, react-dom, devDependencies, @types/node, @types/react, @types/react-dom (+23 more)
 
 ### Community 39 - "crypto.ts"
-Cohesion: 0.08
-Nodes (33): GET(), POST(), assertProductionReady(), createContext(), createEmailProvider(), createStorage(), globalForContext, FakeEmailOptions (+25 more)
-
-### Community 40 - "roles.ts"
-Cohesion: 0.08
-Nodes (15): applyShaderProjectionTransform(), g0e, getZ(), hm, invert(), _layerBlendType(), mul(), mul2() (+7 more)
+Cohesion: 0.06
+Nodes (13): applyShaderProjectionTransform(), cN, f0e, getZ(), hm, invertMat4(), mul2(), Pce() (+5 more)
 
 ### Community 41 - "game.test.ts"
-Cohesion: 0.04
-Nodes (37): useSpaceBarButton(), serialport, createPrecisionGame(), loadGameConfig(), mockKeyboard(), mockRoutes(), PACKAGE_DIR, PrecisionGameApp (+29 more)
+Cohesion: 0.05
+Nodes (35): useSpaceBarButton(), serialport, createPrecisionGame(), loadGameConfig(), mockKeyboard(), mockRoutes(), PACKAGE_DIR, PrecisionGameApp (+27 more)
 
 ### Community 42 - "biome.json"
 Cohesion: 0.07
@@ -769,22 +801,22 @@ Nodes (28): source, assist, actions, enabled, files, ignoreUnknown, includes, fo
 
 ### Community 43 - "download.ts"
 Cohesion: 0.02
-Nodes (21): a(), aN, bd, bfe(), Cd, DD, enabled(), fd (+13 more)
+Nodes (15): a(), bfe(), Cd, DD, enabled(), fd, ge, I8 (+7 more)
 
 ### Community 44 - "FramePump"
 Cohesion: 0.05
-Nodes (11): g9, gL, j4, mx, n4, setParameters(), setUniform(), ude (+3 more)
+Nodes (13): Dde, fde, fillShaderParams(), g9, gL, j4, phe, publishSceneDepthMap() (+5 more)
+
+### Community 46 - "ShootFlow"
+Cohesion: 0.04
+Nodes (5): disableFullscreen(), e(), g2, la, ure
 
 ### Community 47 - "web/package.json"
 Cohesion: 0.07
 Nodes (27): dependencies, react, react-dom, description, devDependencies, @types/node, @types/react, @types/react-dom (+19 more)
 
-### Community 48 - "tennis-wrapper/src/config.ts"
-Cohesion: 0.13
-Nodes (11): ClientMessage, ClientRole, parseMessage(), ServerMessage, ServerMessageOf, ServerMessageType, Client, Hub (+3 more)
-
 ### Community 49 - "local.ts"
-Cohesion: 0.10
+Cohesion: 0.11
 Nodes (3): cS, fE, pue
 
 ### Community 50 - "StationPollerTests"
@@ -796,12 +828,12 @@ Cohesion: 0.09
 Nodes (16): ConcurrentDictionary, Rootech.Rally.Tests, HttpMessageHandler, HttpRequestMessage, HttpResponseMessage, IDisposable, Paths, bool (+8 more)
 
 ### Community 52 - "test_schema.py"
-Cohesion: 0.12
-Nodes (14): Any, Path, jsonschema with the `pattern` keyword run by the `regex` module, because the exp, SchemaChecker, checker(), PhotoRegisterRequest, The JSON the Pi sends must match shared/json-schema/device-api, and the Pi must, register() (+6 more)
+Cohesion: 0.07
+Nodes (25): JSONResponse, create_fake_cloud_app(), _error(), FakePhoto, main(), Any, FastAPI, Path (+17 more)
 
 ### Community 53 - "button.ts"
-Cohesion: 0.02
-Nodes (31): m(), aie, ane, Bce(), dne(), extract(), f9(), fne (+23 more)
+Cohesion: 0.07
+Nodes (4): aF, by(), nF, Pf
 
 ### Community 54 - "Rally: Rootech code for the Unity project"
 Cohesion: 0.08
@@ -812,32 +844,24 @@ Cohesion: 0.08
 Nodes (24): bad_request, conflict, error, forbidden, not_found, rate_limited, unauthorized, enum (+16 more)
 
 ### Community 56 - "session.ts"
-Cohesion: 0.07
-Nodes (13): addScalar(), aue, cw, dH, kpe, LT, m8, nie() (+5 more)
+Cohesion: 0.09
+Nodes (17): CAMERA=auto falls back to the fake camera when Picamera2 can't be imported. In t, test_fake_camera_outside_dev_mode_is_a_loud_problem(), Ambassador, ambassador(), queueAndPlay(), ClientMessage, ClientRole, parseMessage() (+9 more)
 
 ### Community 57 - "precision/src/app.ts"
-Cohesion: 0.07
-Nodes (5): dfe, Jce, mde, Rde, vhe
+Cohesion: 0.05
+Nodes (6): cO, Gs, IL, Jce, mde, Ur
 
 ### Community 58 - "StationPoller"
 Cohesion: 0.12
 Nodes (22): CancellationTokenSource, HashSet, HttpClient, HttpMethod, bool, CancellationToken, ConcurrentQueue, HttpStatusCode (+14 more)
 
-### Community 59 - "game.ts"
-Cohesion: 0.02
-Nodes (17): A0e(), Ale, assets(), b3(), BA, fre, i_, kB (+9 more)
-
 ### Community 60 - "TennisKiosk.tsx"
-Cohesion: 0.05
-Nodes (10): hc, B(), ea(), f(), m(), F(), oB(), rB() (+2 more)
-
-### Community 61 - "wait_for"
-Cohesion: 0.03
-Nodes (7): disableFullscreen(), e(), g2, gue, lue, oi, ure
+Cohesion: 0.08
+Nodes (4): gue, _iconOf(), lue, prerender()
 
 ### Community 62 - "PrecisionGame"
-Cohesion: 0.03
-Nodes (16): aw, $B, cF, cO, eF, _enableRenderPassColorGrab(), _enableRenderPassDepthGrab(), eO (+8 more)
+Cohesion: 0.04
+Nodes (11): aw, cF, cx, eF, _enableRenderPassColorGrab(), _enableRenderPassDepthGrab(), eO, L2 (+3 more)
 
 ### Community 63 - "game.abort.json"
 Cohesion: 0.09
@@ -860,12 +884,12 @@ Cohesion: 0.09
 Nodes (21): pattern, type, id, replyTo, type, v, properties, id (+13 more)
 
 ### Community 68 - "devices.ts"
-Cohesion: 0.06
-Nodes (27): ate(), Bo, De, die(), evaluate(), fie(), g6(), getApplication() (+19 more)
+Cohesion: 0.08
+Nodes (4): dO, nO, Rb(), St
 
 ### Community 69 - "game-routes.ts"
-Cohesion: 0.06
-Nodes (8): d0, eg, jV, lO(), Nu(), q1, r2, WV
+Cohesion: 0.10
+Nodes (6): eg, jV, Nu(), q1, r2, WV
 
 ### Community 70 - "settings.set.json"
 Cohesion: 0.10
@@ -874,10 +898,6 @@ Nodes (20): pattern, type, id, settings, type, v, properties, id (+12 more)
 ### Community 71 - "compilerOptions"
 Cohesion: 0.10
 Nodes (20): compilerOptions, allowImportingTsExtensions, erasableSyntaxOnly, forceConsistentCasingInFileNames, isolatedModules, lib, module, moduleDetection (+12 more)
-
-### Community 72 - "cloud/test/email.test.ts"
-Cohesion: 0.09
-Nodes (3): cm, rN, xN()
 
 ### Community 73 - "Software plan"
 Cohesion: 0.10
@@ -895,10 +915,6 @@ Nodes (19): better-auth, dependencies, better-auth, @haier/shared, kysely-postgr
 Cohesion: 0.11
 Nodes (9): Rootech.Rally.Unity, MonoBehaviour, bool, IReadOnlyList, LeaderboardEntry, PendingResult, StationPoller, string (+1 more)
 
-### Community 77 - "FakeCamera"
-Cohesion: 0.09
-Nodes (3): Ee, nd, S4()
-
 ### Community 78 - "enum"
 Cohesion: 0.11
 Nodes (18): cap, fault, missed, outcome, scored, too_early, too_slow, score (+10 more)
@@ -912,8 +928,8 @@ Cohesion: 0.11
 Nodes (19): pattern, type, anyOf, properties, id, lastResult, replay, session (+11 more)
 
 ### Community 81 - "context.ts"
-Cohesion: 0.02
-Nodes (12): eC(), g(), gB(), h(), iB(), iC(), kC(), lC() (+4 more)
+Cohesion: 0.03
+Nodes (8): eC(), g(), h(), iB(), kC(), lC(), uB(), y()
 
 ### Community 82 - "02 - Precision Game software (Pi 5 + Plasma 2350)"
 Cohesion: 0.11
@@ -924,8 +940,8 @@ Cohesion: 0.19
 Nodes (7): JsonSerializerSettings, StationJson, Fact, IEnumerable, MemberData, Theory, JsonTests
 
 ### Community 84 - "station.test.ts"
-Cohesion: 0.03
-Nodes (8): AC, by(), Ke, my, P3(), pc, Pf, wC
+Cohesion: 0.04
+Nodes (6): AC, Ke, my, O9(), P3(), pc
 
 ### Community 85 - "include"
 Cohesion: 0.11
@@ -956,8 +972,8 @@ Cohesion: 0.12
 Nodes (17): devDependencies, @electric-sql/pglite, @electric-sql/pglite-socket, @types/node, @types/qrcode, @types/react, @types/react-dom, typescript (+9 more)
 
 ### Community 92 - "calibration.py"
-Cohesion: 0.04
-Nodes (33): _buildAccessors(), bw, cie(), Dpe, eie(), ey(), getTexturesShaderDeclaration(), getUniformShaderDeclaration() (+25 more)
+Cohesion: 0.05
+Nodes (5): calculateSortDistance(), eR, lJ(), onSetEnabled(), wF
 
 ### Community 93 - "event"
 Cohesion: 0.12
@@ -966,6 +982,10 @@ Nodes (17): day, event, today, format, pattern, type, maxItems, type (+9 more)
 ### Community 94 - "required"
 Cohesion: 0.12
 Nodes (16): health, lastResult, replay, settingsVersion, state, id, leaderboard, session (+8 more)
+
+### Community 95 - "StationConnection"
+Cohesion: 0.06
+Nodes (36): DisplayNameSchema, DeviceStatusSchema, gameApiPaths, GameErrorSchema, GameResultResponseSchema, GameSession, GameSessionResponseSchema, GameSessionSchema (+28 more)
 
 ### Community 97 - "package.json"
 Cohesion: 0.12
@@ -989,7 +1009,11 @@ Nodes (14): admin_users, audit_log, audit_log_insert_only(), audit_log_no_trunca
 
 ### Community 102 - "photos/page.tsx"
 Cohesion: 0.04
-Nodes (6): E(), HA(), JA(), k(), n(), p()
+Nodes (6): E(), JA(), k(), n(), p(), t()
+
+### Community 103 - "exports.ts"
+Cohesion: 0.08
+Nodes (19): create(), log(), mock, speed, { values }, DEFAULT_BACKOFF_MS, MockPhase, MockUnity (+11 more)
 
 ### Community 104 - "Recommendation"
 Cohesion: 0.13
@@ -1008,12 +1032,16 @@ Cohesion: 0.15
 Nodes (15): items, properties, required, type, displayName, entryId, playedAt, rank (+7 more)
 
 ### Community 108 - "kiosk.test.tsx"
-Cohesion: 0.05
-Nodes (9): b4, bne(), ensureMaterial(), getDrawCommands(), jH, Kr, nE, nF (+1 more)
+Cohesion: 0.04
+Nodes (6): b4, ensureMaterial(), jH, M7, s_, setFromAxisAngle()
+
+### Community 109 - "queries.ts"
+Cohesion: 0.06
+Nodes (8): gre, i_, jW(), kre(), preload(), qp(), sz(), une
 
 ### Community 110 - "email.ts"
-Cohesion: 0.03
-Nodes (25): a(), aC(), assert(), c(), cC(), d(), dB(), dC() (+17 more)
+Cohesion: 0.04
+Nodes (26): a(), aC(), assert(), c(), cC(), d(), dC(), ea() (+18 more)
 
 ### Community 111 - "Activations"
 Cohesion: 0.11
@@ -1032,8 +1060,8 @@ Cohesion: 0.14
 Nodes (13): 05 - Lead-gen web wrapper on the 3 bench iPads, 1. Embedding the game, 2. Game-over hand-off: postMessage contract draft (v1), 3. Offline resilience, 4. The form, 5. Kiosk lock-down on iPad, 6. Per-device identity and analytics, 7. Attract screen and reset (+5 more)
 
 ### Community 115 - "FlakyClient"
-Cohesion: 0.10
-Nodes (5): fte(), m2(), n7, restoreReplacedParameters(), Zee
+Cohesion: 0.05
+Nodes (12): bF, fte(), gw(), m2(), N2, n4, n7, restoreReplacedParameters() (+4 more)
 
 ### Community 116 - "ui/tsconfig.json"
 Cohesion: 0.14
@@ -1044,8 +1072,8 @@ Cohesion: 0.27
 Nodes (6): ALLOWED_PARENT_ORIGINS, count(), HaierBridge, INPUT_EVENTS, OUTCOMES, parentOrigin()
 
 ### Community 118 - "users/page.tsx"
-Cohesion: 0.12
-Nodes (8): assertSafeObjectPath(), isMissing(), LocalPhotoStorage, LocalStorageOptions, PhotoStorage, StoredObject, VercelBlobPhotoStorage, VercelBlobStorageOptions
+Cohesion: 0.08
+Nodes (4): CA(), IA(), zA(), zB()
 
 ### Community 119 - "Recommendation"
 Cohesion: 0.15
@@ -1076,20 +1104,20 @@ Cohesion: 0.23
 Nodes (11): ALLOWED_NAME_WORDS, AU_EXTRA_PATTERNS, checkDisplayName(), containsProfanity(), DisplayNameCheck, DisplayNameRejection, hasBlockedMatch(), matcher (+3 more)
 
 ### Community 126 - "ranking.ts"
-Cohesion: 0.05
-Nodes (4): k(), n(), p(), sB()
+Cohesion: 0.03
+Nodes (9): dB(), iC(), k(), n(), nC(), p(), sB(), tB() (+1 more)
 
 ### Community 127 - "mfa-form.tsx"
-Cohesion: 0.07
-Nodes (3): EA(), FA(), IA()
+Cohesion: 0.05
+Nodes (5): GA(), EA(), FA(), HA(), l()
 
 ### Community 128 - "1. Per activation"
 Cohesion: 0.17
 Nodes (11): 1. Per activation, 2. Cross-report conflicts, 3. Failure-mode walkthrough, 4. On-site operations, 5. Top 10 changes (ranked), Cloud (01), Panel review A: live-event reliability, Photo (04) (+3 more)
 
 ### Community 129 - "test_backoff.py"
-Cohesion: 0.12
-Nodes (25): edit_distance(), EmailError, is_email(), js_length(), mask_email(), parse_email(), Email address checks. Mirrors shared/src/email.ts exactly; both are tested again, Checks and normalises a typed address: Unicode NFC, surrounding spaces trimmed, (+17 more)
+Cohesion: 0.05
+Nodes (62): cpu_temp_c(), disk_free_mb(), HeartbeatResponse, Heartbeat every 60 s, and the email status of the last hour's photos, on one thr, _definite(), Any, Fix email and Resend. The cloud is the only writer of messages, so the Pi relays, The cloud answered and refused for good, so this intent is finished. (+54 more)
 
 ### Community 130 - "package.ts"
 Cohesion: 0.17
@@ -1100,8 +1128,8 @@ Cohesion: 0.17
 Nodes (11): compilerOptions, types, extends, include, node, scripts, src, test (+3 more)
 
 ### Community 132 - "game-messages.ts"
-Cohesion: 0.03
-Nodes (8): E(), HA(), JA(), k(), n(), p(), GA(), GJ()
+Cohesion: 0.04
+Nodes (6): E(), HA(), JA(), k(), n(), p()
 
 ### Community 133 - "harness.ts"
 Cohesion: 0.20
@@ -1116,8 +1144,8 @@ Cohesion: 0.18
 Nodes (11): Admin login, Consent texts, Data location, @haier/cloud, How photos move, How the email outbox behaves, Logs and privacy, Run locally (+3 more)
 
 ### Community 136 - "proxy.ts"
-Cohesion: 0.19
-Nodes (15): metadata, PlayPage(), viewport, AppConfig, tennisKioskConfig(), TennisSetup, bareHost(), config (+7 more)
+Cohesion: 0.38
+Nodes (9): bareHost(), config, gameCspSource(), gameServedOn(), isGamePath(), origin(), playHeaders(), proxy() (+1 more)
 
 ### Community 137 - "required"
 Cohesion: 0.18
@@ -1137,7 +1165,7 @@ Nodes (8): net8.0, netstandard2.1, Microsoft.NET.Test.Sdk (17.6.0), Newtonsoft.J
 
 ### Community 141 - "fake_cloud.py"
 Cohesion: 0.04
-Nodes (53): abort(), addOnPostRun(), addOnPreRun(), addRunDependency(), assert(), AttributeOctahedronTransform(), AttributeQuantizationTransform(), AttributeTransformData() (+45 more)
+Nodes (46): abort(), addRunDependency(), assert(), AttributeOctahedronTransform(), AttributeQuantizationTransform(), AttributeTransformData(), castObject(), createWasm() (+38 more)
 
 ### Community 142 - "properties"
 Cohesion: 0.20
@@ -1146,6 +1174,10 @@ Nodes (10): type, pattern, type, linkActive, photoId, updatedAt, properties, for
 ### Community 143 - "server/tsconfig.json"
 Cohesion: 0.20
 Nodes (9): compilerOptions, types, extends, include, node, src, test, ../../tsconfig.base.json (+1 more)
+
+### Community 145 - "StationEvent"
+Cohesion: 0.04
+Nodes (7): is(), Jne, LS(), PS(), T3(), te, tk
 
 ### Community 146 - "Panel B: privacy, marketing and consumer compliance review"
 Cohesion: 0.22
@@ -1188,8 +1220,8 @@ Cohesion: 0.25
 Nodes (7): 1. Threat model, 2. Local station security, 3. Unified data model, 4. Device to cloud auth and API surface, 5. Admin app, 6. Top 10 changes (ranked), Panel review D: application security and data architecture
 
 ### Community 156 - "MockButton"
-Cohesion: 0.06
-Nodes (36): NewPhoto, PendingCommand, The durable upload queue: SQLite in WAL mode with synchronous=FULL and secure_de, ReconcileReport, EmailOk, draw_placeholder_frame(), encode_jpeg(), EncodedPhoto (+28 more)
+Cohesion: 0.07
+Nodes (4): fS, hF, iF, JO
 
 ### Community 157 - "watchdog.ps1"
 Cohesion: 0.46
@@ -1208,8 +1240,8 @@ Cohesion: 0.29
 Nodes (7): How it works, On the Pi, Photo station, Run it in development, Settings, Tests and checks, The iPad page's look
 
 ### Community 161 - "Precision Pi: provisioning, deploys and runbook"
-Cohesion: 0.05
-Nodes (8): cI, clipIntersection(), clippingPlanes(), copy(), createCachedSkinInstance(), removeCachedSkinInstance(), _setClipPlanes(), Zt
+Cohesion: 0.04
+Nodes (13): assets(), cI, clipIntersection(), clippingPlanes(), copy(), createCachedSkinInstance(), fre, loe (+5 more)
 
 ### Community 162 - "enum"
 Cohesion: 0.29
@@ -1259,17 +1291,21 @@ Nodes (4): download_links, export_links, messages, ops_alerts
 Cohesion: 0.40
 Nodes (4): name, private, type, version
 
+### Community 174 - "TestClock"
+Cohesion: 0.05
+Nodes (7): a(), c(), cB(), FB(), oB(), tB(), xa()
+
 ### Community 175 - "vercel.json"
 Cohesion: 0.40
 Nodes (4): crons, regions, $schema, syd1
 
 ### Community 176 - "2. Rally"
 Cohesion: 0.04
-Nodes (7): a(), c(), cB(), oB(), sB(), tB(), xa()
+Nodes (21): AA(), assert(), BA(), CA(), d(), DA(), dB(), gB() (+13 more)
 
 ### Community 177 - "3. Photo moment"
-Cohesion: 0.09
-Nodes (9): FramePump, mjpeg_part(), The camera pump: opens the camera (and keeps retrying if it is missing), reads l, Waits, without holding a thread, for a frame newer than `after_seq`., Called from a worker thread (a plain `def` endpoint), so blocking is fine here., A change counter that threads bump and that both threads and asyncio tasks can w, Blocks a thread until `seq > after` or the timeout. Returns the current seq., The same, without holding a thread. (+1 more)
+Cohesion: 0.04
+Nodes (55): BaseSettings, create_app(), EmailBody, FinishBody, FlashBody, BaseModel, FastAPI, The FastAPI app: the iPad API, live preview, status and the built iPad page. (+47 more)
 
 ### Community 178 - "4. iPad tennis game"
 Cohesion: 0.40
@@ -1278,6 +1314,10 @@ Nodes (5): 4. iPad tennis game, Flow, How it works, Things to know, What the gue
 ### Community 179 - "Shared foundations"
 Cohesion: 0.40
 Nodes (5): Data model (Neon Postgres), Device → cloud API, Monorepo, Shared foundations, Station server and game API (Precision and Rally)
+
+### Community 180 - "Precision LED firmware (Plasma 2350, MicroPython)"
+Cohesion: 0.14
+Nodes (14): Resetter, KioskRunner(), KioskScreen, ResetReason, createIdleTimer(), createTapCounter(), IdleTimer, IdleTimerOptions (+6 more)
 
 ### Community 182 - "station"
 Cohesion: 0.40
@@ -1348,52 +1388,48 @@ Cohesion: 0.67
 Nodes (3): pattern, type, linkToken
 
 ### Community 205 - "@haier/tennis-wrapper"
-Cohesion: 0.17
-Nodes (10): authClient, LoginForm(), LoginPage(), metadata, REASONS, Enrolment, MfaSetupForm(), MfaVerifyForm() (+2 more)
+Cohesion: 0.23
+Nodes (7): authClient, LoginForm(), Enrolment, MfaSetupForm(), MfaVerifyForm(), metadata, MfaPage()
 
 ### Community 206 - "kysely"
-Cohesion: 0.06
-Nodes (21): _acquire(), del(), FH, ft(), get(), _guessResponseType(), _isBinaryContentType(), _isBinaryResponseType() (+13 more)
+Cohesion: 0.15
+Nodes (4): FH, ft(), oH(), V0()
 
 ### Community 207 - "qrcode"
-Cohesion: 0.08
-Nodes (5): B1, Id, n3, U1, U8()
+Cohesion: 0.04
+Nodes (24): at, B1, CL, dte(), Hoe(), Hpe, Id, joe() (+16 more)
 
 ### Community 228 - "game/assets/Ammo/ammo.js"
-Cohesion: 0.16
-Nodes (4): az(), h_(), hz, tz()
+Cohesion: 0.06
+Nodes (31): activeEventsForFrame(), alignCursorToCurrentTime(), clipFrameTime(), configure(), constructor(), fireNextEvent(), fireNextEventInFrame(), getIconNode() (+23 more)
 
 ### Community 230 - "h"
 Cohesion: 0.02
-Nodes (11): eC(), g(), gB(), h(), iB(), iC(), kC(), nC() (+3 more)
+Nodes (12): eC(), g(), gB(), h(), iB(), iC(), jC(), kC() (+4 more)
 
 ### Community 231 - "_R"
-Cohesion: 0.05
-Nodes (6): eae, lae, Md(), qte, _R, yw
-
-### Community 233 - "q"
-Cohesion: 0.03
-Nodes (3): jb(), nB(), q()
+Cohesion: 0.06
+Nodes (6): eae, Md(), qte, _R, vx, yw
 
 ### Community 234 - "R"
-Cohesion: 0.03
-Nodes (7): bC(), qC(), R(), RA(), SA(), UA(), LA()
+Cohesion: 0.04
+Nodes (6): bC(), qC(), R(), RA(), SA(), UA()
+
+### Community 235 - "game/assets/Ammo/ammo.wasm.js"
+Cohesion: 0.09
+Nodes (5): az(), ea(), h_(), hz, tz()
 
 ### Community 237 - "public/assets/Ammo/ammo.wasm.js"
 Cohesion: 0.04
-Nodes (14): aC(), B(), bB(), cC(), g(), h(), hB(), MB() (+6 more)
+Nodes (13): aC(), bB(), cC(), g(), h(), hB(), MB(), nB() (+5 more)
 
 ### Community 238 - ".normalize"
-Cohesion: 0.15
-Nodes (5): cce, EL, pt, setFromMat4(), zc()
-
-### Community 239 - "tB"
-Cohesion: 0.05
-Nodes (8): a(), cB(), FB(), iB(), Ma(), O(), Ta(), Ua()
+Cohesion: 0.07
+Nodes (11): cross(), dH, H6(), h8, lerp(), Ot, PD(), s0e (+3 more)
 
 ### Community 241 - "R"
-Cohesion: 0.04
-Nodes (6): bC(), qC(), R(), RA(), SA(), UA()
+Cohesion: 0.03
+Nodes (6): bC(), qB(), qC(), R(), SA(), UA()
 
 ### Community 243 - "bb"
 Cohesion: 0.03
@@ -1401,251 +1437,331 @@ Nodes (6): Aa(), bb(), l(), VA(), WA(), XA()
 
 ### Community 244 - "h"
 Cohesion: 0.03
-Nodes (14): B(), bB(), cC(), F(), g(), h(), hB(), MB() (+6 more)
+Nodes (15): B(), bB(), cC(), F(), g(), h(), hB(), MB() (+7 more)
 
-### Community 247 - "S"
+### Community 245 - "Dae"
+Cohesion: 0.07
+Nodes (3): Dae, Pae, setCustomAabb()
+
+### Community 248 - ".read"
 Cohesion: 0.04
-Nodes (5): BA(), DA(), S(), xB(), XB
+Nodes (8): jhe, qhe, S2(), spe, T2, u9, Yhe, zhe
 
 ### Community 250 - "bb"
 Cohesion: 0.04
 Nodes (6): Aa(), bb(), l(), VA(), WA(), XA()
 
 ### Community 252 - "_7"
-Cohesion: 0.03
+Cohesion: 0.04
 Nodes (3): _7, ek, xO
 
 ### Community 253 - "fS"
-Cohesion: 0.16
-Nodes (17): is_uuid(), new_uuid(), IDs made on the Pi: photo UUIDs, idempotency keys and the download link token., new_photo(), MonkeyPatch, Path, Station, Durable write and the start-up reconcile after a simulated crash. (+9 more)
-
-### Community 254 - ".init"
-Cohesion: 0.10
-Nodes (7): bV(), E8(), GV, lk(), Sb(), U2, uV
+Cohesion: 0.13
+Nodes (10): De, g6(), gie(), jI(), kie(), Kse(), oie(), rm (+2 more)
 
 ### Community 255 - "S"
 Cohesion: 0.03
-Nodes (3): S(), xB(), yB()
+Nodes (4): XB, S(), xB(), yB()
 
 ### Community 256 - ".clone"
 Cohesion: 0.14
-Nodes (13): Display(), Result(), SOUND_URLS, Tries(), useAttractMusic(), useGameState(), useStageScale(), root (+5 more)
+Nodes (14): Display(), Result(), SOUND_URLS, Tries(), useAttractMusic(), useGameState(), useSounds(), useStageScale() (+6 more)
 
 ### Community 257 - "public/assets/draco.js/draco.wasm.js"
-Cohesion: 0.07
-Nodes (31): e(), A(), ba(), C(), D(), E(), f(), G() (+23 more)
+Cohesion: 0.14
+Nodes (21): fa, w(), A(), ba(), C(), D(), E(), f() (+13 more)
 
 ### Community 261 - "ys"
+Cohesion: 0.06
+Nodes (6): b5(), nS, qD(), t_, UJ(), VD
+
+### Community 262 - "BA"
+Cohesion: 0.06
+Nodes (15): as, bie, calculateWeights(), dz, epe, _isVisible(), m_, mulScalar() (+7 more)
+
+### Community 263 - "sN"
 Cohesion: 0.05
-Nodes (5): A1(), fM(), g5(), UA, ys
+Nodes (3): cr, kM, sN()
+
+### Community 265 - ".join"
+Cohesion: 0.12
+Nodes (22): metadata, PlayPage(), viewport, tennisKioskConfig(), TennisSetup, config, root, DEFAULT_TIMERS (+14 more)
 
 ### Community 267 - ".update"
-Cohesion: 0.15
-Nodes (4): div(), drawLineArrays(), ice(), ye
+Cohesion: 0.16
+Nodes (3): div(), drawLineArrays(), ye
 
 ### Community 269 - ".has"
-Cohesion: 0.13
-Nodes (8): iae, iy, jse, Oc, process(), vC, yie, yO()
+Cohesion: 0.07
+Nodes (6): addCachedSkinInstance(), d0, getCachedSkinInstance(), lO(), qV, vm
 
 ### Community 270 - "M7"
-Cohesion: 0.13
-Nodes (5): Dde, fde, fillShaderParams(), phe, publishSceneDepthMap()
+Cohesion: 0.11
+Nodes (7): cce, distance(), EL, lengthSq(), pt, sub2(), zc()
 
 ### Community 271 - ".setUniform"
-Cohesion: 0.12
-Nodes (17): client(), cloud(), FakePin, load_fixture(), load_schema(), pin(), Any, Path (+9 more)
+Cohesion: 0.09
+Nodes (23): client(), cloud(), FakePin, load_fixture(), load_schema(), pin(), Any, Path (+15 more)
 
 ### Community 272 - ".getLayerById"
-Cohesion: 0.08
-Nodes (19): _allocDrawCommands(), _applyInstanceIndexDef(), batching(), _deleteDrawCommandsKey(), destroyDrawCommands(), Lpe, mask(), mesh() (+11 more)
+Cohesion: 0.16
+Nodes (12): draw_placeholder_frame(), encode_jpeg(), main(), Image, Path, Plain baseline JPEG with no EXIF, so no metadata from the camera leaves the boot, A plain Haier-blue border with the AO + Haier lockup (assets/lockup.png, white), Regenerates assets/frame-placeholder.png. (+4 more)
 
 ### Community 273 - "wl"
-Cohesion: 0.05
-Nodes (5): lne, loe, _onAssetAdd(), qW, wl
+Cohesion: 0.06
+Nodes (3): lne, qW, wl
 
 ### Community 274 - ".getRenderData"
 Cohesion: 0.06
-Nodes (9): cH(), cN, f0e, getY(), Kde, O0(), rH(), updateViewTransforms() (+1 more)
+Nodes (9): cH(), clearCullLayers(), getScreenSize(), getY(), Kde, kh(), O0(), rH() (+1 more)
 
 ### Community 275 - "public/assets/draco.js/draco.js"
-Cohesion: 0.06
-Nodes (27): addRunDependency(), AttributeOctahedronTransform(), AttributeQuantizationTransform(), AttributeTransformData(), castObject(), createWasm(), Decoder(), DecoderBuffer() (+19 more)
+Cohesion: 0.04
+Nodes (49): abort(), addOnPostRun(), addOnPreRun(), assert(), AttributeOctahedronTransform(), AttributeQuantizationTransform(), AttributeTransformData(), callRuntimeCallbacks() (+41 more)
 
 ### Community 277 - "Df"
 Cohesion: 0.05
-Nodes (3): Df, Kne, R8
+Nodes (4): Df, Kne, R8, $u
 
 ### Community 278 - "dx"
 Cohesion: 0.11
 Nodes (3): sC(), TA(), ZA()
 
 ### Community 280 - "Ta"
-Cohesion: 0.09
-Nodes (9): A0, aabb(), calculateWeights(), dc, floor(), pointDistanceCache(), sH(), sub() (+1 more)
+Cohesion: 0.10
+Nodes (7): aabb(), aH(), dc, R0, sH(), ve, WJ
 
 ### Community 281 - "lF"
-Cohesion: 0.14
-Nodes (14): sql, { values }, { port }, server, sql, sql, authOptions, BACKUP_CODE_PATHS (+6 more)
+Cohesion: 0.06
+Nodes (45): sql, { values }, { port }, server, sql, sql, { values }, sql (+37 more)
+
+### Community 282 - "Di"
+Cohesion: 0.08
+Nodes (7): A1(), fM(), g5(), Gg(), hJ(), NJ(), UA
 
 ### Community 283 - "rae"
-Cohesion: 0.05
-Nodes (3): dw(), kw, rae
+Cohesion: 0.04
+Nodes (4): Kte, kw, lae, rae
 
 ### Community 284 - "aF"
-Cohesion: 0.07
-Nodes (4): aF, b7, n1, zF
+Cohesion: 0.04
+Nodes (23): _acquire(), b7, del(), fz, get(), _guessResponseType(), _isBinaryContentType(), _isBinaryResponseType() (+15 more)
 
 ### Community 287 - "mw"
-Cohesion: 0.09
-Nodes (5): bz(), DV, gz(), mw, mz
+Cohesion: 0.08
+Nodes (3): DV, mw, mz
 
 ### Community 290 - "cI"
-Cohesion: 0.04
-Nodes (24): AA(), assert(), BA(), c(), CA(), d(), DA(), dB() (+16 more)
+Cohesion: 0.03
+Nodes (28): a(), AA(), assert(), BA(), c(), cB(), d(), DA() (+20 more)
 
 ### Community 293 - "are"
-Cohesion: 0.09
-Nodes (3): Ma(), Ta(), Ua()
-
-### Community 294 - "lue"
 Cohesion: 0.07
-Nodes (3): clearStencil(), Di, tfe
+Nodes (5): Ga(), Ma(), Ta(), Ua(), aQ()
 
 ### Community 295 - "q"
+Cohesion: 0.05
+Nodes (3): q(), qB(), VA()
+
+### Community 296 - "dO"
+Cohesion: 0.08
+Nodes (4): nw(), rw(), ss, zn
+
+### Community 298 - ".upload"
+Cohesion: 0.11
+Nodes (3): iC, mne, pne
+
+### Community 299 - "u"
+Cohesion: 0.03
+Nodes (7): B(), f(), m(), F(), rB(), tB(), u()
+
+### Community 300 - ".frameUpdate"
+Cohesion: 0.06
+Nodes (3): add2(), RD(), ys
+
+### Community 302 - "q"
 Cohesion: 0.04
 Nodes (4): FB(), q(), qB(), VA()
 
-### Community 300 - ".frameUpdate"
+### Community 307 - "Ma"
 Cohesion: 0.07
-Nodes (8): as, b5(), Dy, Oy, Py, RD(), UJ(), Vy
-
-### Community 302 - "q"
-Cohesion: 0.05
-Nodes (3): q(), qB(), VA()
+Nodes (3): iw(), m9(), Ma
 
 ### Community 308 - "Ra"
 Cohesion: 0.06
 Nodes (3): eV, pV, Ra
 
-### Community 312 - "gp"
-Cohesion: 0.06
-Nodes (3): AD(), gp, Y3
+### Community 309 - "request"
+Cohesion: 0.28
+Nodes (3): h(), p(), v()
+
+### Community 311 - "R"
+Cohesion: 0.11
+Nodes (4): enableFullscreen(), kt, tA, Zde
 
 ### Community 314 - "w"
 Cohesion: 0.06
 Nodes (3): gC(), J(), w()
-
-### Community 320 - "Vr"
-Cohesion: 0.24
-Nodes (3): FakeSession, FakeStation, testSettings
-
-### Community 321 - "nN"
-Cohesion: 0.11
-Nodes (3): sC(), TA(), ZA()
 
 ### Community 322 - "w"
 Cohesion: 0.06
 Nodes (3): gC(), J(), w()
 
 ### Community 324 - "ea"
-Cohesion: 0.08
-Nodes (9): t(), clearColor(), fS, projectionOffset(), rect(), renderStyle(), scissorRect(), track() (+1 more)
+Cohesion: 0.21
+Nodes (20): PrecisionGameOptions, Run, errorMs(), Judgement, judgePress(), missDeadlineNs(), msToNs(), pitchMm() (+12 more)
 
 ### Community 326 - "EA"
-Cohesion: 0.08
-Nodes (4): EA(), l(), bE, Zne
+Cohesion: 0.07
+Nodes (3): EA(), FA(), l()
 
 ### Community 328 - "ma"
-Cohesion: 0.03
-Nodes (29): ma(), ag(), Bh, Dg, gf, gfe(), Gg(), gi (+21 more)
+Cohesion: 0.11
+Nodes (16): ma(), ag(), Bh, gf, gi, hd(), mf, mi (+8 more)
 
 ### Community 329 - "hb"
-Cohesion: 0.06
-Nodes (4): _2, tg, Vr, x0()
+Cohesion: 0.07
+Nodes (5): _2, pl, tg, Vr, x0()
 
-### Community 330 - "F"
-Cohesion: 0.11
-Nodes (22): PrecisionGame, PrecisionGameOptions, Run, errorMs(), Judgement, judgePress(), missDeadlineNs(), msToNs() (+14 more)
+### Community 331 - "Vn"
+Cohesion: 0.05
+Nodes (3): ln(), ol, Vn
 
 ### Community 333 - "game/assets/draco.js/draco.wasm.js"
-Cohesion: 0.13
-Nodes (23): w(), A(), ba(), D(), E(), f(), G(), I() (+15 more)
+Cohesion: 0.15
+Nodes (22): w(), A(), ba(), C(), D(), E(), f(), G() (+14 more)
 
 ### Community 334 - "fO"
-Cohesion: 0.13
-Nodes (4): drawWireAlignedBox(), qR, TC, Zse()
+Cohesion: 0.10
+Nodes (4): aN, R6, wi, Yg
+
+### Community 335 - "De"
+Cohesion: 0.06
+Nodes (29): GET(), assertProductionReady(), createContext(), createEmailProvider(), createStorage(), globalForContext, newExportToken(), randomBase62() (+21 more)
 
 ### Community 340 - "nB"
 Cohesion: 0.08
 Nodes (4): jb(), nB(), wa(), bre
 
-### Community 343 - "uz"
+### Community 341 - "._update"
+Cohesion: 0.09
+Nodes (3): Aa, et, r5
+
+### Community 345 - "ooe"
+Cohesion: 0.06
+Nodes (26): _addParameter(), _allocDrawCommands(), _applyInstanceIndexDef(), batching(), clearShaders(), _deleteDrawCommandsKey(), destroy(), destroyDrawCommands() (+18 more)
+
+### Community 347 - "wi"
 Cohesion: 0.07
-Nodes (6): dk(), fk(), _updateClipPlanes(), uz, Wt, wz
+Nodes (5): Che, publishSceneColorMap(), she, Tl, vL
 
-### Community 344 - "Wt"
-Cohesion: 0.05
-Nodes (52): FU, config, root, DEFAULT_TIMERS, GameTarget, isHttpUrl(), isSameOriginPath(), KioskConfig (+44 more)
+### Community 348 - "vH"
+Cohesion: 0.07
+Nodes (5): h5, kF, Rde, Y5, zte
 
-### Community 351 - "Yr"
-Cohesion: 0.11
-Nodes (3): _destroyMaterialUniformBuffer(), getMaterialBindGroup(), Yr
+### Community 349 - ".bakeInternal"
+Cohesion: 0.10
+Nodes (4): c_, fw, gH, pw
 
 ### Community 353 - "_updateShaderDefs"
-Cohesion: 0.04
-Nodes (9): c6, hre, queueDestroy(), qx, re, Ut, vx, Ww (+1 more)
+Cohesion: 0.03
+Nodes (39): aE(), are(), Ce, dm, Ee, ene(), ere(), getApplication() (+31 more)
 
 ### Community 354 - "Bi"
-Cohesion: 0.11
-Nodes (3): Bi, ite(), rte()
+Cohesion: 0.09
+Nodes (5): Bi, gte(), ite(), rte(), yte()
 
 ### Community 356 - "bx"
 Cohesion: 0.06
-Nodes (3): add(), bx, iJ
+Nodes (3): add(), bx, xte
 
-### Community 357 - "ew"
-Cohesion: 0.02
-Nodes (13): bF, eI(), enableFullscreen(), ew, _firstBatch(), iI(), kt, nI (+5 more)
+### Community 358 - "nhe"
+Cohesion: 0.11
+Nodes (3): A9, nhe, wm
+
+### Community 360 - ".unlock"
+Cohesion: 0.10
+Nodes (4): eval(), kx, l_, vw
+
+### Community 361 - "tw"
+Cohesion: 0.04
+Nodes (22): t(), A0, clearColor(), Dpe, DU(), floor(), gfe(), hE (+14 more)
+
+### Community 363 - "nS"
+Cohesion: 0.14
+Nodes (3): dk(), fk(), Wt
+
+### Community 367 - "sB"
+Cohesion: 0.08
+Nodes (3): dfe, SL, vhe
 
 ### Community 368 - "x"
 Cohesion: 0.18
 Nodes (8): light_index(), Microseconds for the light to move one LED (1e9 / (mm/s * LEDs per m)), at least, The LED the light is on `elapsed_us` after launch, or None once it has run off t, How many LEDs from the bottom make up the zone (LED i sits at i * pitch). Same a, Applies a parsed command. Every valid command also counts as a heartbeat., us_per_led(), zone_leds(), PositionTest
 
 ### Community 369 - "XI"
-Cohesion: 0.11
-Nodes (3): Cae(), gae, XI
+Cohesion: 0.09
+Nodes (4): Cae(), gae, qre, XI
 
 ### Community 370 - "pw"
-Cohesion: 0.18
-Nodes (6): Turns commands and time into pixels. `tick` draws only the pixels whose colour c, Show, AttractPatternsTest, CountdownTest, Desktop tests for the firmware's pure logic. Run from this folder:      python3, ShowTest
+Cohesion: 0.13
+Nodes (11): paint_full(), The place between a and b, `d` of `span` into a slide: slow away, fast through t, The lit pixels for this moment, as {index: (r, g, b)}., Microseconds since the mode began. Long-running modes start again every REBASE_U, The zone's first LED now: `zone_start`, or on the way there while it slides (slo, The first LED of the demo's zone in round k (k may be -1, the round before round, Where the demo's light stops in each round, and how long the whole loop lasts., `ATTRACT 1`: countdown, falling light, result, drawn exactly as the game draws t (+3 more)
+
+### Community 373 - "x"
+Cohesion: 0.11
+Nodes (14): addData(), findAvailableLocale(), _findFallbackLocale(), getPluralText(), getText(), j_(), locale(), _onAssetChange() (+6 more)
+
+### Community 374 - ".render"
+Cohesion: 0.11
+Nodes (3): GJ(), Me, sC
+
+### Community 375 - "ux"
+Cohesion: 0.04
+Nodes (16): Ale, getDrawCommands(), getShaderInstance(), gy, kB, Kz, lx(), Nb (+8 more)
 
 ### Community 376 - "ZA"
-Cohesion: 0.08
-Nodes (31): iR, aim(), averageAimDirection(), beginFlick(), followThroughRotation(), playSwingWhoosh(), projectRacketHitbox(), projectReturn() (+23 more)
+Cohesion: 0.23
+Nodes (15): aim(), averageAimDirection(), beginFlick(), followThroughRotation(), playSwingWhoosh(), projectRacketHitbox(), projectReturn(), recordAimMovement() (+7 more)
 
 ### Community 377 - "bV"
-Cohesion: 0.05
-Nodes (9): _d(), dO, iF, JO, nO, Rb(), St, resend() (+1 more)
+Cohesion: 0.10
+Nodes (7): m(), Bce(), f9(), h9(), iN(), p9(), rl
+
+### Community 378 - "qR"
+Cohesion: 0.11
+Nodes (3): jb(), nB(), wa()
 
 ### Community 380 - "ZA"
-Cohesion: 0.17
-Nodes (3): hE, Hn, x4()
+Cohesion: 0.28
+Nodes (3): h(), p(), v()
 
 ### Community 382 - ".error"
-Cohesion: 0.08
-Nodes (5): dx(), en, gx, n_, pN
+Cohesion: 0.12
+Nodes (3): HV, tH(), Yl
+
+### Community 383 - "Dt"
+Cohesion: 0.11
+Nodes (3): sC(), TA(), ZA()
 
 ### Community 386 - "aB"
-Cohesion: 0.11
+Cohesion: 0.10
 Nodes (3): AB(), aB(), z()
 
 ### Community 387 - "h"
-Cohesion: 0.26
-Nodes (4): C(), h(), p(), v()
+Cohesion: 0.20
+Nodes (3): fO(), xz(), yz()
+
+### Community 388 - "Cg"
+Cohesion: 0.15
+Nodes (3): Cg, I0, pN
 
 ### Community 389 - "cre"
-Cohesion: 0.10
-Nodes (4): h5, kF, sV, zte
+Cohesion: 0.15
+Nodes (3): Fae, kae, m4
+
+### Community 391 - "x_"
+Cohesion: 0.12
+Nodes (3): kI, lI, Zne
 
 ### Community 392 - "playcanvas/package.json"
 Cohesion: 0.11
@@ -1655,14 +1771,6 @@ Nodes (17): playcanvas, dependencies, playcanvas, devDependencies, vite, engines
 Cohesion: 0.11
 Nodes (3): AB(), aB(), z()
 
-### Community 398 - "she"
-Cohesion: 0.15
-Nodes (3): Fae, kae, m4
-
-### Community 401 - ".fromGeometry"
-Cohesion: 0.13
-Nodes (4): destroy(), dN, Pe, $se()
-
 ### Community 403 - "tennis-ball-play-DjoN3P5S.js"
 Cohesion: 0.24
 Nodes (13): chooseServeSpeed(), continueMissedServe(), emitServeBounce(), emitServeStart(), hitFlick(), incomingPosition(), inWindow(), placeBall() (+5 more)
@@ -1671,101 +1779,101 @@ Nodes (13): chooseServeSpeed(), continueMissedServe(), emitServeBounce(), emitSe
 Cohesion: 0.24
 Nodes (13): chooseServeSpeed(), continueMissedServe(), emitServeBounce(), emitServeStart(), hitFlick(), incomingPosition(), inWindow(), placeBall() (+5 more)
 
-### Community 414 - "op"
-Cohesion: 0.22
-Nodes (10): compareEntries(), compareValid(), dayFormatter, RankableEntry, Ranked, rankEntries(), ScoreDirection, STATION_SCORE_DIRECTION (+2 more)
+### Community 411 - "bC"
+Cohesion: 0.11
+Nodes (9): ate(), Bo, bV(), E8(), evaluate(), lk(), ste(), uV (+1 more)
 
-### Community 415 - "xr"
-Cohesion: 0.04
-Nodes (27): addData(), bc, c_, Ce, dm, e4, eM, findAvailableLocale() (+19 more)
+### Community 413 - "hF"
+Cohesion: 0.20
+Nodes (11): resolveGame(), createResetter(), ProbeCheck, ProbeOptions, probeReachable(), ResetterOptions, withCacheBuster(), createBrowserServices() (+3 more)
+
+### Community 414 - "op"
+Cohesion: 0.07
+Nodes (28): compareEntries(), compareValid(), dayFormatter, RankableEntry, Ranked, rankEntries(), ScoreDirection, STATION_SCORE_DIRECTION (+20 more)
 
 ### Community 422 - "kJ"
-Cohesion: 0.05
-Nodes (6): B2, ea(), gre, kre(), ore(), qre
+Cohesion: 0.07
+Nodes (5): cre, drawWireAlignedBox(), hw(), qR, TC
+
+### Community 423 - "tennis-racket-input-C2QzKN6y.js"
+Cohesion: 0.26
+Nodes (11): GET(), buildDataset(), consumeExportLink(), countsDataset(), deliveryDataset(), EXPORT_DATASETS, ExportFile, ExportDataset (+3 more)
 
 ### Community 425 - "tennis-racket-input.js"
 Cohesion: 0.05
-Nodes (32): aE(), are(), c9(), constructor(), d7(), ene(), ere(), Fce() (+24 more)
+Nodes (13): Bl, c9(), Fce(), getWeight(), jt, kce, Lce(), Pr (+5 more)
 
 ### Community 427 - ".updateKey"
-Cohesion: 0.07
-Nodes (5): eval(), l_, lI, Pae, toArray()
+Cohesion: 0.23
+Nodes (15): aim(), averageAimDirection(), beginFlick(), followThroughRotation(), playSwingWhoosh(), projectRacketHitbox(), projectReturn(), recordAimMovement() (+7 more)
 
 ### Community 428 - ".get"
-Cohesion: 0.07
-Nodes (3): j5, oO, Rg
-
-### Community 429 - "zg"
-Cohesion: 0.06
-Nodes (11): addCachedSkinInstance(), d6, getCachedSkinInstance(), P6, q8, qV, r0e, r4 (+3 more)
+Cohesion: 0.12
+Nodes (9): bc, e4, eM, foe(), i4, im, k6, l4 (+1 more)
 
 ### Community 431 - "tB"
 Cohesion: 0.13
 Nodes (3): dJ, fJ, RF
 
-### Community 432 - ".initialize"
-Cohesion: 0.11
-Nodes (11): Hoe(), Hpe, joe(), Koe(), Noe(), q9, Sd, Woe() (+3 more)
-
-### Community 434 - "VD"
-Cohesion: 0.33
-Nodes (7): backoff_delay(), Exponential backoff with jitter, capped at 5 minutes., Delay before the next try after `failures` failures in a row (1 = the first fail, test_doubles_with_jitter_up_to_the_cap(), test_huge_failure_count_does_not_overflow(), test_never_exceeds_five_minutes(), test_no_delay_before_a_failure()
-
 ### Community 439 - "vw"
-Cohesion: 0.16
-Nodes (3): qO, RC, SF
+Cohesion: 0.08
+Nodes (5): qO, RC, SF, tF, wC
 
 ### Community 441 - "RulesTests"
 Cohesion: 0.21
 Nodes (7): JObject, JToken, Fact, IEnumerable, MemberData, Theory, RulesTests
 
-### Community 443 - "oB"
-Cohesion: 0.09
-Nodes (6): gy, lx(), Nb, uw, _z(), Zp
-
 ### Community 446 - "pfe"
 Cohesion: 0.18
 Nodes (8): LineReader, parse_command(), Collects bytes (ints 0..255) into lines. Over-long lines and non-text are droppe, Feeds one byte. Returns a complete line as str, or None., Parses one command line. Returns a tuple such as ("LAUNCH", 3000, 150), or None, main(), Precision LED firmware for the Pimoroni Plasma 2350 (MicroPython) driving 288 AP, ParseCommandTest
 
-### Community 448 - "Id"
-Cohesion: 0.17
-Nodes (4): nre(), pre, wre(), xre
+### Community 447 - "iJ"
+Cohesion: 0.08
+Nodes (25): buildTennisGameUrl(), isAllowedOrigin(), parseTennisMessage(), TennisActivityMessageSchema, TennisErrorMessageSchema, TennisMessage, TennisMessageType, TennisOverMessageSchema (+17 more)
 
-### Community 451 - "iz"
-Cohesion: 0.09
-Nodes (17): configure(), init(), _initDefaultMaterial(), _initProgramLibrary(), _loadLibraries(), OB(), onLibrariesLoaded(), _parseApplicationProperties() (+9 more)
+### Community 448 - "Id"
+Cohesion: 0.12
+Nodes (5): nre(), ore(), pre, wre(), xre
 
 ### Community 452 - "._updateLinearColor"
+Cohesion: 0.09
+Nodes (3): Dle, mt, pk
+
+### Community 456 - ".frameUpdate"
 Cohesion: 0.08
-Nodes (3): aoe, cx, Dle
+Nodes (3): dS, J1, Je
+
+### Community 459 - "q9"
+Cohesion: 0.08
+Nodes (8): iae, iy, jse, nN, Oc, vC, yie, yO()
 
 ### Community 461 - ".updateBindGroup"
 Cohesion: 0.42
 Nodes (6): autoseed(), copy(), flatten(), mixkey(), seedrandom(), tostring()
 
-### Community 463 - "ss"
-Cohesion: 0.10
-Nodes (3): gce, mce(), vm
+### Community 462 - "._forceReapplyVisualState"
+Cohesion: 0.15
+Nodes (6): cap_scale(), current_ma(), Estimated strip current for a frame whose r + g + b values add up to channel_sum, The fraction of SCALE_ONE that all colours are multiplied by to keep the frame u, Returns [(i, r, g, b), ...] to write to the strip., CurrentCapTest
 
-### Community 472 - "vg"
-Cohesion: 0.14
-Nodes (5): invertMat4(), Pce(), setIdentity(), transpose(), x_
-
-### Community 475 - "clearShaders"
-Cohesion: 0.05
-Nodes (11): Bl, fO(), getWeight(), l7(), Lce(), Pr, updateWeights(), wce() (+3 more)
+### Community 469 - "jg"
+Cohesion: 0.23
+Nodes (10): buildJsonSchemas(), JSON_SCHEMA_DIR, main(), serialise(), toSchema(), deviceApiSchemas, gameApiSchemas, ClientMessageSchema (+2 more)
 
 ### Community 476 - "CL"
-Cohesion: 0.08
-Nodes (9): dS, Hhe(), ik, J1, Ju, mH(), ml, nr() (+1 more)
+Cohesion: 0.10
+Nodes (9): Hhe(), ik, Ju, mH(), ml, nr(), NV, vO() (+1 more)
 
-### Community 478 - "g_"
-Cohesion: 0.20
-Nodes (3): qB, setLightmapped(), setRealtimeLightmap()
+### Community 479 - "kw"
+Cohesion: 0.28
+Nodes (9): baseConfig, installFakeTimers(), gameMessage(), iframe(), post(), setup(), start(), toGame() (+1 more)
+
+### Community 481 - "qM"
+Cohesion: 0.18
+Nodes (3): GV, Sb(), U2
 
 ### Community 485 - "as"
-Cohesion: 0.05
-Nodes (15): bie, distance(), dz, epe, fw, Kd, lengthSq(), mulScalar() (+7 more)
+Cohesion: 0.09
+Nodes (11): addScalar(), cw, getFrustumCorners(), LT, m8, nie(), setFromDirections(), wpe (+3 more)
 
 ### Community 497 - "aC"
 Cohesion: 0.40
@@ -1775,69 +1883,73 @@ Nodes (5): 1. Precision Game, Flow, How it works, Things to know, What the guest
 Cohesion: 0.25
 Nodes (7): 32-bit and 64-bit, Checks, Deploy, Hardware notes, New SD card, Precision Pi: provisioning, deploys and runbook, Runbook
 
-### Community 501 - "yn"
-Cohesion: 0.05
-Nodes (17): add2(), B0, clearCullLayers(), G0, getFrustumCorners(), getScreenSize(), i5, _isVisible() (+9 more)
+### Community 503 - "UB"
+Cohesion: 0.18
+Nodes (14): dtime, last_close_of_day(), datetime, Deletes personal data from the Pi (docs/PLAN.md, "Age, consent and data policy"), The most recent close-of-day time at or before `now`, in the booth's time zone., Returns (photos purged, originals deleted)., Station, send_photo() (+6 more)
 
 ### Community 505 - "start-C35wHewR.js"
 Cohesion: 0.43
 Nodes (7): configure(), createGraphicsDevice(), displayError(), initApp(), initCSS(), main(), TODO: Change these from private properties
 
 ### Community 506 - "abort"
-Cohesion: 0.13
-Nodes (18): attract_frame(), dim(), paint_full(), Pure logic for the Precision LED firmware: command parsing, motion, the current, The lit pixels for this moment, as {index: (r, g, b)}., Microseconds since the mode began. Long-running modes start again every REBASE_U, The playlist's brightness at time t, 0..255: down to 0 where two patterns meet., Updates the renderer for this moment. Returns the pixel writes for the strip. (+10 more)
+Cohesion: 0.17
+Nodes (16): attract_frame(), dim(), Pure logic for the Precision LED firmware: command parsing, motion, the current, The colours of a zone of n LEDs, bottom first: `colour` at the centre, fading ev, The pixels of one game mode ("idle", "count", "launch" or "result") `t` into it,, The zone's brightness now, 0..255: full, gently down to ZONE_PULSE_MIN and back., A colour from the rainbow: h runs 0..767 around it (red, green, blue, back to re, A triangle wave: 0 up to 255 and back down over `period`. (+8 more)
 
 ### Community 510 - "init"
-Cohesion: 0.22
-Nodes (4): LoopStats, The worst main-loop time since the last report, for `STATS` (bench measurements), The reply line, then the counters start again., TicksTest
+Cohesion: 0.25
+Nodes (3): LoopStats, The worst main-loop time since the last report, for `STATS` (bench measurements), The reply line, then the counters start again.
 
 ### Community 512 - "Y"
-Cohesion: 0.07
-Nodes (34): buildJsonSchemas(), JSON_SCHEMA_DIR, main(), serialise(), toSchema(), deviceApiSchemas, gameApiSchemas, ClientMessageSchema (+26 more)
+Cohesion: 0.19
+Nodes (12): e(), addRunDependency(), createWasm(), l(), p(), configure(), createGraphicsDevice(), displayError() (+4 more)
 
 ### Community 515 - "Lpe"
 Cohesion: 0.40
 Nodes (5): Folders, Haier Performance Lab, Australian Open 2027, Set up, Shared contracts, What is running (7 December 2026)
 
-### Community 519 - "xg"
-Cohesion: 0.25
-Nodes (4): _addParameter(), material(), _rebuildParameterLists(), setParameter()
-
 ### Community 523 - "jC"
-Cohesion: 0.09
-Nodes (4): J2(), Le, lF, Zle()
+Cohesion: 0.08
+Nodes (4): e5, J2(), lF, oO
+
+### Community 525 - "pB"
+Cohesion: 0.29
+Nodes (5): pa(), R(), Y, pa(), R()
 
 ### Community 526 - "KA"
-Cohesion: 0.22
-Nodes (3): dre, k3, setFromEulerAngles()
+Cohesion: 0.18
+Nodes (3): dw(), hH(), lw()
 
 ### Community 527 - "SA"
-Cohesion: 0.09
-Nodes (4): cJ, F, It, l0()
+Cohesion: 0.17
+Nodes (3): afe(), getExposure(), pfe
 
 ### Community 529 - "YB"
 Cohesion: 0.15
 Nodes (13): 10. Check it survives a power cycle, 1. Install the operating system (network install), 2. First-run wizard (desktop version only), 3. Turn on SSH and name the Pi, 4. Log in from the laptop, 5. Turn off password login over SSH, 6. Check the camera and fan, 7. Install the photo station (+5 more)
 
-### Community 539 - "._walkContacts"
-Cohesion: 0.04
-Nodes (21): AA(), assert(), CA(), d(), dB(), Ga(), gB(), IA() (+13 more)
+### Community 536 - "rC"
+Cohesion: 0.29
+Nodes (5): init(), _initDefaultMaterial(), _initProgramLibrary(), OB(), _registerSceneImmediate()
 
 ### Community 541 - "cB"
 Cohesion: 0.03
-Nodes (30): a(), aC(), assert(), B(), c(), cC(), d(), dB() (+22 more)
+Nodes (29): a(), assert(), B(), c(), cC(), d(), dB(), dC() (+21 more)
 
-### Community 546 - "zB"
-Cohesion: 0.03
-Nodes (13): _5(), am, BJ(), Br, I6, kg(), kI, lie() (+5 more)
+### Community 544 - "getBinary"
+Cohesion: 0.24
+Nodes (4): FakeSession, FakeStation, testSettings, GameResultRequestSchema
+
+### Community 547 - "xg"
+Cohesion: 0.09
+Nodes (3): F, It, l0()
 
 ### Community 548 - "game/manifest.json"
 Cohesion: 0.33
 Nodes (5): display, icons, name, short_name, start_url
 
-### Community 549 - "kB"
-Cohesion: 0.12
-Nodes (3): publishSceneColorMap(), Tl, vL
+### Community 550 - "aC"
+Cohesion: 0.29
+Nodes (3): d7(), sy, To
 
 ### Community 551 - "public/manifest.json"
 Cohesion: 0.33
@@ -1851,60 +1963,72 @@ Nodes (4): 0006_haier_ato_2027, Learn More, Local Development, Project Structure
 Cohesion: 0.42
 Nodes (6): autoseed(), copy(), flatten(), mixkey(), seedrandom(), tostring()
 
-### Community 568 - "fre"
-Cohesion: 0.17
-Nodes (3): afe(), getExposure(), pfe
+### Community 573 - "uk"
+Cohesion: 0.40
+Nodes (3): bz(), gz(), _z()
+
+### Community 576 - "wk"
+Cohesion: 0.10
+Nodes (3): qB, setLightmapped(), setRealtimeLightmap()
 
 ### Community 580 - "Y"
 Cohesion: 0.29
-Nodes (5): pa(), R(), Y, pa(), R()
-
-### Community 596 - "abort"
-Cohesion: 0.25
-Nodes (8): abort(), assert(), getBinary(), getBinaryPromise(), intArrayFromBase64(), isDataURI(), isFileURI(), tryParseAsDataURI()
-
-### Community 798 - "$q"
-Cohesion: 0.25
-Nodes (5): J0, $q, x3(), yn(), Zu
-
-### Community 801 - "callRuntimeCallbacks"
-Cohesion: 0.29
 Nodes (7): addOnPostRun(), addOnPreRun(), callRuntimeCallbacks(), initRuntime(), postRun(), preRun(), run()
 
-### Community 802 - "ue"
-Cohesion: 0.07
-Nodes (9): cross(), H6(), h8, _iconOf(), lerp(), PD(), prerender(), ue() (+1 more)
-
-### Community 804 - "type"
+### Community 581 - ".layersDirty"
 Cohesion: 0.67
 Nodes (3): type, const, type
 
-### Community 812 - "emscripten_realloc_buffer"
-Cohesion: 0.50
-Nodes (4): emscripten_realloc_buffer(), _emscripten_resize_heap(), getHeapMax(), updateMemoryViews()
+### Community 600 - "Ya"
+Cohesion: 0.08
+Nodes (7): bE, bne(), c6, hre, nE, Oe(), re
 
-### Community 813 - "intArrayFromString"
-Cohesion: 0.50
-Nodes (4): ensureString(), intArrayFromString(), lengthBytesUTF8(), stringToUTF8Array()
+### Community 606 - ".onEnable"
+Cohesion: 0.33
+Nodes (4): A0e(), b3(), w0e(), ZR()
 
-### Community 815 - "printChar"
+### Community 793 - "bN"
+Cohesion: 0.40
+Nodes (4): applySceneSettings(), _onSkyboxChanged(), _onSkyboxRemoved(), setSkybox()
+
+### Community 798 - "$q"
+Cohesion: 0.07
+Nodes (16): _5(), B0, G0, g0e, i5, invert(), J0, lH() (+8 more)
+
+### Community 799 - "KA"
+Cohesion: 0.40
+Nodes (4): b6, n6, om, u6
+
+### Community 802 - ".update"
+Cohesion: 0.40
+Nodes (4): d6, P6, r4, uc
+
+### Community 803 - "fie"
+Cohesion: 0.40
+Nodes (4): die(), fie(), hie(), LV
+
+### Community 804 - "._sync"
+Cohesion: 0.40
+Nodes (4): Dy, Oy, Py, Vy
+
+### Community 807 - "@haier/tennis-wrapper"
 Cohesion: 0.50
-Nodes (4): _fd_write(), printChar(), UTF8ArrayToString(), UTF8ToString()
+Nodes (3): divScalar(), E6, l6
 
 ## Knowledge Gaps
-- **1683 isolated node(s):** `$schema`, `enabled`, `clientKind`, `useIgnoreFile`, `ignoreUnknown` (+1678 more)
+- **1684 isolated node(s):** `$schema`, `enabled`, `clientKind`, `useIgnoreFile`, `ignoreUnknown` (+1679 more)
   These have ≤1 connection - possible missing edges or undocumented components.
-- **231 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **255 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `createStation()` connect `server/src/index.ts` to `tennis-contract.ts`, `game.test.ts`, `download.ts`, `StationCore`, `tennis-wrapper/src/config.ts`?**
+- **Why does `createStation()` connect `server/src/index.ts` to `game.test.ts`, `download.ts`, `StationCore`, `session.ts`, `op`?**
   _High betweenness centrality (0.076) - this node is a cross-community bridge._
-- **Why does `TestClient` connect `tennis-wrapper/src/config.ts` to `mock-unity.ts`, `app.py`, `game.test.ts`, `StationCore`, `.setUniform`?**
-  _High betweenness centrality (0.052) - this node is a cross-community bridge._
-- **Why does `s_` connect `zg` to `devices.ts`, `kJ`, `errors.ts`, `bV`, `.updateKey`, `kiosk.test.tsx`, `yn`, `test_api.py`, `qne`, `Rg`, `vH`?**
-  _High betweenness centrality (0.049) - this node is a cross-community bridge._
+- **Why does `s_` connect `kiosk.test.tsx` to `devices.ts`, `errors.ts`, `queries.ts`, `FlakyClient`, `Dae`, `test_api.py`, `qne`, `fS`, `$q`?**
+  _High betweenness centrality (0.060) - this node is a cross-community bridge._
+- **Why does `readJson()` connect `errors.ts` to `kiosk.test.tsx`?**
+  _High betweenness centrality (0.060) - this node is a cross-community bridge._
 - **Are the 318 inferred relationships involving `e()` (e.g. with `.constructor()` and `.alignment()`) actually correct?**
   _`e()` has 318 INFERRED edges - model-reasoned connections that need verification._
 - **Are the 115 inferred relationships involving `a()` (e.g. with `.perform_Play_Random_Sound()` and `.onAnimationUpdate()`) actually correct?**

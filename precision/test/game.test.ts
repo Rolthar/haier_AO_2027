@@ -58,6 +58,7 @@ async function start(overrides: Partial<PrecisionSettings> = {}, tries = 1) {
     pollMs: 50,
     tries,
     tryResultMs: 100,
+    zoneMoveMs: 20,
     logger: log,
     config: { stationUrl, port: 0, host: "127.0.0.1" },
   });
@@ -114,7 +115,8 @@ describe("Precision game against the station server (mock hardware)", () => {
       (m) => m.state === "playing" && m.health.gameConnected,
     );
     expect(playing.health).toMatchObject({ button: true, plasma: true });
-    expect((await tv()).phase).toBe("countdown");
+    // The zone slides to its place first; then the countdown starts.
+    await vi.waitFor(async () => expect((await tv()).phase).toBe("countdown"));
     expect((await tv()).player).toBe("Sam");
     expect(await launched).toBe("LAUNCH 20000 150");
 
@@ -158,18 +160,16 @@ describe("Precision game against the station server (mock hardware)", () => {
     const sessionId = await play("Ava");
     await amb.next("station.snapshot", (m) => m.state === "playing");
 
-    // Try 1: a press during the countdown is too early and uses up the try.
+    // A press before the light is moving is ignored: it does not use up the try.
     await sleep(100);
     button.press(5);
     await sleep(20);
-    expect(await tv()).toMatchObject({ phase: "result", attempt: 1, attempts: 3, tries: [null] });
-    expect(plasma.sent).toContain("RESULT -1");
-    // A second tap while the result shows is ignored.
-    button.press(5);
+    expect(await tv()).toMatchObject({ attempt: 1, attempts: 3, tries: [] });
+    expect(plasma.sent.filter((l) => l.startsWith("RESULT "))).toEqual([]);
     expect(station.store.getResult(sessionId)).toBeNull();
 
-    // Tries 2 and 3: press about when the light reaches the zone.
-    for (const attempt of [2, 3]) {
+    // Press about when the light reaches the zone.
+    for (const attempt of [1, 2, 3]) {
       await nextLine(plasma, "LAUNCH");
       expect((await tv()).attempt).toBe(attempt);
       await sleep(40);
@@ -181,12 +181,21 @@ describe("Precision game against the station server (mock hardware)", () => {
     const shown = await tv();
     expect(shown.tries).toHaveLength(3);
     const scored = shown.tries.filter((t): t is number => t !== null);
-    expect(scored).toHaveLength(2);
+    expect(scored).toHaveLength(3);
     expect(result.lastResult).toMatchObject({ outcome: "scored", score: Math.min(...scored) });
 
     // Every try got its own zone place in the lower 70% of the strip, and a countdown flash.
     const zones = plasma.sent.filter((l) => l.startsWith("ZONE ")).map((l) => Number(l.slice(5)));
-    expect(zones).toHaveLength(3);
+    // Each place is sent twice: once to slide the zone there, then again with the countdown.
+    expect(zones).toHaveLength(6);
+    expect(zones.filter((_, i) => i % 2 === 0)).toEqual(zones.filter((_, i) => i % 2 === 1));
+    // The zone moves before the countdown starts: ZONE and IDLE go out with no COUNT after them.
+    const first = plasma.sent.findIndex((l) => l.startsWith("ZONE "));
+    expect(plasma.sent.slice(first, first + 3).map((l) => l.split(" ")[0])).toEqual([
+      "ZONE",
+      "IDLE",
+      "ZONE",
+    ]);
     for (const z of zones) {
       expect(z).toBeGreaterThanOrEqual(0);
       expect(z).toBeLessThanOrEqual(179);
@@ -195,15 +204,30 @@ describe("Precision game against the station server (mock hardware)", () => {
     expect(plasma.sent.find((l) => l.startsWith("COUNT "))).toMatch(/^COUNT \d+ 100$/);
   }, 10_000);
 
-  it("ends too early when the only try is pressed before launch", async () => {
-    const { station, button, amb, play } = await start({ countdownMs: 1500 });
+  it("shows a missed last try as its own result before the best try", async () => {
+    const { plasma, button, amb, play } = await start({}, 2);
+    const sessionId = await play("Cy");
+    await nextLine(plasma, "LAUNCH");
+    await sleep(40);
+    button.press(5);
+    // Try 2 gets no press at all.
+    await amb.next("station.snapshot", (m) => m.lastResult?.sessionId === sessionId);
+    // The strip shows try 1, then the miss of try 2, and only then the best try again.
+    const results = plasma.sent.filter((l) => l.startsWith("RESULT "));
+    expect(results).toHaveLength(3);
+    expect(results[1]).toBe("RESULT -1");
+    expect(results[2]).toBe(results[0]);
+  }, 10_000);
+
+  it("ignores a press before launch, so a game with only that press is missed", async () => {
+    const { station, button, amb, play } = await start({ countdownMs: 300 });
     const sessionId = await play("Bo");
     await amb.next("station.snapshot", (m) => m.state === "playing");
     await sleep(100);
     button.press(5);
     const result = await amb.next("station.snapshot", (m) => m.lastResult?.sessionId === sessionId);
-    expect(result.lastResult).toMatchObject({ outcome: "too_early", score: null, rank: null });
-    expect(station.store.getResult(sessionId)?.outcome).toBe("too_early");
+    expect(result.lastResult).toMatchObject({ outcome: "missed", score: null, rank: null });
+    expect(station.store.getResult(sessionId)?.outcome).toBe("missed");
     expect(result.leaderboard.today).toEqual([]);
   });
 

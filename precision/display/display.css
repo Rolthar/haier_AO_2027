@@ -39,13 +39,22 @@ body {
 }
 
 .tv-header__game {
+  white-space: nowrap;
   color: var(--hpl-accent);
 }
 
 .tv-main {
   flex: 1;
   display: flex;
-  padding: 60px 80px 120px;
+  min-height: 0;
+  padding: 60px 80px 20px;
+}
+
+/* The AO + Haier lockup at the base of every screen. The artwork carries its own clear space. */
+.tv-lockup {
+  flex: none;
+  align-self: center;
+  height: 220px;
 }
 
 .tv-center,

@@ -7,6 +7,7 @@
 import { formatScore, Leaderboard } from "@haier/station-ui";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { TvState } from "../src/game.ts";
+import lockupUrl from "./lockup.svg";
 import attractUrl from "./sounds/attract.mp3";
 import clapUrl from "./sounds/clap.mp3";
 import failUrl from "./sounds/fail.ogg";
@@ -293,7 +294,7 @@ export function Display() {
       <div className="tv-stage" style={{ transform: `rotate(${rotationDeg}deg) scale(${scale})` }}>
         <header className="tv-header">
           <span>HAIER PERFORMANCE LAB</span>
-          <span className="tv-header__game">PRECISION</span>
+          <span className="tv-header__game">HEAT ZONE</span>
         </header>
         <main className="tv-main">
           {state ? (
@@ -304,6 +305,11 @@ export function Display() {
             </div>
           )}
         </main>
+        <img
+          className="tv-lockup"
+          src={lockupUrl}
+          alt="AO and Haier: Official TV & Home Appliances Partner"
+        />
         {!online || !state?.stationReachable ? (
           <div className="tv-offline" title="Reconnecting" />
         ) : null}

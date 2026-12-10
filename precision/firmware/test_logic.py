@@ -170,9 +170,9 @@ class ShowTest(unittest.TestCase):
         show.command(("LAUNCH", 3000, 150), 0)
         show.tick(0)
         self.assertEqual(show.r.shown[NUM_LEDS - 1], (255, 255, 255))
-        writes = show.tick(100_000)
         # Only the old and new light pixels change, not the whole strip.
-        self.assertLess(len(writes), 10)
+        self.assertLess(len(show.tick(4_000)), 10)
+        show.tick(100_000)
         self.assertEqual(show.r.shown[NUM_LEDS - 1], BLACK)
         self.assertEqual(show.r.shown[light_index(100_000, us_per_led(3000))], (255, 255, 255))
 
@@ -182,7 +182,8 @@ class ShowTest(unittest.TestCase):
         self.assertTrue(show.tick(50_000))
         show.command(("RESULT", 4), 100_000)
         show.tick(150_000)
-        self.assertEqual(show.r.shown[0], logic.result_colour(4))
+        zone = logic.zone_gradient(logic.result_colour(4), logic.zone_leds(150))
+        self.assertEqual(show.r.shown[: len(zone)], zone)
         show.command(("ATTRACT", 0), 200_000)
         show.tick(250_000)
         self.assertTrue(all(c == BLACK for c in show.r.shown))
@@ -218,7 +219,7 @@ class TicksTest(unittest.TestCase):
 class CountdownTest(unittest.TestCase):
     def test_top_leds_flash_once_per_beat_and_the_zone_moves(self):
         show = Show(Renderer())
-        show.command(("ZONE", 100), 0)
+        show.command(("ZONE", 100), -logic.ZONE_MOVE_US)
         show.command(("COUNT", 3000, 1000), 0)
         top = NUM_LEDS - 1
         seen = []
@@ -226,7 +227,7 @@ class CountdownTest(unittest.TestCase):
             show.command(("HB",), t)
             seen.append(top in show.frame(t))
         self.assertEqual(seen, [True, True, False, True, False, True, False, False])
-        show.command(("ZONE", 100), 0)
+        show.command(("ZONE", 100), -logic.ZONE_MOVE_US)
         show.command(("COUNT", 3000, 1000), 0)
         frame = show.frame(0)
         self.assertIn(100, frame)
@@ -249,7 +250,7 @@ class AttractPatternsTest(unittest.TestCase):
     def test_better_hits_burst_further_and_misses_do_not_burst(self):
         def burst(score_ms):
             show = Show(Renderer())
-            show.command(("ZONE", 100), 0)
+            show.command(("ZONE", 100), -logic.ZONE_MOVE_US)
             show.command(("RESULT", score_ms), 0)
             lit = set()
             for t in range(0, 2_500_000, 20_000):
@@ -261,40 +262,163 @@ class AttractPatternsTest(unittest.TestCase):
 
         zone = logic.zone_leds(150)
         self.assertEqual(burst(-1), zone)
-        self.assertTrue(zone < burst(200) < burst(30) < burst(5))
-        self.assertEqual(burst(5), NUM_LEDS)
+        self.assertEqual(burst(201), zone)
+        self.assertTrue(zone < burst(200) < burst(40) < burst(2))
+        self.assertEqual(logic.result_colour(40), (0, 255, 0))
+        self.assertEqual(logic.result_colour(41), logic.result_colour(200))
+        self.assertEqual(logic.result_colour(201), logic.result_colour(-1))
+        self.assertEqual(burst(2), NUM_LEDS)
+        # Only a hit within PERFECT_MS is gold with rainbow waves; the next ms is green.
+        self.assertEqual(logic.result_colour(3), (255, 190, 0))
+        self.assertEqual(logic.result_colour(4), (0, 255, 0))
+        centre = 150
+        late = logic.result_burst(4, 300_000, centre)
+        self.assertTrue(all(c[0] == 0 and c[2] == 0 for c in late.values()))
+        hues = set()
+        for t in (300_000, 700_000, 1_100_000):
+            perfect = logic.result_burst(3, t, centre)
+            hues |= {c.index(max(c)) for c in perfect.values()}
+            # No sparkle away from the waves: only LEDs the first wave has reached are lit.
+            front = t // logic.BURST_US_PER_LED
+            self.assertTrue(all(abs(i - centre) <= front for i in perfect))
+        self.assertEqual(hues, {0, 1, 2})
 
-    def test_playlist_fades_to_dark_where_two_patterns_meet(self):
-        cycle = logic.ATTRACT_CYCLE_US
-        for step in range(len(logic.PLAYLIST)):
-            show = Show(Renderer())
-            show.command(("ATTRACT", 1), 0)
-            sums = []
-            for t in (step * cycle, step * cycle + cycle // 2):
-                frame = {}
-
-                def put(i, r, g, b):
-                    frame[i] = r + g + b
-
-                show.last_draw = None
-                show.command(("HB",), t)
-                show.tick(t, put)
-                sums.append(sum(frame.values()) + sum(sum(c) for c in show.r.shown))
-            self.assertEqual(sums[0], 0, step)
-            self.assertGreater(sums[1], 0, step)
-
-    def test_playlist_moves_on_and_survives_the_rebase(self):
+    def test_demo_plays_a_pretend_game_and_survives_the_rebase(self):
         show = Show(Renderer())
         show.command(("ATTRACT", 1), 0)
-        seen = set()
-        t = 0
-        while t < 100_000_000:
+        n = logic.zone_leds(150)
+        zones = logic.DEMO_ZONES
+        self.assertEqual(len(zones), len(logic.DEMO_SCORES))
+        # One round of each grade.
+        self.assertEqual(len({logic.result_colour(ms) for ms in logic.DEMO_SCORES}), 4)
+        stops, total = show._demo_rounds()
+        move = logic.ZONE_MOVE_US
+        # The slide comes first; `count` is when the countdown is over.
+        count = move + logic.DEMO_BEATS * logic.DEMO_BEAT_US
+        fall = (NUM_LEDS - 1 - stops[0]) * logic.DEMO_STEP_US
+
+        def at(t):
+            show.command(("HB",), t)
+            return show.frame(t)
+
+        def zone_first(frame):
+            return min(i for i in frame if frame[i][1] == 0 and frame[i][2] == 0)
+
+        # The zone slides to this round's place with no countdown flash yet.
+        frame = at(0)
+        self.assertNotIn(NUM_LEDS - 1, frame)
+        self.assertEqual(zone_first(frame), 0)
+        self.assertTrue(0 < zone_first(at(move // 2)) < zones[0])
+        # Then the countdown: the flash at the top, the zone already in place.
+        frame = at(move)
+        self.assertEqual(frame[NUM_LEDS - 1], logic.WHITE)
+        self.assertEqual(zone_first(frame), zones[0])
+        # Then the light, part of the way down.
+        frame = at(count + fall // 2)
+        head = light_index(fall // 2, logic.DEMO_STEP_US)
+        self.assertEqual(frame[head], logic.WHITE)
+        self.assertTrue(stops[0] < head < NUM_LEDS - 1)
+        # Result: the light stays where it was stopped, and the zone takes the grade's colour
+        # once its flash is over.
+        frame = at(count + fall + logic.RESULT_FLASH_US + 1000)
+        self.assertEqual(frame[stops[0]], logic.WHITE)
+        grade = logic.result_colour(logic.DEMO_SCORES[0])
+        self.assertEqual(frame[zones[0]], logic.zone_gradient(grade, n)[0])
+        # The next round slides the zone on to a new place.
+        second = count + fall + logic.DEMO_RESULT_US
+        self.assertEqual(zone_first(at(second)), zones[0])
+        self.assertEqual(zone_first(at(second + move)), zones[1])
+        # The loop carries on across the rebase instead of starting again.
+        t = second + move
+        while t < logic.REBASE_US + 5_000_000 or t % total < move:
+            t += 500_000
             show.command(("HB",), t)
             show.tick(t)
-            steps = show.attract_steps + show.diff(t, show.since) // logic.ATTRACT_CYCLE_US
-            seen.add(logic.PLAYLIST[steps % len(logic.PLAYLIST)])
-            t += 1_000_000
-        self.assertEqual(seen, set(logic.PLAYLIST))
+        fresh = Show(Renderer())
+        fresh.command(("ATTRACT", 1), 0)
+        fresh.pulse_since = show.pulse_since
+        fresh.command(("HB",), t % total)
+        self.assertEqual(show.frame(t), fresh.frame(t % total))
+        # A real game then slides the zone from where the demo left it.
+        shown = show.zone_shown
+        show.command(("ZONE", 250), t)
+        show.command(("IDLE",), t)
+        self.assertEqual(min(show.frame(t)), shown)
+        self.assertEqual(min(at(t + move)), 250)
+
+    def test_zone_fades_evenly_from_its_centre_to_both_ends(self):
+        for n in (1, 2, 21, 22):
+            zone = logic.zone_gradient((200, 100, 0), n)
+            self.assertEqual(zone, zone[::-1], n)
+            self.assertEqual(max(zone), zone[n // 2], n)
+        zone = logic.zone_gradient((255, 0, 0), 21)
+        self.assertEqual(zone[10][0], 255)
+        self.assertEqual(zone[0][0], logic.ZONE_EDGE)
+        self.assertEqual(sorted(zone[:11]), zone[:11])
+        # A zone that runs off the top of the strip is cut, not wrapped.
+        show = Show(Renderer())
+        show.command(("ZONE", NUM_LEDS - 5), -logic.ZONE_MOVE_US)
+        show.command(("IDLE",), 0)
+        self.assertEqual(sorted(show.frame(0)), list(range(NUM_LEDS - 5, NUM_LEDS)))
+
+    def test_zone_slides_to_its_new_place(self):
+        show = Show(Renderer())
+        show.command(("IDLE",), 0)
+        n = logic.zone_leds(150)
+        show.command(("ZONE", 200), 0)
+        # ZONE, IDLE and COUNT arrive together: the slide carries on through them.
+        show.command(("IDLE",), 0)
+        show.command(("COUNT", 3000, 1000), 0)
+        firsts = []
+        for t in range(0, logic.ZONE_MOVE_US + 1, 20_000):
+            zone = [i for i in show.frame(t) if i < NUM_LEDS - n]
+            self.assertEqual(zone, list(range(zone[0], zone[0] + n)))
+            firsts.append(zone[0])
+        self.assertEqual((firsts[0], firsts[-1]), (0, 200))
+        self.assertEqual(firsts, sorted(firsts))
+        self.assertTrue(0 < firsts[len(firsts) // 2] < 200)
+        # Slow away and slow to a stop: the ends move less per frame than the middle.
+        steps = [b - a for a, b in zip(firsts, firsts[1:])]
+        self.assertLess(steps[0], max(steps))
+        self.assertLess(steps[-1], max(steps))
+        # It slides down as well, and a run starts with the zone already in its place.
+        show.command(("ZONE", 50), 1_000_000)
+        self.assertTrue(50 < min(show.frame(1_300_000)) < 200)
+        show.command(("LAUNCH", 3000, 150), 1_300_000)
+        self.assertEqual(min(show.frame(1_300_000)), 50)
+
+    def test_zone_swells_gently_and_never_goes_dark(self):
+        show = Show(Renderer())
+        show.command(("IDLE",), 0)
+        n = logic.zone_leds(150)
+        mid = n // 2
+        levels = []
+        for t in range(0, 2 * logic.ZONE_PULSE_US, 5_000):
+            show.command(("HB",), t)
+            levels.append(show.frame(t)[mid][0])
+
+        def at(level):
+            return logic.zone_gradient(logic.dim(logic.ZONE_COLOUR, level), n)[mid][0]
+
+        self.assertEqual(max(levels), at(255))
+        self.assertEqual(min(levels), at(logic.ZONE_PULSE_MIN))
+        # No step is big enough to look like a blink.
+        self.assertLessEqual(max(abs(a - b) for a, b in zip(levels, levels[1:])), 3)
+        # The swell keeps its place when the mode changes.
+        t = logic.ZONE_PULSE_US // 2
+        show.command(("COUNT", 3000, 1000), t)
+        self.assertEqual(show.frame(t)[mid][0], at(logic.ZONE_PULSE_MIN))
+        # It carries on during a run, in coarser steps so the timed loop stays fast: most
+        # frames only move the light.
+        show.command(("LAUNCH", 3000, 150), t)
+        seen = set()
+        repaints = 0
+        for dt in range(0, logic.ZONE_PULSE_US, 2_000):
+            repaints += len(show.tick(t + dt)) > 10
+            seen.add(show.r.shown[mid][0])
+        self.assertEqual((min(seen), max(seen)), (at(63), at(255)))
+        self.assertLessEqual(repaints, 2 * (255 - logic.ZONE_PULSE_MIN) // logic.ZONE_RUN_STEP + 2)
+        self.assertEqual(logic.REBASE_US % logic.ZONE_PULSE_US, 0)
 
     def test_full_patterns_painted_directly_stay_under_the_current_cap(self):
         for pattern in logic.FULL_PATTERNS:
@@ -324,7 +448,7 @@ class AttractPatternsTest(unittest.TestCase):
             put(i, r, g, b)
         zone = logic.zone_leds(150)
         self.assertTrue(all(c == BLACK for c in strip[zone:]))
-        self.assertEqual(strip[0], logic.ZONE_COLOUR)
+        self.assertEqual(strip[:zone], logic.zone_gradient(logic.ZONE_COLOUR, zone))
 
     def test_attract_frames_are_throttled(self):
         show = Show(Renderer())
