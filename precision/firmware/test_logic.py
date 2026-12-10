@@ -176,6 +176,24 @@ class ShowTest(unittest.TestCase):
         self.assertEqual(show.r.shown[NUM_LEDS - 1], BLACK)
         self.assertEqual(show.r.shown[light_index(100_000, us_per_led(3000))], (255, 255, 255))
 
+    def test_zone_lightens_while_the_light_passes_over_it(self):
+        show = Show(Renderer())
+        show.command(("ZONE", 100), 0)
+        show.command(("LAUNCH", 3000, 150), 0)
+        step = us_per_led(3000)
+        n = logic.zone_leds(150)
+        before = show.frame(step * 10)
+        self.assertLess(before[100][0], logic.ZONE_PASS_COLOUR[0])
+        # The light is in the middle of the zone: lighter red, white light, a dark LED below it.
+        head = 100 + n // 2
+        over = show.frame((NUM_LEDS - 1 - head) * step)
+        self.assertEqual(over[head], (255, 255, 255))
+        self.assertEqual(over[head - 1], BLACK)
+        self.assertEqual(over[100], logic.zone_gradient(logic.ZONE_PASS_COLOUR, n)[0])
+        # Past the zone it is the usual red again.
+        after = show.frame((NUM_LEDS - 1 - 90) * step)
+        self.assertLess(after[100][0], logic.ZONE_PASS_COLOUR[0])
+
     def test_attract_and_result(self):
         show = Show(Renderer())
         show.command(("ATTRACT", 1), 0)
@@ -289,8 +307,10 @@ class AttractPatternsTest(unittest.TestCase):
         n = logic.zone_leds(150)
         zones = logic.DEMO_ZONES
         self.assertEqual(len(zones), len(logic.DEMO_SCORES))
-        # One round of each grade.
-        self.assertEqual(len({logic.result_colour(ms) for ms in logic.DEMO_SCORES}), 4)
+        # One round of each grade, without the red one (a complete miss).
+        colours = {logic.result_colour(ms) for ms in logic.DEMO_SCORES}
+        self.assertEqual(len(colours), 3)
+        self.assertNotIn(logic.result_colour(999), colours)
         stops, total = show._demo_rounds()
         move = logic.ZONE_MOVE_US
         # The slide comes first; `count` is when the countdown is over.

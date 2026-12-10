@@ -598,7 +598,7 @@ There is no slack, so the feature freeze is firm.
 | Wrapper device tokens, heartbeat, pairing flow, remote commands, analytics funnel | Cut | The wrapper saves and sends nothing, so it needs no identity |
 | C firmware for the Plasma | Only if needed | MicroPython first, time-boxed |
 | XLSX export, live updates, device history charts | Deferred | CSV and 15 s polling are enough |
-| Single App Mode via Apple supervision | Deferred | Needs Haier's consent to wipe the iPads. Guided Access is the baseline |
+| Single App Mode via Apple supervision | Deferred | The iPads are hired, so it needs the hire company's consent to wipe them. Guided Access is the baseline |
 | Countdown monitor under the camera | Optional | Only if Taboo can fit it |
 
 ## Actions this week

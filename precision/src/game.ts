@@ -1,11 +1,13 @@
 /**
  * The Precision game process. It polls the station server's game API like any game would:
  *
- *   GET /game/session (every 500 ms) → POST start → countdown → random pause → LAUNCH → judge
+ *   GET /game/session (every 500 ms) → POST start → tutorial → countdown → random pause → LAUNCH → judge
  *   → POST result → result and leaderboard on the TV → attract
  *
  * - The press is judged against `target = launch + calibration offset + distance / speed`
  *   (`judge.ts`), using the kernel timestamp of the press.
+ * - A game opens with a short "how to play" animation on the TV (`TUTORIAL_MS`); the strip keeps
+ *   playing its demo game meanwhile.
  * - A game is `TRIES` tries (3), each with its own countdown, zone place and launch. The best
  *   (lowest) score of the tries is the result. The top LEDs flash the countdown.
  * - A press before the light is moving is ignored: it does not use up the try. No press before
@@ -44,6 +46,9 @@ import type { PlasmaLink } from "./plasma.ts";
 export const POLL_MS = 500;
 /** Tries per game; the best one is the score. */
 export const TRIES = 3;
+/** How long the "how to play" animation shows before the first try. The same as the 3 s of
+ * `tut-` animations in precision/display/display.css. */
+export const TUTORIAL_MS = 3000;
 /** How long a try's result shows before the next try (the firmware's flash lasts 1.2 s). */
 export const TRY_RESULT_MS = 2500;
 /**
@@ -59,10 +64,15 @@ const ATTRACT_PATTERN = 1;
 
 /** What the TV page shows. */
 export interface TvState {
-  phase: "attract" | "countdown" | "watch" | "result" | "leaderboard";
+  phase: "attract" | "tutorial" | "countdown" | "watch" | "result" | "leaderboard";
   player: string | null;
   /** Time left in the countdown, while `phase` is `countdown`. */
   countdownLeftMs: number | null;
+  /**
+   * Time until the light drops, from the end of the countdown on (negative once it has dropped).
+   * The page starts the drop sound from this, so the sound does not wait for a poll.
+   */
+  launchInMs: number | null;
   /** The try being played (from 1) and how many there are. */
   attempt: number;
   attempts: number;
@@ -89,6 +99,8 @@ interface Run {
   /** `between`: a try's result is showing and presses are ignored. */
   phase: "countdown" | "pause" | "launching" | "running" | "between" | "posting";
   countdownEndsAt: number;
+  /** When the light drops (`Date.now()` clock), set when the countdown ends. */
+  launchAt: number | null;
   launchNs: bigint | null;
   deadlineNs: bigint | null;
   scores: (number | null)[];
@@ -107,6 +119,7 @@ export interface PrecisionGameOptions {
   tries?: number;
   tryResultMs?: number;
   zoneMoveMs?: number;
+  tutorialMs?: number;
 }
 
 export class PrecisionGame {
@@ -115,6 +128,7 @@ export class PrecisionGame {
     phase: "attract",
     player: null,
     countdownLeftMs: null,
+    launchInMs: null,
     attempt: 1,
     attempts: TRIES,
     tries: [],
@@ -141,6 +155,7 @@ export class PrecisionGame {
       tries: TRIES,
       tryResultMs: TRY_RESULT_MS,
       zoneMoveMs: ZONE_MOVE_MS,
+      tutorialMs: TUTORIAL_MS,
       ...options,
     };
   }
@@ -172,7 +187,9 @@ export class PrecisionGame {
     if (run?.phase === "countdown") {
       return { ...this.tv, countdownLeftMs: Math.max(0, run.countdownEndsAt - Date.now()) };
     }
-    return { ...this.tv, countdownLeftMs: null };
+    const waiting = run?.phase === "pause" || run?.phase === "launching" || run?.phase === "running";
+    const launchInMs = waiting && run.launchAt !== null ? run.launchAt - Date.now() : null;
+    return { ...this.tv, countdownLeftMs: null, launchInMs };
   }
 
   get health() {
@@ -253,8 +270,10 @@ export class PrecisionGame {
       player,
       settings,
       attempt: 1,
-      phase: "countdown",
+      // "between": presses are ignored during the tutorial.
+      phase: "between",
       countdownEndsAt: 0,
+      launchAt: null,
       launchNs: null,
       deadlineNs: null,
       scores: [],
@@ -264,7 +283,9 @@ export class PrecisionGame {
     this.tv.highlightEntryId = null;
     this.tv.attempts = this.o.tries;
     this.tv.tries = [];
-    this.beginAttempt(this.run);
+    const run = this.run;
+    this.setPhase("tutorial");
+    this.after(this.o.tutorialMs, () => this.beginAttempt(run));
   }
 
   // -------------------------------------------------------------------------------------------
@@ -292,7 +313,9 @@ export class PrecisionGame {
     this.after(run.settings.countdownMs, () => {
       run.phase = "pause";
       this.setPhase("watch");
-      this.after(randomPauseMs(run.settings, this.o.random), () => void this.launch(run));
+      const pauseMs = randomPauseMs(run.settings, this.o.random);
+      run.launchAt = Date.now() + pauseMs;
+      this.after(pauseMs, () => void this.launch(run));
     });
   }
 

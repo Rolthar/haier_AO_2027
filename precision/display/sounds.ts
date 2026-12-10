@@ -7,6 +7,16 @@ import type { TvState } from "../src/game.ts";
 
 export type Sound = "tick" | "go" | "hit" | "fail" | "clap";
 
+/**
+ * The drop sound is the exception: the game says ahead of time when the light will drop, so the
+ * page starts the sound on its own timer. Returns how long to wait, once per try, when the drop
+ * time is first known; null otherwise. `leadMs` starts it early, for a TV that delays its sound.
+ */
+export function dropDelayMs(prev: TvState | null, next: TvState, leadMs = 0): number | null {
+  if (next.launchInMs === null || (prev && prev.launchInMs !== null)) return null;
+  return Math.max(0, next.launchInMs - leadMs);
+}
+
 /** The countdown number on screen (3, 2, 1), or null outside the countdown. */
 function countdownNumber(state: TvState): number | null {
   return state.phase === "countdown" ? Math.ceil((state.countdownLeftMs ?? 0) / 1000) : null;

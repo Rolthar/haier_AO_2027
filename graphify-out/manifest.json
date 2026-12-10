@@ -840,8 +840,8 @@
     "semantic_hash": ""
   },
   "precision/display/Display.tsx": {
-    "mtime": 1796853246.4827552,
-    "ast_hash": "09b50697b96c35353d5f06b7bcc8f278",
+    "mtime": 1796934330.8444426,
+    "ast_hash": "5e67bf26a76620d38f5932ae4667a3c8",
     "semantic_hash": ""
   },
   "precision/display/main.tsx": {
@@ -850,8 +850,8 @@
     "semantic_hash": ""
   },
   "precision/firmware/logic.py": {
-    "mtime": 1796872331.9975996,
-    "ast_hash": "068afb3f1d997e12d8b3fd5abcb3d109",
+    "mtime": 1796931331.645692,
+    "ast_hash": "b1a5c49c7f7529ec2088cc56ba1785e5",
     "semantic_hash": ""
   },
   "precision/firmware/main.py": {
@@ -860,13 +860,13 @@
     "semantic_hash": ""
   },
   "precision/firmware/test_logic.py": {
-    "mtime": 1796872331.9981468,
-    "ast_hash": "1a862009bd0fe8bde1856f0ec806bd49",
+    "mtime": 1796931331.6466923,
+    "ast_hash": "f2f6384c2d1ce568b524511312c0b133",
     "semantic_hash": ""
   },
   "precision/ops/provision.sh": {
-    "mtime": 1796777148.380541,
-    "ast_hash": "7cfc8cb638e208eeeef10d0ca75a6e06",
+    "mtime": 1796930806.7806516,
+    "ast_hash": "60c2c140eeaa42e334984e377979fb99",
     "semantic_hash": ""
   },
   "precision/package.json": {
@@ -875,8 +875,8 @@
     "semantic_hash": ""
   },
   "precision/src/app.ts": {
-    "mtime": 1796857324.3949866,
-    "ast_hash": "62523847e47224705982f8e43d916624",
+    "mtime": 1796934240.6386042,
+    "ast_hash": "5c00351e722ab42f9046d1d92cfe821c",
     "semantic_hash": ""
   },
   "precision/src/button.ts": {
@@ -890,8 +890,8 @@
     "semantic_hash": ""
   },
   "precision/src/game.ts": {
-    "mtime": 1796873589.861769,
-    "ast_hash": "d3e21ccb5395274e70f1231960915cb5",
+    "mtime": 1796934240.6386042,
+    "ast_hash": "81d24b2072d968a5f67a45d9badd6e52",
     "semantic_hash": ""
   },
   "precision/src/gpiomon.ts": {
@@ -920,8 +920,8 @@
     "semantic_hash": ""
   },
   "precision/test/game.test.ts": {
-    "mtime": 1796873589.8627694,
-    "ast_hash": "1853b52cd6a03c0d30beedd73a427cfb",
+    "mtime": 1796934240.639604,
+    "ast_hash": "57eb8bcda6fb1cb09826b8fd4158cf6d",
     "semantic_hash": ""
   },
   "precision/test/gpiomon.test.ts": {
@@ -1940,13 +1940,13 @@
     "semantic_hash": ""
   },
   "docs/HARDWARE.md": {
-    "mtime": 1796853204.127134,
-    "ast_hash": "66ae3e9995947715c53dd16aa8b2441c",
+    "mtime": 1796939569.6020608,
+    "ast_hash": "afd3a97a5ce3986adf7d988048ba9090",
     "semantic_hash": ""
   },
   "docs/PLAN.md": {
-    "mtime": 1796853204.1276531,
-    "ast_hash": "161167c796c7118529577d8ed566dcc3",
+    "mtime": 1796939569.6030607,
+    "ast_hash": "d1dd3232162fafa839838fef4e92fbae",
     "semantic_hash": ""
   },
   "docs/planning/panel/A-reliability.md": {
@@ -2015,8 +2015,8 @@
     "semantic_hash": ""
   },
   "precision/firmware/README.md": {
-    "mtime": 1796871991.6283255,
-    "ast_hash": "9435fb1764cb4859cbd13491fe5ff3b9",
+    "mtime": 1796931343.1992538,
+    "ast_hash": "6d29f42e084ccca77aa886a8c7799ceb",
     "semantic_hash": ""
   },
   "precision/mock/index.html": {
@@ -3685,18 +3685,18 @@
     "semantic_hash": ""
   },
   "precision/display/sounds.ts": {
-    "mtime": 1796775972.798758,
-    "ast_hash": "6d1e80a2f15d711ce6724092de78d971",
+    "mtime": 1796930661.4303422,
+    "ast_hash": "6370c026cc7d527211ca1c68648d6028",
     "semantic_hash": ""
   },
   "precision/test/sounds.test.ts": {
-    "mtime": 1796775972.8474233,
-    "ast_hash": "2fdefa70881ee8b1c1591476d2089fd1",
+    "mtime": 1796930661.4313476,
+    "ast_hash": "9db76308330d32a71aa298750c9fc9e8",
     "semantic_hash": ""
   },
   "precision/display/sounds/LICENSES.md": {
-    "mtime": 1796777148.6541839,
-    "ast_hash": "dcbed267d189f269017dfbfba4e89bab",
+    "mtime": 1796933897.315431,
+    "ast_hash": "ad8d8163192cfb134440f9f8c62915d5",
     "semantic_hash": ""
   },
   "precision/display/sounds/attract.mp3": {
@@ -3725,8 +3725,8 @@
     "semantic_hash": ""
   },
   "precision/display/sounds/tick.ogg": {
-    "mtime": 1796775972.5882847,
-    "ast_hash": "594234cc27bcfb903fdafc49cb728bc9",
+    "mtime": 1796933553.843325,
+    "ast_hash": "ff294678b872dedb7519127016d1f278",
     "semantic_hash": ""
   },
   "cloud/public/haier-ao-lockup.png": {
@@ -3742,6 +3742,16 @@
   "precision/display/lockup.svg": {
     "mtime": 1796853118.3735683,
     "ast_hash": "673aa638acf638040ce079ba81e5d45e",
+    "semantic_hash": ""
+  },
+  "precision/display/sounds/drop.ogg": {
+    "mtime": 1796933897.1900759,
+    "ast_hash": "c41c05c2402a3880a567afde945d6f5b",
+    "semantic_hash": ""
+  },
+  "precision/display/sounds/source/Cartoon Transition Bass Down.wav": {
+    "mtime": 1796930435.7528934,
+    "ast_hash": "8a6f8ed6bbca447b511af4b373bf3e26",
     "semantic_hash": ""
   }
 }

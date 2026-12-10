@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { soundsFor } from "../display/sounds.ts";
+import { dropDelayMs, soundsFor } from "../display/sounds.ts";
 import type { TvState } from "../src/game.ts";
 
 const base: TvState = {
   phase: "attract",
   player: "Sam",
   countdownLeftMs: null,
+  launchInMs: null,
   attempt: 1,
   attempts: 3,
   tries: [],
@@ -51,6 +52,19 @@ describe("TV sounds", () => {
     expect(soundsFor(hit, hit)).toEqual([]);
     expect(soundsFor(watch, miss)).toEqual(["fail"]);
     expect(soundsFor(watch, final)).toEqual(["hit", "clap"]);
+  });
+
+  it("times the drop sound once, when the drop time is first known", () => {
+    const countdown = at({ phase: "countdown", countdownLeftMs: 50 });
+    const waiting = at({ phase: "watch", launchInMs: 900 });
+    const stillWaiting = at({ phase: "watch", launchInMs: 800 });
+    const dropped = at({ phase: "watch", launchInMs: -30 });
+    expect(dropDelayMs(countdown, waiting)).toBe(900);
+    expect(dropDelayMs(countdown, waiting, 120)).toBe(780);
+    expect(dropDelayMs(waiting, stillWaiting)).toBeNull();
+    // The first poll after the countdown came late: play at once.
+    expect(dropDelayMs(countdown, dropped)).toBe(0);
+    expect(dropDelayMs(waiting, at({ phase: "result" }))).toBeNull();
   });
 
   it("is silent for the page's first state", () => {

@@ -34,6 +34,9 @@ MAX_LINE = 64
 BLACK = (0, 0, 0)
 WHITE = (255, 255, 255)
 ZONE_COLOUR = (120, 0, 0)
+# The zone while the light is passing over it: a lighter red, held steady (no swell). The LED
+# just below the light goes dark there, so the white light stands out against it.
+ZONE_PASS_COLOUR = (230, 45, 30)
 ATTRACT_COLOUR = (20, 80, 255)
 TAIL = ((120, 120, 120), (50, 50, 50), (15, 15, 15))
 # The zone swells gently while it waits for a hit: from full down to ZONE_PULSE_MIN / 255 and
@@ -50,11 +53,11 @@ ZONE_PULSE_US = 600000
 # `ATTRACT 1` is the demo: a pretend game on a loop, sped up. Each round is a quick countdown,
 # the light falling one LED every DEMO_STEP_US, and the result shown for DEMO_RESULT_US. The
 # pretend player stops the light this many ms early, round after round.
-# One of each grade: red, green, orange, gold. The red round sits on the lowest zone so the
-# light still has room to fall before its early stop.
-DEMO_SCORES = (210, 25, 120, 2)
+# One of each grade that lands in the zone: green, orange, gold. No red round: the demo never
+# shows a complete miss.
+DEMO_SCORES = (25, 120, 2)
 # The first LED of the demo's zone in each of those rounds.
-DEMO_ZONES = (30, 150, 80, 190)
+DEMO_ZONES = (150, 80, 190)
 DEMO_BEATS = 3
 DEMO_BEAT_US = 350000
 DEMO_STEP_US = 1500
@@ -359,6 +362,8 @@ class Show:
         the zone drawn upward from LED `first`."""
         lit = {}
         self.zone_shown = first
+        head = light_index(t, step_us) if mode == "launch" else None
+        over_zone = head is not None and first <= head < first + zone_leds(self.zone_mm)
         if mode == "result":
             zone_colour = result_colour(result_ms)
             if t < RESULT_FLASH_US and (t // RESULT_BLINK_US) % 2 == 1:
@@ -366,6 +371,8 @@ class Show:
             if result_ms >= 0:
                 centre = first + zone_leds(self.zone_mm) // 2
                 lit = result_burst(result_ms, t, centre)
+        elif over_zone:
+            zone_colour = ZONE_PASS_COLOUR
         else:
             level = self._pulse(now)
             if mode == "launch":
@@ -390,9 +397,10 @@ class Show:
                 for i in range(NUM_LEDS - zone_leds(self.zone_mm), NUM_LEDS):
                     lit[i] = WHITE
         if mode == "launch":
-            head = light_index(t, step_us)
             if head is not None:
                 lit[head] = WHITE
+                if over_zone and head > first:
+                    lit[head - 1] = BLACK
                 for k in range(len(TAIL)):
                     j = head + k + 1
                     if j < NUM_LEDS:

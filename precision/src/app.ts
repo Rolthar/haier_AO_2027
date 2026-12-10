@@ -48,6 +48,7 @@ export interface PrecisionGameAppOptions {
   tries?: number;
   tryResultMs?: number;
   zoneMoveMs?: number;
+  tutorialMs?: number;
   /** Serve the built TV page. Default true. */
   serveUi?: boolean;
   /** Read keys from the terminal in mock mode. Default: when stdin is a TTY. */
@@ -96,6 +97,7 @@ export async function createPrecisionGame(
     ...(options.tries ? { tries: options.tries } : {}),
     ...(options.tryResultMs ? { tryResultMs: options.tryResultMs } : {}),
     ...(options.zoneMoveMs ? { zoneMoveMs: options.zoneMoveMs } : {}),
+    ...(options.tutorialMs ? { tutorialMs: options.tutorialMs } : {}),
   });
   const systemd = systemdNotifier(log);
 

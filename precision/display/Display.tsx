@@ -2,7 +2,7 @@
  * The Precision TV page, portrait 1080 × 1920, in a Chromium kiosk on the Pi. It polls the game
  * process's `GET /state` every 100 ms and shows attract mode, the countdown, the result and the
  * leaderboard. It never shows the moving light: the TV lags the strip by 20 to 100 ms, so
- * players must watch the strip.
+ * players must watch the strip. It does play a sound as the light drops, on its own timer.
  */
 import { formatScore, Leaderboard } from "@haier/station-ui";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -10,11 +10,12 @@ import type { TvState } from "../src/game.ts";
 import lockupUrl from "./lockup.svg";
 import attractUrl from "./sounds/attract.mp3";
 import clapUrl from "./sounds/clap.mp3";
+import dropUrl from "./sounds/drop.ogg";
 import failUrl from "./sounds/fail.ogg";
 import goUrl from "./sounds/go.ogg";
 import hitUrl from "./sounds/hit.mp3";
 import tickUrl from "./sounds/tick.ogg";
-import { type Sound, soundsFor } from "./sounds.ts";
+import { dropDelayMs, type Sound, soundsFor } from "./sounds.ts";
 
 const SOUND_URLS: Record<Sound, string> = {
   tick: tickUrl,
@@ -23,10 +24,17 @@ const SOUND_URLS: Record<Sound, string> = {
   fail: failUrl,
   clap: clapUrl,
 };
-/** How loud the attract music is against the game sounds (0 to 1). Tune it on the booth's TV. */
+/** How loud the music is against the game sounds (0 to 1). Tune it on the booth's TV. */
 const MUSIC_VOLUME = 0.4;
-/** Fade out when a game starts, and back in after it. */
+/** The music during a game, as a share of `MUSIC_VOLUME`. */
+const MUSIC_GAME_LEVEL = 0.25;
+/** Fade down when a game starts, and back up after it. */
 const MUSIC_FADE_MS = 1500;
+/**
+ * Start the drop sound this long before the light drops, to cancel the TV's own sound delay.
+ * Tune it on the booth's TV: raise it if the sound is heard after the light starts to move.
+ */
+const DROP_LEAD_MS = 80;
 /** Overlap of the end of the track with its start when it loops. */
 const MUSIC_CROSSFADE_S = 3;
 const MUSIC_TICK_MS = 50;
@@ -111,6 +119,8 @@ function useGameState(): { state: TvState | null; online: boolean } {
 function useSounds(state: TvState | null): void {
   const prev = useRef<TvState | null>(null);
   const players = useRef<Partial<Record<Sound, HTMLAudioElement>>>({});
+  const drop = useRef(new Audio(dropUrl));
+  const dropTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   // Fetch the files up front, so the first countdown tick is not late.
   useEffect(() => {
     for (const [name, url] of Object.entries(SOUND_URLS) as [Sound, string][]) {
@@ -121,6 +131,16 @@ function useSounds(state: TvState | null): void {
   }, []);
   useEffect(() => {
     if (!state) return;
+    const delay = dropDelayMs(prev.current, state, DROP_LEAD_MS);
+    if (delay !== null) {
+      dropTimer.current = setTimeout(() => {
+        drop.current.currentTime = 0;
+        void drop.current.play().catch(() => {});
+      }, delay);
+    } else if (state.launchInMs === null) {
+      // The try is over, or was aborted before the light dropped.
+      clearTimeout(dropTimer.current);
+    }
     for (const name of soundsFor(prev.current, state)) {
       const player = players.current[name];
       if (!player) continue;
@@ -132,8 +152,8 @@ function useSounds(state: TvState | null): void {
 }
 
 /**
- * Loops the attract music while nobody is playing (attract and the leaderboard). It fades out for
- * a game and back in after it, picking up where it stopped, and crossfades into itself at the loop.
+ * Loops the music all the time. It is at full level while nobody is playing (attract and the
+ * leaderboard) and quieter during a game, and crossfades into itself at the loop.
  */
 function useAttractMusic(phase: TvState["phase"] | undefined): void {
   const wanted = useRef(false);
@@ -142,14 +162,11 @@ function useAttractMusic(phase: TvState["phase"] | undefined): void {
     // Two players of the same file: near the end of one, the other starts, and they crossfade.
     const tracks = [new Audio(attractUrl), new Audio(attractUrl)];
     let active = 0;
-    let master = 0; // 0 to 1: fades the music in and out around a game
+    let master = 0; // 0 to 1: fades the music down for a game and back up after it
     const timer = setInterval(() => {
       const step = MUSIC_TICK_MS / MUSIC_FADE_MS;
-      master = Math.min(1, Math.max(0, master + (wanted.current ? step : -step)));
-      if (master === 0) {
-        for (const t of tracks) t.pause();
-        return;
-      }
+      const target = wanted.current ? 1 : MUSIC_GAME_LEVEL;
+      master = master < target ? Math.min(target, master + step) : Math.max(target, master - step);
       const left = (t: HTMLAudioElement) => (t.duration || Infinity) - t.currentTime;
       let cur = tracks[active] as HTMLAudioElement;
       if (left(cur) <= MUSIC_CROSSFADE_S) {
@@ -199,6 +216,40 @@ function Tries({ state }: { state: TvState }) {
       Try {state.attempt} of {state.attempts}
       {scored.length > 0 ? `  ·  Best so far ${formatScore("precision", Math.min(...scored))}` : ""}
     </p>
+  );
+}
+
+/**
+ * How to play, in 3 seconds (the game's `TUTORIAL_MS`): a light falls down a strip, the button is
+ * pressed as it reaches the red zone, and the zone turns gold. All of it is CSS (`tut-` classes).
+ */
+function Tutorial({ state }: { state: TvState }) {
+  return (
+    <div className="tut">
+      <p className="tv-name">{state.player}</p>
+      <div className="tut-row">
+        <div className="tut-strip">
+          <div className="tut-zone" />
+          <div className="tut-light" />
+        </div>
+        <div className="tut-steps">
+          <p className="tut-step tut-step--1">Watch the light fall</p>
+          <div className="tut-button">
+            <div className="tut-ring" />
+          </div>
+          <p className="tut-step tut-step--2">
+            Hit the button
+            <br />
+            in the red zone
+          </p>
+          <p className="tut-step tut-step--3">
+            {state.attempts} tries
+            <br />
+            Closest wins
+          </p>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -256,6 +307,8 @@ function Screen({ state }: { state: TvState }) {
   switch (state.phase) {
     case "attract":
       return <Attract state={state} />;
+    case "tutorial":
+      return <Tutorial state={state} />;
     case "countdown":
       return <Countdown state={state} />;
     case "watch":

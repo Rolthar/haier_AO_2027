@@ -26,6 +26,8 @@ ExecStart=/usr/bin/chromium --kiosk --app=http://127.0.0.1:8081/ \
   --password-store=basic --disable-features=Translate --disable-pinch \
   --autoplay-policy=no-user-gesture-required \
   --check-for-update-interval=31536000
+# Hide the mouse pointer once the page is up (Super+H, bound in ~/.config/labwc/rc.xml).
+ExecStartPost=-/bin/sh -c 'sleep 5; wtype -M logo -k h -m logo'
 Restart=always
 RestartSec=2
 

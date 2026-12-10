@@ -54,7 +54,7 @@ flowchart LR
     end
 
     subgraph Tennis["iPad tennis game"]
-        BenchiPads["3 bench iPads (Haier)"]
+        BenchiPads["3 bench iPads (hired)"]
     end
 
     Router["5G router (booth Wi-Fi)"]
@@ -79,7 +79,8 @@ Key points:
 
 | Supplier | Items |
 |---|---|
-| Haier | Two 85 inch TVs (hung in portrait), the three iPads on the tennis game bench |
+| Haier | Two 85 inch TVs (hung in portrait) |
+| Taboo, hired from Hire Intelligence | All six iPads, each with a data SIM, plus three wall mounts and three lockbelts for the bench (see [iPads](#ipads)) |
 | Neon Badger | Rally mini PC, dance pad |
 | Taboo (builder) | Button plinth, LED wall face, Rally enclosure and pad platform, camera bracket, power outlets |
 | This list | Everything else below |
@@ -215,12 +216,21 @@ It is a steady light, not a true flash. The Camera Module 3 has no flash output 
 
 | Qty | Part | Use |
 |---|---|---|
-| 3 | iPad 11 inch (A16), Wi-Fi, 128GB | One per game to enter the player's display name and start the game. One to trigger the photo camera |
-| 3 | Rugged case with strap | All three iPads are handheld |
+| 3 | iPad (8th generation), 64GB, with data SIM | Handheld. One per game to enter the player's display name and start the game. One to trigger the photo camera |
+| 3 | iPad Pro (4th generation), 128GB, with data SIM | The tennis game bench. These run Neon Badger's PlayCanvas tennis game inside a small kiosk web page that collects no data. See [ACTIVATIONS.md](ACTIVATIONS.md#4-ipad-tennis-game) |
+| 3 | Wall mount | One per bench iPad. Taboo's builder drills two holes and fixes each mount with two M6 screws |
+| 3 | Lockbelt | A cradle around the bench iPad that twists and locks into the mount |
+| 3 | Rugged case with strap | For the handheld iPads. **Not in the hire order** (see [Still to confirm](#still-to-confirm)) |
 
-The iPads are not on the "Electronics Order" spreadsheet, so they are not ordered through it (see [Still to confirm](#still-to-confirm)).
+Taboo hires all six iPads from Hire Intelligence, to 5 February 2027. They are not on the "Electronics Order" spreadsheet. The Pros are the faster iPads, so they run the tennis game, which is the only heavy thing any iPad does. The handheld pages are light.
 
-These are separate from the three iPads on the tennis game bench, which Haier supplies. Those run Neon Badger's PlayCanvas tennis game inside a small kiosk web page that collects no data, and join the same booth Wi-Fi. See [ACTIVATIONS.md](ACTIVATIONS.md#4-ipad-tennis-game).
+| Batch | Arrives | What |
+|---|---|---|
+| 1 | 10 December 2026 (received) | The three 8th generation iPads and one iPad Pro, for set-up and testing. Test the tennis game on the Pro |
+| 2 | 23 December 2026 | The other two iPad Pros, the wall mounts and the lockbelts |
+
+- **Data SIMs.** Each iPad has a 30GB Telstra prepaid SIM as a backup to the booth Wi-Fi. The handheld iPads must stay on the booth Wi-Fi, because the station pages only exist on the booth network. The bench iPads only need the internet, so their SIMs can carry the tennis game if the 5G link is down.
+- **iPadOS.** Taboo asked for the latest iPadOS on every iPad before delivery. Check the version on arrival, then turn automatic updates off (see the checklist in [tennis-wrapper/README.md](../tennis-wrapper/README.md#ipad-set-up-checklist)).
 
 ## Network
 
@@ -312,6 +322,7 @@ From the "Electronics Order" spreadsheet on 7 December 2026.
 - **The Pi keeps the game clock.** It sends the controller one `LAUNCH` command per run, the controller moves the light on its own clock, and the Pi judges the hit against its own copy of the motion.
 - **Keep the Pi within 20 cm of the button,** so the pre-made leads reach.
 - **Keep the controller within 2 m of cable from the Pi,** in a small box so nothing touches the bare board.
+- **Leave the Pi fans on their default setting.** A Raspberry Pi 5's Active Cooler fan is off below 50°C, starts at 50°C, and speeds up at 60°C and 67.5°C. A still fan on a Pi that feels warm is normal: on the bench on 11 December 2026 both Pis idled at 45 to 48°C with the fans off. The Pi only slows itself down from 80°C. Starting the fan at 40°C would keep it running all day, wearing it out and pulling in dust, for no measured benefit. Check temperatures inside the booth cabinet at bump-in (`vcgencmd measure_temp`), and lower the start point only if they sit in the 70s (`dtparam=fan_temp0=...` in `/boot/firmware/config.txt`).
 - **Bench test** the full strip, the button, the camera and the photo light before bump-in.
 - **Test and tag** all mains-powered equipment before bump-in.
 
@@ -335,5 +346,6 @@ No soldering iron is needed.
 - **Photo light position.** Taboo's bracket needs a spot for the light beside or just above the lens, aimed at the chair, ideally with a frosted cover.
 - **Camera distance.** Measure from the bracket to the chair to choose between the wide and standard camera.
 - **5G signal** inside the container. Two activations depend on it, so ask Taboo whether a venue network line is available as a fallback.
-- **Handheld iPads.** Who supplies the three handheld iPads and cases. They are not on the order spreadsheet.
+- **Handheld iPad cases.** The hire order has no rugged cases or straps for the three handheld iPads. Decide who supplies them.
+- **iPad Pro size.** The order says "iPad Pro, 4th Gen" without a screen size (11 inch or 12.9 inch). Check the one that has arrived, and that the lockbelts fit it.
 - **Bench iPad power.** The three bench iPads are not in the power table. They run a WebGL game all day, so Taboo to provide an outlet and chargers at the bench.

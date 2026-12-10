@@ -31,7 +31,7 @@ apt-get update
 # Node binary needs libatomic1. PipeWire is the audio server: Chromium plays the TV page's sound
 # through pipewire-pulse, and a Pi 5 has no audio output but HDMI. The desktop image has it
 # already; naming it here covers a Lite image.
-apt-get install -y --no-install-recommends gpiod chromium curl kanshi rsync sqlite3 xz-utils   build-essential python3 libatomic1 \
+apt-get install -y --no-install-recommends gpiod chromium curl kanshi wtype rsync sqlite3 xz-utils   build-essential python3 libatomic1 \
   pipewire pipewire-pulse pipewire-alsa wireplumber
 
 echo "== Node ${NODE_VERSION}"
@@ -83,6 +83,15 @@ home="$(getent passwd "${APP_USER}" | cut -d: -f6)"
 install -d -o "${APP_USER}" -g "${APP_USER}" "${home}/.config/systemd/user" "${home}/.config/labwc"
 install -m 644 -o "${APP_USER}" -g "${APP_USER}" "${HERE}/precision-kiosk.service" \
   "${home}/.config/systemd/user/precision-kiosk.service"
+# The mouse pointer: labwc draws one until a mouse moves, whatever the page asks for. Super+H
+# hides it (it comes back if a mouse is moved); the kiosk service presses that with wtype.
+rc="${home}/.config/labwc/rc.xml"
+# Raspberry Pi OS may already keep settings there (touch mapping): add to the file, never replace it.
+[ -f "${rc}" ] || printf '<?xml version="1.0"?>\n<labwc_config>\n</labwc_config>\n' >"${rc}"
+grep -q HideCursor "${rc}" || sed -i -E \
+  's#</(openbox_config|labwc_config)>#  <keyboard><default /><keybind key="W-h"><action name="HideCursor" /></keybind></keyboard>\n</\1>#' \
+  "${rc}"
+chown "${APP_USER}:${APP_USER}" "${home}/.config/labwc/rc.xml"
 cat >"${home}/.config/labwc/autostart" <<'EOF'
 # Apply the saved display layout (portrait rotation) from ~/.config/kanshi/config.
 kanshi &

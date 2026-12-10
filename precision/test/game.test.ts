@@ -59,6 +59,7 @@ async function start(overrides: Partial<PrecisionSettings> = {}, tries = 1) {
     tries,
     tryResultMs: 100,
     zoneMoveMs: 20,
+    tutorialMs: 20,
     logger: log,
     config: { stationUrl, port: 0, host: "127.0.0.1" },
   });
@@ -116,6 +117,8 @@ describe("Precision game against the station server (mock hardware)", () => {
     );
     expect(playing.health).toMatchObject({ button: true, plasma: true });
     // The zone slides to its place first; then the countdown starts.
+    // The game opens with the "how to play" animation, then the countdown.
+    await vi.waitFor(async () => expect((await tv()).phase).toBe("tutorial"));
     await vi.waitFor(async () => expect((await tv()).phase).toBe("countdown"));
     expect((await tv()).player).toBe("Sam");
     expect(await launched).toBe("LAUNCH 20000 150");
